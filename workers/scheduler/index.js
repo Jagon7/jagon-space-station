@@ -37,8 +37,8 @@ const PLAN = [
   ["19:45", WD, "broker-evening.yml"],   // 重點分點大額進出，等到 20:00 才發
   ["20:25", WD, "broker-evening.yml"],   // 分點資料晚出來時的備援
   ["20:20", ALL, "fetch-intel.yml"],
-  ["20:55", WD, "dt-evening.yml"],       // 當沖清單前一晚預覽（85g、空族群弱勢、早盤力竭反轉、高週轉）
-  ["22:20", WD, "dt-evening.yml"],       // 備援：當沖資料晚到
+  ["20:55", ALL, "dt-evening.yml"],      // 當沖清單前一晚預覽（明天是交易日才發，含週日晚上）
+  ["22:20", ALL, "dt-evening.yml"],      // 備援：當沖資料晚到
   ["19:55", [0], "week-events.yml"],     // 週日：本週／下週重點大事
   ["20:40", ALL, "orderflow-ticks.yml"],   // 備援：14:30 沒跑成或流量還有剩
   ["21:00", [3, 6], "gooaye.yml"],

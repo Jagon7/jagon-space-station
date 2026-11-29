@@ -16,7 +16,7 @@
              夜盤抓不到時用富台指（optratw.com 背後的第三方 API）換算，再不行用美股 EWT
   --rebalance-alert：ETF 換股預估（00919、0050、0051、0056、00929 預估納入／剔除、預估張數），週一到五 19:00
   --broker-alert：重點分點（富邦新店、永豐內湖、康和總…）當日買賣超 ≥ 5000 萬的個股，週一到五 20:00
-  --dt-eve：當沖清單前一晚預覽（85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比），週一到五 21:00
+  --dt-eve：當沖清單前一晚預覽（85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比），明天是交易日的晚上 21:00（含週日）
   --g85-alert：85g 當沖標的（開高走低候選、開盤價位區間、打法），週一到五 08:30
   --etf-alert：每日 ETF 持股變化摘要（主動 ETF 合計買賣超、新建倉／出清、被動 ETF 成分異動、資金流向），週一到五 20:00
   --preview：不管有沒有推過，把每日戰報、策略、高週轉三張卡片各發一次（測試排版用）
@@ -956,20 +956,26 @@ DT_EVE_STATE = ROOT / "data" / "notify" / "dt-eve-sent.json"
 
 
 def dt_eve_alert(dry: bool, force: bool = False) -> int:
-    """當沖清單前一晚預覽（週一到五 21:00）：今天收盤後就能算出的 85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比
-    先發一版；隔天 08:30 正式版再依美股收盤（大小型股過濾）與最新公告更新。資料要是今天收盤、當沖資料（暫停先賣後買）要到齊"""
+    """當沖清單前一晚預覽（明天是交易日的晚上 21:00，週日晚上也發）：最近一個交易日收盤後就能算出的 85g、空族群弱勢、
+    早盤力竭反轉、高週轉＋漲停、高當沖比先發一版；隔天 08:30 正式版再依美股收盤（大小型股過濾）與最新公告更新。
+    資料要是最近一個交易日收盤、名單的「下一個交易日」要是明天、當沖資料（暫停先賣後買）要到齊；同一個交易日只發一次"""
     now = datetime.now(TPE_TZ)
     g = load("85g.json", {}) or {}
     tv = load("turnover.json", {}) or {}
-    today = now.date().isoformat()
+    tomorrow = (now.date() + timedelta(days=1)).isoformat()
+    last = last_trading_day()
+    today = g.get("next") or tomorrow   # 記錄用：預覽的是哪一個交易日
     if not force:
-        if g.get("asof") != today or tv.get("asof") != today:
-            print(f"今天收盤資料還沒進來（85g {g.get('asof')}、週轉率 {tv.get('asof')}），不發明日預覽")
+        if g.get("next") != tomorrow or tv.get("next") != tomorrow:
+            print(f"明天（{tomorrow}）不是名單的下一個交易日（85g {g.get('next')}、週轉率 {tv.get('next')}），不發明日預覽")
+            return 0
+        if g.get("asof") != last or tv.get("asof") != last:
+            print(f"最近交易日 {last} 的收盤資料還沒進來（85g {g.get('asof')}、週轉率 {tv.get('asof')}），不發明日預覽")
             return 0
         if not tv.get("dtReady"):
             print("當沖資料（暫停先賣後買）還沒到，晚點再發")
             return 0
-        if now.hour < 19:
+        if now.hour < 19 and now.date().isoformat() == last:
             print("19:00 後才發明日預覽")
             return 0
     try:
