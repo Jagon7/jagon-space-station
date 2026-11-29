@@ -1,0 +1,144 @@
+"""
+早盤力竭反轉：盤中即時偵測 → LINE（由 flow_live.py 的逐筆成交餵資料，不另外連線）
+
+候選：public/data/exhaust.json（build_exhaust.py；前一天週轉率前 20 等，A＋B 組都偵測）
+規則（同 research_intraday2.py ①，09:00 起的 5 分 K）：
+  前 12 根（09:00～10:00）內：盤中最高比開盤高 ≥ 2%（昨收的 2%）、最高漲幅 +3%～+9%（還沒漲停）、
+  最後一段連續創高的 5 分 K ≥ 2 根；之後第一根收盤跌破前一根 5 分 K 最低 → 訊號（下一分鐘放空）
+  停損：當天最高價上一檔（最多昨收 +7.5%）；13:25 前回補
+每檔每天只推一次；同一分鐘多檔合併一則
+"""
+from __future__ import annotations
+
+import json
+import math
+import threading
+from datetime import datetime
+from pathlib import Path
+
+BARS = 12          # 09:00～10:00
+RISE, LO, HI = 200, 300, 900   # bp（相對昨收）
+
+
+def _tick(p):
+    return 0.01 if p < 10 else 0.05 if p < 50 else 0.1 if p < 100 else 0.5 if p < 500 else 1 if p < 1000 else 5
+
+
+def _limit_up(pc):
+    raw = pc * 1.1
+    t = _tick(raw)
+    return round(math.floor(raw / t + 1e-6) * t, 2)
+
+
+class Exhaust:
+    def __init__(self, cands: dict, send=None, log=print):
+        self.c = cands            # code -> {name, close(昨收), stopCap, rank, tier, dt}
+        self.send, self.log = send, log
+        self.lock = threading.Lock()
+        self.bars: dict[str, dict[int, list]] = {c: {} for c in cands}
+        self.fired: dict[str, dict] = {}
+        self.done: set = set()
+
+    @classmethod
+    def load(cls, path: Path, today: str, **kw):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if doc.get("next") != today:
+            return None
+        return cls({x["code"]: x for x in doc.get("cand") or []}, **kw)
+
+    def codes(self):
+        return list(self.c)
+
+    def feed(self, code: str, tm: datetime, price: float):
+        if code not in self.c or not price:
+            return
+        m = (tm.hour - 9) * 60 + tm.minute
+        if not (0 <= m < BARS * 5):
+            return
+        k = m // 5
+        with self.lock:
+            b = self.bars[code].get(k)
+            if b is None:
+                self.bars[code][k] = [price, price, price, price]
+            else:
+                b[1] = max(b[1], price)
+                b[2] = min(b[2], price)
+                b[3] = price
+
+    def _eval(self, code: str, upto: int):
+        """用已收完的 5 分 K（第 0～upto 根）判斷；回傳訊號 dict 或 None"""
+        pc = self.c[code]["close"]
+        bp = lambda p: (p / pc - 1) * 1e4  # noqa: E731
+        lim = bp(_limit_up(pc))
+        bars = self.bars[code]
+        if 0 not in bars:
+            return None
+        op = bp(bars[0][0])
+        ext = ext_i = None
+        run, best = [], []
+        for i in range(0, upto + 1):
+            b = bars.get(i)
+            if not b:
+                continue
+            h = bp(b[1])
+            if ext is None or h > ext:
+                run = run + [i] if (ext_i is not None and ext_i == i - 1 and run) else [i]
+                ext, ext_i, best = h, i, list(run)
+                continue
+            pb = bars.get(i - 1)
+            if i == 0 or not pb or not (b[3] < pb[2]):
+                continue
+            if ext - op < RISE or not (LO <= ext < min(HI, lim - 10)) or len(best) < 2:
+                continue
+            hi = max(x[1] for k, x in bars.items() if k <= i)
+            t = _tick(hi)
+            stop = min(round(hi + t, 2), self.c[code].get("stopCap") or 1e9)
+            return {"bar": i, "px": b[3], "high": hi, "highPct": round(ext / 100, 2), "stop": stop, "openPct": round(op / 100, 2)}
+        return None
+
+    def check(self, now: datetime):
+        """每分鐘呼叫：剛收完的 5 分 K 有訊號就推"""
+        m = (now.hour - 9) * 60 + now.minute
+        upto = min(m // 5 - 1, BARS - 1)   # 已收完的最後一根
+        if upto < 1:
+            return []
+        hits = []
+        with self.lock:
+            for code in self.c:
+                if code in self.fired or code in self.done:
+                    continue
+                s = self._eval(code, upto)
+                if s:
+                    s["time"] = f"{9 + (s['bar'] + 1) * 5 // 60:02d}:{(s['bar'] + 1) * 5 % 60:02d}"
+                    self.fired[code] = s
+                    hits.append((code, s))
+            if m // 5 >= BARS:
+                self.done |= set(self.c)
+        if hits:
+            self._push(hits)
+        return hits
+
+    def _push(self, hits):
+        lines = []
+        for code, s in hits:
+            x = self.c[code]
+            lines.append(f"{x['name']} {code}：{s['time']} 跌破前一根 5 分 K 低點（收 {s['px']:g}），今高 {s['high']:g}（{s['highPct']:+.1f}%）")
+        self.log("力竭反轉訊號：" + "；".join(lines))
+        if not self.send:
+            return
+        try:
+            from line_flex import Msg
+            first = hits[0][1]["time"]
+            m = Msg("⚡ 早盤力竭反轉：放空訊號", f"{first} 5 分 K 收盤確認・{len(hits)} 檔", accent="#0891B2")
+            m.cols("訊號價", "停損")
+            for code, s in hits:
+                x = self.c[code]
+                m.stock(x["name"], code, f"{s['px']:g}", f"{s['stop']:g}", color="#0891B2",
+                        sub=f"今高 {s['high']:g}（{s['highPct']:+.1f}%）・開 {s['openPct']:+.1f}%・週轉第 {x.get('rank')} 名・當沖比 {x.get('dt')}%")
+            m.note("下一分鐘放空；停損＝當天最高上一檔（最多昨收 +7.5%）；13:25 前回補。回測（2025/6 起）週轉前 20 每筆 +0.59%、勝率 52%")
+            self.send(m)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"力竭反轉推播失敗：{e}")

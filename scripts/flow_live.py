@@ -38,12 +38,16 @@ def log(*a):
     print(f"[{datetime.now(TPE):%H:%M:%S}]", *a, flush=True)
 
 
-def universe():
+def universe(extra=()):
+    """前一天成交金額前 TOP 名；extra（早盤力竭反轉候選）一定要訂閱，擠掉成交金額最小的"""
     daily = sorted((DATA / "daily").glob("20*.json"))
     q = json.loads(daily[-1].read_text(encoding="utf-8"))["q"]
     codes = sorted((c for c in q if len(c) == 4 and c.isdigit() and c[0] != "0" and q[c][8]), key=lambda c: -q[c][8])
     total = sum(q[c][8] for c in codes)
     top = codes[:TOP]
+    add = [c for c in extra if c in q and c not in top]
+    if add:
+        top = codes[:TOP - len(add)] + add
     sec = {}
     for name, rows in (json.loads((DATA / "sector-stocks.json").read_text(encoding="utf-8")).get("data") or {}).items():
         for r in rows:
@@ -59,11 +63,17 @@ class Flow:
         self.s: dict[str, dict] = {}
         self.slices: list[tuple[str, dict]] = []  # (切片開始時間, 各產業截至切片結束的累計淨額)
         self.votes = {True: 0, False: 0}  # True＝trade_ask_vol_sum 是外盤
+        self.ex = None   # 早盤力竭反轉偵測（exhaust_live.Exhaust）
 
     def on_tick(self, _exchange, t):
         if getattr(t, "simtrade", False) or getattr(t, "intraday_odd", False):
             return  # 試撮、盤中零股不算
         code = t.code
+        if self.ex is not None:
+            try:
+                self.ex.feed(code, t.datetime, float(t.close or 0))
+            except Exception:  # noqa: BLE001
+                pass
         v = float(t.volume or 0)
         ask, bid = float(getattr(t, "trade_ask_vol_sum", 0) or 0), float(getattr(t, "trade_bid_vol_sum", 0) or 0)
         with self.lock:
@@ -195,9 +205,22 @@ def main():
         return 0
     import shioaji as sj
 
-    codes, names, sectors, cover = universe()
+    ex = None
+    try:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import exhaust_live
+        send = None
+        if os.environ.get("LINE_CHANNEL_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN"):
+            import notify
+            send = notify.send
+        ex = exhaust_live.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today.isoformat(), send=send, log=log)
+        log(f"早盤力竭反轉：偵測 {len(ex.codes())} 檔" if ex else "早盤力竭反轉：沒有今天的候選（public/data/exhaust.json）")
+    except Exception as e:  # noqa: BLE001
+        log(f"早盤力竭反轉偵測沒啟動：{e}")
+    codes, names, sectors, cover = universe(ex.codes() if ex else ())
     log(f"訂閱成交金額前 {len(codes)} 名，約占全市場成交 {cover * 100:.0f}%")
     flow = Flow(names, sectors)
+    flow.ex = ex
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     api.set_on_tick_stk_v1_callback(flow.on_tick)
@@ -228,6 +251,11 @@ def main():
             flow.close_slice(next_slice.strftime("%H:%M"))
             next_slice += timedelta(minutes=SLICE_MIN)
         done = now >= end
+        if ex is not None:
+            try:
+                ex.check(now)
+            except Exception as e:  # noqa: BLE001
+                log(f"力竭反轉檢查失敗：{e}")
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
         publish(doc, not a.no_push)
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")

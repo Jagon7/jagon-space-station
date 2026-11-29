@@ -1,0 +1,63 @@
+name: Day-trade Lists Evening Preview
+
+# 當沖清單前一晚預覽：今天收盤後就能算出的 85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比，
+# 週一到五 21:00 先推一版（明早 08:30 正式版再依美股收盤的大小型股過濾與最新公告更新）。
+# 由 Cloudflare 排程 20:55、22:20（備援）觸發；資料沒到齊就不發；發過的日期記在 data/notify/dt-eve-sent.json
+on:
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: '立刻發一張預覽（不檢查資料、不記錄已發送）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dt-evening
+  cancel-in-progress: false
+
+env:
+  SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    env:
+      NOTIFY_BATCH: /tmp/notify-outbox.json   # 通知先排入批次，最後合併成一次推送
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Build data views
+        run: TZ=Asia/Taipei python3 scripts/build_views.py > /dev/null
+      - name: Day-trade lists for tomorrow
+        run: TZ=Asia/Taipei python3 scripts/notify.py --dt-eve ${{ inputs.preview && '--preview' || '' }}
+      - name: Flush notifications (one LINE push)
+        if: always()
+        run: TZ=Asia/Taipei python3 scripts/notify.py --flush
+        continue-on-error: true
+        env:
+          LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      - name: Save sent state
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add data/notify/
+          git diff --staged --quiet && exit 0
+          git commit -m "notify: day-trade evening preview sent"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            git pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
+          done
+          exit 1
