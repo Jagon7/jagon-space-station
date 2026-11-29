@@ -50,6 +50,14 @@ def macro_zh(e: dict) -> str:
     return f"{FLAG.get(e['country'], e['country'])} {t}" + (f"（{e['period']}）" if e.get("period") else "")
 
 
+FORUM_RE = re.compile(r"受邀|邀請|論壇|研討會|座談|會晤|拜訪|路演|投資人會議|[Cc]onference|[Ff]orum|[Ss]ummit|[Tt]rip|[Cc]orporate [Dd]ay|NDR|[Rr]oadshow|主辦|證券.{0,6}(舉辦|法說會)")
+
+
+def is_forum(summary: str) -> bool:
+    """法說會摘要是「受邀參加券商／投資論壇」（只說明已公開資訊）→ True；公司自辦公布財報 → False"""
+    return bool(FORUM_RE.search(summary or ""))
+
+
 def week_events(data_dir: Path, ex: dict, today: date, end: date | None = None) -> dict:
     import us_market
     start = today  # 今天的事件也要列（例如今晚的美國 CPI），不能從明天才開始
@@ -135,11 +143,23 @@ def week_events(data_dir: Path, ex: dict, today: date, end: date | None = None) 
     q = (_load(daily[-1], {}) or {}).get("q", {}) if daily else {}
     cap = lambda c: (sh.get(c) or 0) * ((q.get(c) or [0] * 9)[5] or 0)  # noqa: E731
     ev = _load(data_dir / "fund" / "events.json", {}) or {}
-    conf_seen = set()
+    # 法說會分兩種：公司自辦（公布財報／展望，可能有新資訊）→ 市值 ≥ 1 兆標 ★；
+    # 受邀參加券商論壇（只說明已公開資訊，例：台積電參加 UBS Conference）→ 不加 ★，同一家同一週合併成一行
+    conf_seen, forums = set(), {}
     for r in sorted(ev.get("conf", []), key=lambda r: -cap(r[1])):
-        if cap(r[1]) >= CONF_MIN_CAP and (r[0], r[1]) not in conf_seen:
-            conf_seen.add((r[0], r[1]))
-            add(r[0], "法說", f"{r[2].rstrip('*')} {r[1]}" + (f" {r[4]}" if r[4] else ""), cap(r[1]) >= 1e12, "/conferences")
+        if cap(r[1]) < CONF_MIN_CAP or (r[0], r[1]) in conf_seen:
+            continue
+        conf_seen.add((r[0], r[1]))
+        if is_forum(r[6] if len(r) > 6 else ""):
+            wkey = date.fromisoformat(r[0]).isocalendar()[:2]
+            forums.setdefault((r[1], wkey), []).append(r)
+        else:
+            add(r[0], "法說", f"{r[2].rstrip('*')} {r[1]}" + (f" {r[4]}" if r[4] else "") + " 法說會", cap(r[1]) >= 1e12, "/conferences")
+    for (code, _), rs in forums.items():
+        rs.sort(key=lambda r: (r[0], r[4] or ""))
+        when = "、".join(f"{int(r[0][5:7])}/{int(r[0][8:10])}" for r in rs)
+        txt = f"{rs[0][2].rstrip('*')} {code} 券商論壇" + (f" ×{len(rs)}（{when}）" if len(rs) > 1 else (f" {rs[0][4]}" if rs[0][4] else ""))
+        add(rs[0][0], "法說", txt, False, "/conferences")
     for u in ex.get("upcoming", []):
         if u.get("ok"):
             add(u["date"], "除息", f"{u['name']} {u['code']} 除息（黑K候選，殖利率 {u['y']:.1f}%）", False, "/exdiv")
