@@ -16,7 +16,7 @@
              夜盤抓不到時用富台指（optratw.com 背後的第三方 API）換算，再不行用美股 EWT
   --rebalance-alert：ETF 換股預估（00919、0050、0051、0056、00929 預估納入／剔除、預估張數），週一到五 19:00
   --broker-alert：重點分點（富邦新店、永豐內湖、康和總…）當日買賣超 ≥ 5000 萬的個股，週一到五 20:00
-  --dt-eve：當沖清單前一晚預覽（85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比），明天是交易日的晚上 21:00（含週日）
+  --dt-eve：當沖清單前一晚預覽（85g、空族群弱勢、散戶擁擠＋力竭反轉、高當沖比），明天是交易日的晚上 21:00（含週日）
   --g85-alert：85g 當沖標的（開高走低候選、開盤價位區間、打法），週一到五 08:30
   --etf-alert：每日 ETF 持股變化摘要（主動 ETF 合計買賣超、新建倉／出清、被動 ETF 成分異動、資金流向），週一到五 20:00
   --preview：不管有沒有推過，把每日戰報、策略、高週轉三張卡片各發一次（測試排版用）
@@ -641,25 +641,9 @@ def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         print(f"{asof} 的高週轉漲停名單已推過")
         return 0
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
-    al = tv.get("alert") or []
-    ref = next((s for s in tv.get("stats", []) if s["group"].strip().endswith("當天漲停")), None)
-    m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🔻 高週轉＋漲停／高當沖比開高走低", f"{md(nxt)} 開高走低觀察名單・{md(asof)} 收盤", accent="#16A34A", url=f"{SITE}/turnover/", button="開啟週轉率頁")
+    al = []   # 「高週轉＋漲停」2026/11 起改成只觀察（2019-22 每筆 −0.44%），由「散戶擁擠＋力竭反轉」取代（85g 卡片裡）
+    m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🔻 高當沖比開高走低", f"{md(nxt)} 開高走低觀察名單・{md(asof)} 收盤", accent="#16A34A", url=f"{SITE}/turnover/", button="開啟週轉率頁")
     size_tier = None if eve else size_section(m, now.date().isoformat(), "tv")
-    m.section("高週轉＋漲停", f"{len(al)} 檔")
-    if al:
-        m.cols("收盤", "週轉率")
-    for r in al:
-        dt = f"當沖 {r['dt']:.0f}%・" if r.get("dt") is not None else ""
-        m.stock(r["name"], r["code"], f"{r['close']:g}", f"{r['turnover']:.1f}%", color="#D97706", sub=f"{dt}成交 {r['valueYi']:g} 億・今天漲停")
-    if not al:
-        m.line("今天週轉率前 20 名沒有收漲停的股票", color=FLAT)
-    if ref:
-        m.section("歷史回測", f"{ref['n']} 筆")
-        m.kv("隔天平均開盤", f"{ref['gap']:+.2f}%", color=sign_tone(ref["gap"]))
-        m.kv("隔天開盤→收盤", f"{ref['o2c']:+.2f}%", color=sign_tone(ref["o2c"]))
-        m.kv("隔天收黑K機率", f"{ref['black']:.0f}%")
-        m.kv("開盤空收盤補（全額成本）", f"{ref['shortNet']:+.2f}%", color=sign_tone(ref["shortNet"]))
-        m.kv("手續費 2.8 折", f"{ref['shortNetDisc']:+.2f}%", color=sign_tone(ref["shortNetDisc"]))
     dal = tv.get("dtAlert") or []
     m.section("高當沖比＋開高走低", f"{len(dal)} 檔")
     if dal:
@@ -681,7 +665,7 @@ def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         a = [] if lo_ <= -99 else ["開平盤以上" if lo_ == 0 else f"開高 {lo_:g}% 以上"]
         b = [] if hi_ >= 99 else [f"開高超過 {hi_:g}% 不做"]
         return "、".join(a + b)
-    gm = [f"{lab}：{cond(p_)}" for lab, p_ in (("高週轉＋漲停", pr.get("tvLimit") or {}), ("高當沖比", pr.get("dtFade") or {})) if cond(p_)]
+    gm = [f"{lab}：{cond(p_)}" for lab, p_ in (("高當沖比", pr.get("dtFade") or {}),) if cond(p_)]
     m.note(f"已排除隔天處置、暫停先賣後買的股票。做法：開盤放空、收盤回補，漲到昨收 +{DT_STOP:g}% 停損；開跌停不做" + ("。進場條件（" + "；".join(gm) + "）" if gm else "")
            + "。參數每週依回測自動檢討，收盤後會推當沖復盤。")
     text = m.text()
@@ -957,7 +941,7 @@ DT_EVE_STATE = ROOT / "data" / "notify" / "dt-eve-sent.json"
 
 def dt_eve_alert(dry: bool, force: bool = False) -> int:
     """當沖清單前一晚預覽（明天是交易日的晚上 21:00，週日晚上也發）：最近一個交易日收盤後就能算出的 85g、空族群弱勢、
-    早盤力竭反轉、高週轉＋漲停、高當沖比先發一版；隔天 08:30 正式版再依美股收盤（大小型股過濾）與最新公告更新。
+    散戶擁擠＋力竭反轉、高當沖比先發一版；隔天 08:30 正式版再依美股收盤（大小型股過濾）與最新公告更新。
     資料要是最近一個交易日收盤、名單的「下一個交易日」要是明天、當沖資料（暫停先賣後買）要到齊；同一個交易日只發一次"""
     now = datetime.now(TPE_TZ)
     g = load("85g.json", {}) or {}
@@ -1056,15 +1040,19 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
                     sub=f"{c['group']}：{c['leaderName']} 漲停帶動、昨 +{c['ret']:.1f}%・相關 {c['corr']:.2f}・漲到 {c['stop']:g} 回補")
         m.note("回測 2012 起：隔天開平～+3% 放空、收盤補，每筆 +0.44／+0.19／+0.26%（三段），勝率約 6 成；昨天收盤就空會被今天開盤軋，要等開盤")
     ex = load("exhaust.json", {}) or {}
-    exc = [c for c in (ex.get("cand") or []) if c.get("tier") == "A"] if ex.get("next") == today.isoformat() else []
+    exc = (ex.get("cand") or []) if ex.get("next") == today.isoformat() else []
     if exc:
-        m.section("早盤力竭反轉（盤中訊號，觀察名單）", f"{len(exc)} 檔")
-        m.cols("昨收", "最高到這區間才看")
+        bt = (ex.get("backtest") or {}).get("all") or {}
+        m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", f"{len(exc)} 檔")
+        m.cols("昨收", "開高超過就不做")
         for c in exc:
-            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['hiLo']:g}～{c['hiHi']:g}", color="#0891B2",
-                    sub=f"週轉第 {c['rank']} 名 {c['turnover']:g}%・當沖比 {c['dt'] if c['dt'] is not None else '—'}%・停損＝當天最高（最多 {c['stopCap']:g}）")
-        m.note("09:00～10:00：開盤後拉高 ≥ 2%、最高在上面區間（+3%～+9%），之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空；"
-               "停損當天最高、13:25 前回補。1 分 K 回測（2025/6 起）週轉前 20 每筆 +0.59%、勝率 52%；直接開盤空會虧，一定要等跌破訊號")
+            tag = "散戶擁擠" if c.get("tier") == "A" else "高週轉"
+            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c.get('gapMax', c['hiLo']):g}", color="#0891B2" if c.get("tier") == "A" else "#64748B",
+                    sub=f"{tag}・週轉第 {c['rank']} 名 {c['turnover']:g}%・當沖比 {c['dt'] if c['dt'] is not None else '—'}%・"
+                        f"最高要到 {c['hiLo']:g}～{c['hiHi']:g}・停損＝當天最高（最多 {c['stopCap']:g}）")
+        m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:00～10:00 開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
+               "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 LINE）；停損當天最高、13:25 前回補。"
+               + (f"1 分 K 回測（2025/6 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
     m.section("打法")
     m.line(f"① 08:30～09:00 在區間下緣（開高 {lo:g}%，上面左邊的價格）掛限價賣：開低於它不會成交；開更高會以開盤價成交", color=INK)
     m.line(f"   開在 +{hi:g}% 以上回測約打平（每筆 −0.2～0%），可以接受；試撮價接近漲停就刪單（開漲停 3/4 收盤鎖死，回補不到）", color=INK)
