@@ -23,6 +23,7 @@ import build_risk  # noqa: E402
 import build_exdiv  # noqa: E402
 import build_85g  # noqa: E402
 import build_group_weak  # noqa: E402
+import build_exhaust  # noqa: E402
 import build_margin  # noqa: E402
 import build_margin_flow  # noqa: E402
 import build_active_dd  # noqa: E402
@@ -282,6 +283,7 @@ if __name__ == "__main__":
     build_exdiv.build(DATA_DIR, ROOT / "public" / "data")
     build_85g.build(DATA_DIR, ROOT / "public" / "data")
     build_group_weak.build(DATA_DIR, ROOT / "public" / "data")
+    build_exhaust.build(DATA_DIR, ROOT / "public" / "data")
     build_margin.build(DATA_DIR, ROOT / "public" / "data")
     build_margin_flow.build(DATA_DIR, ROOT / "public" / "data")
     build_active_dd.build(DATA_DIR, ROOT / "public" / "data")

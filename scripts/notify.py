@@ -979,6 +979,16 @@ def g85_alert(dry: bool, force: bool = False) -> int:
             m.stock(c["name"], c["code"], f"{c['close']:g}", f"掛 {c['close']:g}", color="#7C3AED",
                     sub=f"{c['group']}：{c['leaderName']} 漲停帶動、昨 +{c['ret']:.1f}%・相關 {c['corr']:.2f}・漲到 {c['stop']:g} 回補")
         m.note("回測 2012 起：隔天開平～+3% 放空、收盤補，每筆 +0.44／+0.19／+0.26%（三段），勝率約 6 成；昨天收盤就空會被今天開盤軋，要等開盤")
+    ex = load("exhaust.json", {}) or {}
+    exc = [c for c in (ex.get("cand") or []) if c.get("tier") == "A"] if ex.get("next") == today.isoformat() else []
+    if exc:
+        m.section("早盤力竭反轉（盤中訊號，觀察名單）", f"週轉前 {min(len(exc), 10)} 檔")
+        m.cols("昨收", "最高到這區間才看")
+        for c in exc[:10]:
+            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['hiLo']:g}～{c['hiHi']:g}", color="#0891B2",
+                    sub=f"週轉第 {c['rank']} 名 {c['turnover']:g}%・當沖比 {c['dt'] if c['dt'] is not None else '—'}%・停損＝當天最高（最多 {c['stopCap']:g}）")
+        m.note("09:00～10:00：開盤後拉高 ≥ 2%、最高在上面區間（+3%～+9%），之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空；"
+               "停損當天最高、13:25 前回補。1 分 K 回測（2025/6 起）週轉前 20 每筆 +0.59%、勝率 52%；直接開盤空會虧，一定要等跌破訊號")
     m.section("打法")
     m.line(f"① 08:30～09:00 在區間下緣（開高 {lo:g}%，上面左邊的價格）掛限價賣：開低於它不會成交；開更高會以開盤價成交", color=INK)
     m.line(f"   開在 +{hi:g}% 以上回測約打平（每筆 −0.2～0%），可以接受；試撮價接近漲停就刪單（開漲停 3/4 收盤鎖死，回補不到）", color=INK)
