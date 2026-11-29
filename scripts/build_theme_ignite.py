@@ -20,8 +20,6 @@ import statistics as st
 from datetime import datetime
 from pathlib import Path
 
-import numpy as np
-
 from build_strategy import TPE, _load
 
 WIN = 650          # 往回算的交易日（250 日新高＋120 日「之前沒創過」＋60 日變化，留餘裕）
@@ -90,10 +88,10 @@ def _frame(mem, px, days):
         lvl *= 1 + (st.mean(rs) if rs else 0)
         idx.append(lvl)
         tv.append(t)
-        br60.append(hi / cnt * 100 if cnt else np.nan)
-        ab50.append(ab / cnt * 100 if cnt else np.nan)
+        br60.append(hi / cnt * 100 if cnt else 0.0)
+        ab50.append(ab / cnt * 100 if cnt else 0.0)
         prev = d
-    return {"idx": np.array(idx), "tv": np.array(tv), "br60": np.array(br60), "ab50": np.array(ab50)}
+    return {"idx": idx, "tv": tv, "br60": br60, "ab50": ab50}
 
 
 def compute(data_dir: Path):
@@ -119,12 +117,13 @@ def compute(data_dir: Path):
         if fr is None:
             continue
         idx, tv = fr["idx"], fr["tv"]
-        rs = idx / M
-        rmax = np.array([rs[k - 250:k].max() if k >= 250 else np.inf for k in range(n)])
-        newhi = rs >= rmax
+        rs = [a / b for a, b in zip(idx, M)]
+        rmax = [max(rs[k - 250:k]) if k >= 250 else float("inf") for k in range(n)]
+        newhi = [a >= b for a, b in zip(rs, rmax)]
 
         def feat(i):
-            vol = tv[i - 19:i + 1].mean() / tv[i - 119:i + 1].mean() if tv[i - 119:i + 1].mean() else None
+            t20, t120 = sum(tv[i - 19:i + 1]) / 20, sum(tv[i - 119:i + 1]) / 120
+            vol = t20 / t120 if t120 else None
             return {"r20": round((idx[i] / idx[i - 20] - 1) * 100, 1), "r60": round((idx[i] / idx[i - 60] - 1) * 100, 1),
                     "rs60": round((rs[i] / rs[i - 60] - 1) * 100, 1), "ab50": round(float(fr["ab50"][i])), "br60": round(float(fr["br60"][i])),
                     "vol": round(float(vol), 2) if vol else None}
@@ -144,18 +143,18 @@ def compute(data_dir: Path):
             return sorted(out, key=lambda x: -(x["r20"] if x["r20"] is not None else -99))
 
         for i in range(n - 120, n):
-            if i < 370 or not newhi[i] or newhi[i - 120:i].any():
+            if i < 370 or not newhi[i] or any(newhi[i - 120:i]):
                 continue
             f = feat(i)
             strong = (f["vol"] or 0) >= 1.5 or f["ab50"] >= 80
             ev = {"group": g, "date": days[i], "n": len(cs), **f, "strong": strong,
                   "since": round((idx[-1] / idx[i] - 1) * 100, 1), "exSince": round(((idx[-1] / idx[i]) - (M[-1] / M[i])) * 100, 1),
-                  "maxSince": round((idx[i:].max() / idx[i] - 1) * 100, 1)}
+                  "maxSince": round((max(idx[i:]) / idx[i] - 1) * 100, 1)}
             recent.append(ev)
             if i == n - 1:
                 today.append({**ev, "members": members(i)[:12]})
         i = n - 1
-        if not newhi[i - 120:i + 1].any() and rs[i] >= NEAR * rmax[i]:
+        if not any(newhi[i - 120:i + 1]) and rs[i] >= NEAR * rmax[i]:
             near.append({"group": g, "n": len(cs), "gap": round((rs[i] / rmax[i] - 1) * 100, 1), **feat(i), "members": members(i)[:6]})
     today.sort(key=lambda x: (not x["strong"], -(x["vol"] or 0)))
     recent.sort(key=lambda x: x["date"], reverse=True)
