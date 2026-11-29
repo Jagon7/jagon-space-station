@@ -142,10 +142,10 @@ const modules = [
   },
   {
     icon: BarChart2,
-    title: "戰情統計戰報",
-    desc: "族群漲停頻率、氣氛指數歷史趨勢，全局視野不遺漏",
-    href: "/stats",
-    accent: "#a78bfa",
+    title: "族群點火",
+    desc: "族群相對強弱第一次創一年新高＝題材起漲點，點族群看哪幾檔最有機會噴出",
+    href: "/theme-ignite",
+    accent: "#ea580c",
   },
   {
     icon: ArrowDownUp,
