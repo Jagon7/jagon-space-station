@@ -29,6 +29,7 @@ const navItems: NavItem[] = [
       { label: "即時資金流", href: "/flow" },
       { label: "統計戰報", href: "/stats" },
       { label: "族群強弱", href: "/sectors" },
+      { label: "族群點火", href: "/theme-ignite" },
       { label: "產業細分類", href: "/industry" },
     ],
   },

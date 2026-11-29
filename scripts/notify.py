@@ -16,7 +16,8 @@
              夜盤抓不到時用富台指（optratw.com 背後的第三方 API）換算，再不行用美股 EWT
   --rebalance-alert：ETF 換股預估（00919、0050、0051、0056、00929 預估納入／剔除、預估張數），週一到五 19:00
   --broker-alert：重點分點（富邦新店、永豐內湖、康和總…）當日買賣超 ≥ 5000 萬的個股，週一到五 20:00
-  --dt-eve：當沖清單前一晚預覽（85g、空族群弱勢、散戶擁擠＋力竭反轉、高當沖比），明天是交易日的晚上 21:00（含週日）
+  --theme-ignite：族群點火（今天 RS 第一次創一年新高的族群），跟 --dt-eve 一起發
+  --dt-eve：當沖清單前一晚預覽（85g、空族群弱勢、散戶擁擠＋力竭反轉、高當沖比）＋族群點火，明天是交易日的晚上 21:00（含週日）
   --g85-alert：85g 當沖標的（開高走低候選、開盤價位區間、打法），週一到五 08:30
   --etf-alert：每日 ETF 持股變化摘要（主動 ETF 合計買賣超、新建倉／出清、被動 ETF 成分異動、資金流向），週一到五 20:00
   --preview：不管有沒有推過，把每日戰報、策略、高週轉三張卡片各發一次（測試排版用）
@@ -420,6 +421,15 @@ def send(msg) -> int:
         except (OSError, ValueError):
             pass
     return sent
+
+
+def send_telegram(msg) -> int:
+    """盤中即時訊號（早盤力竭反轉、台指期 2:1）只發 Telegram（LINE 免費額度留給每日固定推播）；Telegram 沒設定或失敗才退回 send()"""
+    text = msg if isinstance(msg, str) else msg.text()
+    if _telegram(text):
+        return 1
+    print("Telegram 沒設定或送不出去，改用一般推播")
+    return send(msg)
 
 
 def flush(batch: str | None = None) -> int:
@@ -951,6 +961,34 @@ def _tick_floor(p: float) -> float:
     return round(int(p / t + 1e-6) * t, 2)
 
 
+def theme_ignite_alert(dry: bool, force: bool = False) -> int:
+    """族群點火（build_theme_ignite.py）：今天收盤 RS 第一次創一年新高的族群；跟當沖明日預覽一起發，沒有點火就不發"""
+    ti = load("theme_ignite.json", {}) or {}
+    tdy = ti.get("today") or []
+    if not tdy:
+        print(f"族群點火：{ti.get('asof')} 沒有族群點火")
+        return 0
+    md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
+    bt = ti.get("backtest") or {}
+    m = Msg(("【預覽】" if force else "") + "🔥 族群點火（題材起漲點）", f"{md(ti['asof'])} 收盤・{len(tdy)} 個族群相對強弱第一次創一年新高",
+            accent="#EA580C", url=f"{SITE}/theme-ignite/", button="開啟族群點火")
+    for x in tdy:
+        m.section(("⭐ " if x["strong"] else "") + x["group"], f"{x['n']} 檔")
+        m.line(f"族群 20 日 {x['r20']:+.1f}%・60 日 {x['r60']:+.1f}%・量比 {x['vol'] if x['vol'] else '—'}・站上 MA50 {x['ab50']}%・創 60 日高 {x['br60']}%", color=INK)
+        m.cols("近 20 日", "日均成交")
+        for s_ in x["members"][:6]:
+            m.stock(("🆕 " if s_["newHigh"] else "") + s_["name"], s_["code"], f"{s_['r20']:+.1f}%" if s_["r20"] is not None else "—",
+                    f"{s_['valYi']:g} 億", color=sign_tone(s_["r20"]))
+    if bt:
+        m.note(f"⭐＝量比 ≥ 1.5 或站上 MA50 ≥ 80%（較強）。回測 2013 起：點火後 120 日相對全市場超額 {'／'.join(f'{v:+.1f}%' for v in bt['ignite120'])}"
+               f"（2013-18／2019-22／2023+；一般 {'／'.join(f'{v:+.1f}%' for v in bt['base120'])}），⭐ 一年內翻倍機率 2023+ 約 15%（一般 5%）。"
+               "點火時族群通常已離低點漲約 5 成，是「題材成形」的確認，不是最低點；個股進場再看 EP／突破。🆕＝個股今天創 60 日新高")
+    print(m.text())
+    if not dry:
+        send(m)
+    return 0
+
+
 DT_EVE_STATE = ROOT / "data" / "notify" / "dt-eve-sent.json"
 
 
@@ -986,6 +1024,7 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
         return 0
     g85_alert(dry, eve=True)
     turnover_alert(dry, eve=True)
+    theme_ignite_alert(dry, force=force)
     if not dry and not force:
         state["sent"] = sorted(set(state["sent"]) | {today})[-60:]
         DT_EVE_STATE.parent.mkdir(parents=True, exist_ok=True)
@@ -1066,7 +1105,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
                     sub=f"{tag}・週轉第 {c['rank']} 名 {c['turnover']:g}%・當沖比 {c['dt'] if c['dt'] is not None else '—'}%・"
                         f"最高要到 {c['hiLo']:g}～{c['hiHi']:g}・停損＝當天最高（最多 {c['stopCap']:g}）")
         m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:00～10:00 開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
-               "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 LINE）；停損當天最高、13:25 前回補。"
+               "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 Telegram）；停損當天最高、13:25 前回補。"
                + (f"1 分 K 回測（2025/6 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
     m.section("打法")
     m.line(f"① 08:30～09:00 在區間下緣（開高 {lo:g}%，上面左邊的價格）掛限價賣：開低於它不會成交；開更高會以開盤價成交", color=INK)
@@ -2399,6 +2438,7 @@ def main():
     ap.add_argument("--index-alert", action="store_true", help="被動式 ETF 指數調整：生效前 5 個交易日內提醒一次（週一到五 19:00；加 --preview 立刻發預覽）")
     ap.add_argument("--broker-alert", action="store_true", help="重點分點當日買賣超 ≥ 5000 萬（週一到五 20:00；加 --preview 立刻發預覽）")
     ap.add_argument("--active-alert", action="store_true", help="主動 ETF 停損＋融資斷頭（週一到五晚上；加 --preview 立刻發預覽）")
+    ap.add_argument("--theme-ignite", action="store_true", help="族群點火（今天 RS 第一次創一年新高的族群；沒有就不發）")
     ap.add_argument("--dt-eve", action="store_true", help="當沖清單前一晚預覽（週一到五 21:00；加 --preview 不檢查資料與時間）")
     ap.add_argument("--g85-alert", action="store_true", help="85g 當沖標的（週一到五 08:30；加 --preview 立刻發預覽）")
     ap.add_argument("--morning", action="store_true", help="盤前快報：台指期夜盤、美股主要指數、類股龍頭與台股預估（08:00 發）")
@@ -2435,6 +2475,8 @@ def main():
         return active_alert(a.dry_run, force=a.preview)
     if a.dt_eve:
         return dt_eve_alert(a.dry_run, force=a.preview)
+    if a.theme_ignite:
+        return theme_ignite_alert(a.dry_run, force=a.preview)
     if a.g85_alert:
         return g85_alert(a.dry_run, force=a.preview)
     if a.morning:
