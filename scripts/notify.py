@@ -16,6 +16,7 @@
              夜盤抓不到時用富台指（optratw.com 背後的第三方 API）換算，再不行用美股 EWT
   --rebalance-alert：ETF 換股預估（00919、0050、0051、0056、00929 預估納入／剔除、預估張數），週一到五 19:00
   --broker-alert：重點分點（富邦新店、永豐內湖、康和總…）當日買賣超 ≥ 5000 萬的個股，週一到五 20:00
+  --dt-eve：當沖清單前一晚預覽（85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比），週一到五 21:00
   --g85-alert：85g 當沖標的（開高走低候選、開盤價位區間、打法），週一到五 08:30
   --etf-alert：每日 ETF 持股變化摘要（主動 ETF 合計買賣超、新建倉／出清、被動 ETF 成分異動、資金流向），週一到五 20:00
   --preview：不管有沒有推過，把每日戰報、策略、高週轉三張卡片各發一次（測試排版用）
@@ -225,6 +226,31 @@ def split_flex(msg):
             cur = []
         cur.append(it)
     groups.append(cur)
+
+    def size(items):
+        t = Msg(msg.title, msg.subtitle, msg.accent, msg.url, msg.button)
+        t.items = items
+        return len(json.dumps(t.flex(), ensure_ascii=False).encode())
+
+    # 單一段落本身就太大（例：85g 候選 36 檔）→ 在個股之間切開，後半段標題加「（續）」
+    fixed = []
+    for g in groups:
+        while size(g) > FLEX_MAX and len(g) > 2:
+            head = g[0] if g[0][0] == "section" else None
+            k = len(g) // 2
+            while k > 1 and size(g[:k]) > FLEX_MAX:
+                k //= 2
+            while k > 1 and g[k][0] not in ("stock", "line", "kv"):
+                k -= 1
+            fixed.append(g[:k])
+            rest = g[k:]
+            if head is not None:
+                cont = list(head)
+                cont[1] = f"{head[1]}（續）"
+                rest = [tuple(cont)] + ([g[1]] if len(g) > 1 and g[1][0] == "cols" else []) + rest
+            g = rest
+        fixed.append(g)
+    groups = fixed
     parts, buf = [], []
     for g in groups:
         trial = Msg(msg.title, msg.subtitle, msg.accent, msg.url, msg.button)
@@ -592,7 +618,7 @@ def strategy_alert(dry: bool, force: bool = False) -> int:
 TURNOVER_STATE = ROOT / "data" / "notify" / "turnover-alerted.json"
 
 
-def turnover_alert(dry: bool, force: bool = False) -> int:
+def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     tv = load("turnover.json", {}) or {}
     asof, nxt = tv.get("asof"), tv.get("next")
     day = last_trading_day()
@@ -603,7 +629,7 @@ def turnover_alert(dry: bool, force: bool = False) -> int:
     if not force and not tv.get("dtReady") and now.date().isoformat() == asof and now.hour < 21:
         print("當沖資料還沒到（要用來排除暫停先賣後買的股票），晚點再發")
         return 0
-    if not force and (now.date().isoformat() != nxt or not (8 * 60 + 20 <= now.hour * 60 + now.minute < 9 * 60)):
+    if not force and not eve and (now.date().isoformat() != nxt or not (8 * 60 + 20 <= now.hour * 60 + now.minute < 9 * 60)):
         # 只在當天早上 08:20～09:00 發（跟 85g 一起）；半夜日期已經換成隔天也不能發
         print(f"高週轉＋漲停／高當沖比名單在 {nxt} 早上 08:30 跟 85g 一起發")
         return 0
@@ -611,14 +637,14 @@ def turnover_alert(dry: bool, force: bool = False) -> int:
         state = json.loads(TURNOVER_STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {"sent": []}
-    if asof in state["sent"] and not force:
+    if asof in state["sent"] and not force and not eve:
         print(f"{asof} 的高週轉漲停名單已推過")
         return 0
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     al = tv.get("alert") or []
     ref = next((s for s in tv.get("stats", []) if s["group"].strip().endswith("當天漲停")), None)
-    m = Msg(("【預覽】" if force else "") + "🔻 高週轉＋漲停／高當沖比開高走低", f"{md(nxt)} 開高走低觀察名單・{md(asof)} 收盤", accent="#16A34A", url=f"{SITE}/turnover/", button="開啟週轉率頁")
-    size_tier = size_section(m, now.date().isoformat(), "tv")
+    m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🔻 高週轉＋漲停／高當沖比開高走低", f"{md(nxt)} 開高走低觀察名單・{md(asof)} 收盤", accent="#16A34A", url=f"{SITE}/turnover/", button="開啟週轉率頁")
+    size_tier = None if eve else size_section(m, now.date().isoformat(), "tv")
     m.section("高週轉＋漲停", f"{len(al)} 檔")
     if al:
         m.cols("收盤", "週轉率")
@@ -660,7 +686,9 @@ def turnover_alert(dry: bool, force: bool = False) -> int:
            + "。參數每週依回測自動檢討，收盤後會推當沖復盤。")
     text = m.text()
     print(text)
-    if force:
+    if force or eve:
+        if eve and not (al or dal):
+            return 0
         return 0 if dry else (send(m) and 0)
     late = now.date().isoformat() > nxt or (now.date().isoformat() == nxt and now.hour >= 9)
     if late:
@@ -924,22 +952,61 @@ def _tick_floor(p: float) -> float:
     return round(int(p / t + 1e-6) * t, 2)
 
 
-def g85_alert(dry: bool, force: bool = False) -> int:
+DT_EVE_STATE = ROOT / "data" / "notify" / "dt-eve-sent.json"
+
+
+def dt_eve_alert(dry: bool, force: bool = False) -> int:
+    """當沖清單前一晚預覽（週一到五 21:00）：今天收盤後就能算出的 85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比
+    先發一版；隔天 08:30 正式版再依美股收盤（大小型股過濾）與最新公告更新。資料要是今天收盤、當沖資料（暫停先賣後買）要到齊"""
+    now = datetime.now(TPE_TZ)
+    g = load("85g.json", {}) or {}
+    tv = load("turnover.json", {}) or {}
+    today = now.date().isoformat()
+    if not force:
+        if g.get("asof") != today or tv.get("asof") != today:
+            print(f"今天收盤資料還沒進來（85g {g.get('asof')}、週轉率 {tv.get('asof')}），不發明日預覽")
+            return 0
+        if not tv.get("dtReady"):
+            print("當沖資料（暫停先賣後買）還沒到，晚點再發")
+            return 0
+        if now.hour < 19:
+            print("19:00 後才發明日預覽")
+            return 0
+    try:
+        state = json.loads(DT_EVE_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {"sent": []}
+    if today in state["sent"] and not force:
+        print("今天的明日預覽已發過")
+        return 0
+    g85_alert(dry, eve=True)
+    turnover_alert(dry, eve=True)
+    if not dry and not force:
+        state["sent"] = sorted(set(state["sent"]) | {today})[-60:]
+        DT_EVE_STATE.parent.mkdir(parents=True, exist_ok=True)
+        DT_EVE_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
+    return 0
+
+
+def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     """85g 當沖標的（週一到五 08:30）：前一交易日成交金額前 N 名、當天漲停或近 5 日大漲的熱門股，今天開盤落在開高區間就是先賣後買的候選
     （N、5 日漲幅、開高區間由 daytrade_lab.py 每週調整，讀 85g.json 的 rule）；暫停先賣後買、處置中的不列。每個交易日一次"""
     now = datetime.now(TPE_TZ)
     today = now.date()
-    if not force and (today.weekday() >= 5 or today.isoformat() in _holidays()):
+    if eve:   # 前一晚預覽：用 85g.json 的「下一個交易日」當今天；不檢查時間、不記錄已發送（dt_eve_alert 負責）
+        today = date.fromisoformat((load("85g.json", {}) or {}).get("next") or today.isoformat())
+        force = False
+    elif not force and (today.weekday() >= 5 or today.isoformat() in _holidays()):
         print("今天休市，不發 85g 標的")
         return 0
     try:
         state = json.loads(G85_STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {"sent": []}
-    if today.isoformat() in state["sent"] and not force:
+    if today.isoformat() in state["sent"] and not force and not eve:
         print("今天的 85g 標的已發過")
         return 0
-    if now.hour >= 9 and not force:
+    if now.hour >= 9 and not force and not eve:
         print("已經開盤，不發 85g 標的")
         return 0
     g = load("85g.json", {}) or {}
@@ -951,15 +1018,18 @@ def g85_alert(dry: bool, force: bool = False) -> int:
     blocked = [c for c in g.get("cand", []) if c.get("noShort")]
     disposed = [c for c in g.get("cand", []) if c.get("disposed") and not c.get("noShort")]
     stale = asof and asof != prev_trading_day(today).isoformat()
-    m = Msg(("【預覽】" if force else "") + "🎯 85g 當沖標的", f"{md(today.isoformat())}（週{WEEK[today.weekday()]}）・依 {md(asof) if asof else '—'} 收盤",
+    m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🎯 85g 當沖標的", f"{md(today.isoformat())}（週{WEEK[today.weekday()]}）・依 {md(asof) if asof else '—'} 收盤",
             accent="#D97706", url=f"{SITE}/85g/", button="開啟 85g 策略")
     if stale:
         m.line(f"⚠️ 資料停在 {md(asof)}，昨天的收盤資料還沒抓到，名單僅供參考", color="#D97706")
-    size_section(m, today.isoformat(), "g85")
+    if eve:
+        m.line("前一晚預覽：大小型股過濾要等今晚美股收盤，明早 08:30 正式版會更新；暫停先賣後買、處置以今晚公告為準", color=FLAT)
+    else:
+        size_section(m, today.isoformat(), "g85")
     m.section("開高走低候選", f"{len(cand)} 檔")
     if cand:
         m.cols("昨收", f"開在這裡＝開高 {lo:g}～{hi:g}%")
-        for c in cand[:10]:
+        for c in cand:
             lim = "漲停" if (c.get("chg") or 0) >= 9.5 else f"{c['chg']:+.1f}%"
             sub = "・".join(x for x in (c.get("sector") or "", f"昨 {lim}", f"5 日 {c['p5']:+.1f}%", f"成交第 {c['rank']} 名 {c['valYi']:g} 億",
                                         f"漲到 {_tick_floor(c['close'] * (1 + DT_STOP / 100)):g} 回補") if x)
@@ -975,16 +1045,16 @@ def g85_alert(dry: bool, force: bool = False) -> int:
     if gwc:
         m.section("空族群弱勢（另一個策略）", f"{len(gwc)} 檔")
         m.cols("昨收", "掛單（開平以上成交）")
-        for c in gwc[:6]:
+        for c in gwc:
             m.stock(c["name"], c["code"], f"{c['close']:g}", f"掛 {c['close']:g}", color="#7C3AED",
                     sub=f"{c['group']}：{c['leaderName']} 漲停帶動、昨 +{c['ret']:.1f}%・相關 {c['corr']:.2f}・漲到 {c['stop']:g} 回補")
         m.note("回測 2012 起：隔天開平～+3% 放空、收盤補，每筆 +0.44／+0.19／+0.26%（三段），勝率約 6 成；昨天收盤就空會被今天開盤軋，要等開盤")
     ex = load("exhaust.json", {}) or {}
     exc = [c for c in (ex.get("cand") or []) if c.get("tier") == "A"] if ex.get("next") == today.isoformat() else []
     if exc:
-        m.section("早盤力竭反轉（盤中訊號，觀察名單）", f"週轉前 {min(len(exc), 10)} 檔")
+        m.section("早盤力竭反轉（盤中訊號，觀察名單）", f"{len(exc)} 檔")
         m.cols("昨收", "最高到這區間才看")
-        for c in exc[:10]:
+        for c in exc:
             m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['hiLo']:g}～{c['hiHi']:g}", color="#0891B2",
                     sub=f"週轉第 {c['rank']} 名 {c['turnover']:g}%・當沖比 {c['dt'] if c['dt'] is not None else '—'}%・停損＝當天最高（最多 {c['stopCap']:g}）")
         m.note("09:00～10:00：開盤後拉高 ≥ 2%、最高在上面區間（+3%～+9%），之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空；"
@@ -1006,6 +1076,10 @@ def g85_alert(dry: bool, force: bool = False) -> int:
         m.note("；".join(parts) + "（開盤賣、收盤買回，未扣成本）")
     print(m.text())
     if dry:
+        return 0
+    if eve:
+        if not send(m):
+            print("（沒有設定任何推播管道，只印出內容）")
         return 0
     if not force:
         target = now.replace(hour=8, minute=30, second=0, microsecond=0)
@@ -2316,6 +2390,7 @@ def main():
     ap.add_argument("--index-alert", action="store_true", help="被動式 ETF 指數調整：生效前 5 個交易日內提醒一次（週一到五 19:00；加 --preview 立刻發預覽）")
     ap.add_argument("--broker-alert", action="store_true", help="重點分點當日買賣超 ≥ 5000 萬（週一到五 20:00；加 --preview 立刻發預覽）")
     ap.add_argument("--active-alert", action="store_true", help="主動 ETF 停損＋融資斷頭（週一到五晚上；加 --preview 立刻發預覽）")
+    ap.add_argument("--dt-eve", action="store_true", help="當沖清單前一晚預覽（週一到五 21:00；加 --preview 不檢查資料與時間）")
     ap.add_argument("--g85-alert", action="store_true", help="85g 當沖標的（週一到五 08:30；加 --preview 立刻發預覽）")
     ap.add_argument("--morning", action="store_true", help="盤前快報：台指期夜盤、美股主要指數、類股龍頭與台股預估（08:00 發）")
     ap.add_argument("--preview", action="store_true", help="不管有沒有推過，把每日戰報、策略、高週轉三張卡片各發一次（測試排版用）")
@@ -2349,6 +2424,8 @@ def main():
         return options_alert(a.dry_run, force=a.preview)
     if a.active_alert:
         return active_alert(a.dry_run, force=a.preview)
+    if a.dt_eve:
+        return dt_eve_alert(a.dry_run, force=a.preview)
     if a.g85_alert:
         return g85_alert(a.dry_run, force=a.preview)
     if a.morning:

@@ -26,7 +26,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - run: pip install shioaji==1.7.9
+      - run: pip install shioaji==1.7.9 requests
+      - name: Exhaustion-reversal candidates (turnover → exhaust.json)
+        run: TZ=Asia/Taipei python3 -c "import sys; sys.path.insert(0, 'scripts'); from pathlib import Path; import build_turnover, build_exhaust; p = Path('public/data'); p.mkdir(parents=True, exist_ok=True); build_turnover.build(Path('data'), p); build_exhaust.build(Path('data'), p)"
+        continue-on-error: true
       - name: Collect intraday flow until 13:35
         # 永豐登入訊息會印出登入識別碼（身分證字號格式），公開的 Actions log 一律遮掉
         run: |
@@ -37,6 +40,11 @@ jobs:
           SHIOAJI_SECRET_KEY: ${{ secrets.SHIOAJI_SECRET_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JSS_DATA_DIR: ./data
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+          LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Save day result
         if: always()
         run: |
