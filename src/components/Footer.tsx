@@ -32,7 +32,7 @@ export default function Footer() {
                 { label: "氣氛評估", href: "/atmosphere" },
                 { label: "漲停訊號", href: "/limit-up" },
                 { label: "隔日追蹤", href: "/next-day" },
-                { label: "統計戰報", href: "/stats" },
+                { label: "族群點火", href: "/theme-ignite" },
               ].map((item) => (
                 <li key={item.href}>
                   <Link href={item.href} className="text-xs text-[#8b97ab] hover:text-[#4f8cff] transition-colors">

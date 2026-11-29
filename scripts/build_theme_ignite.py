@@ -10,7 +10,8 @@
     ＋量比 ≥ 1.5：+3.6／+6.4／+6.1%，翻倍 5.9／6.5／15.5%；＋站上 MA50 ≥ 80%：+2.7／+6.7／+9.2%，翻倍 1.8／7.8／14.8%
   個案：CCL 2025/5/28、PCB 7/29、記憶體 9/5、被動元件 9/18 點火（都已離 4/9 低點約 +50%），之後再漲 +112%～+752%
 資料：data/research/yahoo_adj（還原日線打底）＋ data/daily（之後的日子用官方漲跌接上，除權息不會跳）
-輸出：today（今天點火）、recent（近 120 個交易日點火的族群與之後表現）、near（RS 離一年新高 3% 內、還沒點火）
+輸出：today（今天點火）、recent（近 120 個交易日點火的族群與之後表現）、near（RS 離一年新高 3% 內、還沒點火）、
+      groups（全部族群＋成員依「噴出分數」排序）
 """
 from __future__ import annotations
 
@@ -21,6 +22,26 @@ from datetime import datetime
 from pathlib import Path
 
 from build_strategy import TPE, _load
+
+# 噴出分數：各因子「之後 60 日漲 ≥ 50%」的倍數（scripts/research_big_move.py，只用 2012-18 的值）相乘；
+# 驗證（樣本外 2019-22／2023+）：分數最高 1/10 的股票之後 60 日漲 ≥ 50% 機率 14.0%／19.6%，最低 1/10 只有 2.3%／5.9%；
+# 族群內分數前 3 名 8.3%／13.1%，族群平均 6.1%／11.6%
+LIFT = {"r60": ([-1e9, -10, 0, 10, 30, 60, 1e9], [0.83, 0.57, 0.65, 1.05, 2.03, 3.73]),
+        "hi250": ([0, 0.7, 0.85, 0.95, 1e9], [0.94, 0.68, 1.02, 1.35]),
+        "vol50": ([0, 1, 1.5, 3, 1e9], [0.9, 0.97, 1.24, 1.67]),
+        "mcap": ([0, 50, 200, 1000, 1e12], [1.83, 1.17, 0.61, 0.17]),
+        "yoy": ([-1e9, -10, 10, 30, 100, 1e9], [0.8, 0.74, 1.02, 1.56, 1.28])}
+
+
+def _lift(k, x):
+    if x is None:
+        return 1.0
+    b, v = LIFT[k]
+    for i in range(len(v)):
+        if b[i] <= x < b[i + 1]:
+            return v[i]
+    return 1.0
+
 
 WIN = 650          # 往回算的交易日（250 日新高＋120 日「之前沒創過」＋60 日變化，留餘裕）
 NEAR = 0.97
@@ -33,7 +54,7 @@ def _series(data_dir: Path, codes: set[str]):
         q = (_load(f, {}) or {}).get("q") or {}
         if q:
             daily.append((f.stem, q))
-    px, names = {}, {}
+    px, names, raw = {}, {}, {}
     for c in codes:
         f = data_dir / "research" / "yahoo_adj" / f"{c}.json"
         s = {}
@@ -47,6 +68,7 @@ def _series(data_dir: Path, codes: set[str]):
             if not v or v[5] is None:
                 continue
             names[c] = v[0]
+            raw[c] = v[5]
             if last and d <= last:
                 continue
             close, chg = v[5], v[6] or 0
@@ -58,7 +80,7 @@ def _series(data_dir: Path, codes: set[str]):
             s[d] = (lvl, v[8] or 0)
         if len(s) > 300:
             px[c] = s
-    return px, names
+    return px, names, raw
 
 
 def _frame(mem, px, days):
@@ -100,7 +122,14 @@ def compute(data_dir: Path):
     if not G:
         return None
     codes = {c for cs in G.values() for c in cs}
-    px, names = _series(data_dir, codes)
+    px, names, raw = _series(data_dir, codes)
+    shares = (_load(data_dir / "strategy" / "shares.json", {}) or {}).get("shares", {})
+    yoy = {}
+    revs = sorted((data_dir / "fund" / "revenue").glob("20*.json"))
+    for fp in revs[-2:]:   # 最新公布的月營收（年增率）
+        for c, v in (_load(fp, {}) or {}).items():
+            if isinstance(v, list) and len(v) > 4 and v[3] and v[4]:
+                yoy[c] = round((v[3] / v[4] - 1) * 100, 1)
     days = sorted({d for s in px.values() for d in s})[-WIN:]
     if len(days) < 400:
         return None
@@ -111,6 +140,27 @@ def compute(data_dir: Path):
     for c, s in px.items():
         vs = [s[d][1] for d in days[-20:] if d in s]
         last_val[c] = sum(vs) / 20 / 1e8 if vs else 0
+    stock = {}
+    for c, sr in px.items():
+        cl = [sr[d][0] for d in days if d in sr]
+        vv = [sr[d][1] for d in days if d in sr]
+        if len(cl) < 260 or days[-1] not in sr:
+            continue
+        p = cl[-1]
+        r60 = (p / cl[-61] - 1) * 100
+        hi = p / max(cl[-250:])
+        v50 = sum(vv[-50:]) / 50
+        volr = vv[-1] / v50 if v50 else None
+        mc = shares.get(c, 0) * (raw.get(c) or 0) / 1e8 or None
+        ma = lambda k: sum(cl[-k:]) / k  # noqa: E731
+        align = p > ma(10) > ma(20) > ma(50)
+        new60 = p >= max(cl[-61:-1])
+        y = yoy.get(c)
+        sc = _lift("r60", r60) * _lift("hi250", hi) * _lift("vol50", volr) * _lift("mcap", mc) * _lift("yoy", y) * (1.37 if align else 0.87) * (1.62 if new60 else 0.94)
+        stock[c] = {"code": c, "name": names.get(c, c), "score": round(sc, 2), "r20": round((p / cl[-21] - 1) * 100, 1), "r60": round(r60, 1),
+                    "hi250": round(hi * 100, 1), "volr": round(volr, 2) if volr else None, "mcap": round(mc) if mc else None, "yoy": y,
+                    "align": align, "newHigh": new60, "valYi": round(last_val.get(c, 0), 1)}
+    groups = []
     today, recent, near = [], [], []
     for g, cs in G.items():
         fr = _frame(cs, px, days)
@@ -128,19 +178,10 @@ def compute(data_dir: Path):
                     "rs60": round((rs[i] / rs[i - 60] - 1) * 100, 1), "ab50": round(float(fr["ab50"][i])), "br60": round(float(fr["br60"][i])),
                     "vol": round(float(vol), 2) if vol else None}
 
-        def members(i):
-            out = []
-            for c in cs:
-                s = px.get(c)
-                if not s or days[i] not in s:
-                    continue
-                k = days.index(days[i])
-                p = s[days[i]][0]
-                p20 = s.get(days[k - 20])
-                hist = [s[d][0] for d in days[max(0, k - 60):k] if d in s]
-                out.append({"code": c, "name": names.get(c, c), "r20": round((p / p20[0] - 1) * 100, 1) if p20 else None,
-                            "newHigh": bool(hist and p >= max(hist)), "valYi": round(last_val.get(c, 0), 1)})
-            return sorted(out, key=lambda x: -(x["r20"] if x["r20"] is not None else -99))
+        def members(i=None):
+            # 成交太少（20 日均 < 3,000 萬，研究時沒納入）不給分數、排最後
+            ms = [stock[c] for c in cs if c in stock]
+            return sorted(ms, key=lambda x: (x["valYi"] < 0.3, -x["score"]))
 
         for i in range(n - 120, n):
             if i < 370 or not newhi[i] or any(newhi[i - 120:i]):
@@ -152,10 +193,13 @@ def compute(data_dir: Path):
                   "maxSince": round((max(idx[i:]) / idx[i] - 1) * 100, 1)}
             recent.append(ev)
             if i == n - 1:
-                today.append({**ev, "members": members(i)[:12]})
+                today.append({**ev, "members": members()[:12]})
         i = n - 1
         if not any(newhi[i - 120:i + 1]) and rs[i] >= NEAR * rmax[i]:
-            near.append({"group": g, "n": len(cs), "gap": round((rs[i] / rmax[i] - 1) * 100, 1), **feat(i), "members": members(i)[:6]})
+            near.append({"group": g, "n": len(cs), "gap": round((rs[i] / rmax[i] - 1) * 100, 1), **feat(i), "members": members()[:6]})
+        ig = [e for e in recent if e["group"] == g]
+        groups.append({"group": g, "n": len(cs), "gap": round((rs[i] / rmax[i] - 1) * 100, 1), **feat(i),
+                       "ignited": ig[0]["date"] if ig else None, "strongIg": bool(ig and ig[0]["strong"]), "members": members()})
     today.sort(key=lambda x: (not x["strong"], -(x["vol"] or 0)))
     recent.sort(key=lambda x: x["date"], reverse=True)
     near.sort(key=lambda x: x["gap"], reverse=True)
@@ -164,7 +208,9 @@ def compute(data_dir: Path):
             "backtest": {"base120": [0.4, 0.6, 1.4], "ignite120": [2.1, 3.1, 5.5], "vol120": [3.6, 6.4, 6.1], "ab50120": [2.7, 6.7, 9.2],
                          "dblBase": [1.5, 4.7, 4.8], "dblIgnite": [2.0, 5.9, 9.8], "dblVol": [5.9, 6.5, 15.5], "dblAb50": [1.8, 7.8, 14.8],
                          "parts": ["2013-18", "2019-22", "2023+"]},
-            "today": today, "recent": recent[:80], "near": near[:30]}
+            "today": today, "recent": recent[:80], "near": near[:30],
+            "groups": sorted(groups, key=lambda x: -x["gap"]),
+            "scoreNote": {"top10": [14.0, 19.6], "bottom10": [2.3, 5.9], "inGroupTop3": [8.3, 13.1], "inGroupAll": [6.1, 11.6], "parts": ["2019-22", "2023+"]}}
 
 
 def build(data_dir: Path, public_dir: Path):

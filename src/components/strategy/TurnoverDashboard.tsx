@@ -86,8 +86,8 @@ export default function TurnoverDashboard() {
 
       {view === "today" && (
         <section className="mb-4 rounded-xl border border-[#243247] bg-[#0d1220] p-4">
-          <div className="text-sm text-white font-semibold mb-1">高週轉＋漲停：{md(data.next)} 開高走低觀察名單</div>
-          <p className="text-xs text-[#8b97ab] mb-2">週轉率前 20 名（成交 ≥ 1 億）且今天收漲停，已排除隔天處置與暫停先賣後買的股票；每天收盤後推播 LINE。</p>
+          <div className="text-sm text-white font-semibold mb-1">（只觀察）高週轉＋漲停：{md(data.next)} 開高走低名單</div>
+          <p className="text-xs text-[#8b97ab] mb-2">週轉率前 20 名（成交 ≥ 1 億）且今天收漲停。2019-22 回測每筆 −0.44%，2026/11 起改成只觀察、不推播，由上面的「散戶擁擠＋力竭反轉」取代。</p>
           {data.alert?.length
             ? <div className="flex flex-wrap gap-2">{data.alert.map((a) => (
                 <span key={a.code} className="rounded-md bg-[#141c2e] px-2.5 py-1 text-xs"><span className="text-slate-200">{a.name}</span><span className="ml-1 font-mono text-[#8b97ab]">{a.code}</span>
