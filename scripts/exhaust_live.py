@@ -1,7 +1,7 @@
 """
 早盤力竭反轉：盤中即時偵測 → LINE（由 flow_live.py 的逐筆成交餵資料，不另外連線）
 
-候選：public/data/exhaust.json（build_exhaust.py；前一天週轉率前 20 等，A＋B 組都偵測）
+候選：public/data/exhaust.json（build_exhaust.py；散戶擁擠 A＋高週轉 B 都偵測）；開高 ≥ 3% 的不做
 規則（同 research_intraday2.py ①，09:00 起的 5 分 K）：
   前 12 根（09:00～10:00）內：盤中最高比開盤高 ≥ 2%（昨收的 2%）、最高漲幅 +3%～+9%（還沒漲停）、
   最後一段連續創高的 5 分 K ≥ 2 根；之後第一根收盤跌破前一根 5 分 K 最低 → 訊號（下一分鐘放空）
@@ -18,6 +18,7 @@ from pathlib import Path
 
 BARS = 12          # 09:00～10:00
 RISE, LO, HI = 200, 300, 900   # bp（相對昨收）
+GAP_MAX = 300   # 開高 ≥ 3% 不做（回測只 +0.15%）
 
 
 def _tick(p):
@@ -77,6 +78,8 @@ class Exhaust:
         if 0 not in bars:
             return None
         op = bp(bars[0][0])
+        if op >= GAP_MAX:
+            return None
         ext = ext_i = None
         run, best = [], []
         for i in range(0, upto + 1):
@@ -132,13 +135,13 @@ class Exhaust:
         try:
             from line_flex import Msg
             first = hits[0][1]["time"]
-            m = Msg("⚡ 早盤力竭反轉：放空訊號", f"{first} 5 分 K 收盤確認・{len(hits)} 檔", accent="#0891B2")
+            m = Msg("⚡ 散戶擁擠力竭反轉：放空訊號", f"{first} 5 分 K 收盤確認・{len(hits)} 檔", accent="#0891B2")
             m.cols("訊號價", "停損")
             for code, s in hits:
                 x = self.c[code]
                 m.stock(x["name"], code, f"{s['px']:g}", f"{s['stop']:g}", color="#0891B2",
                         sub=f"今高 {s['high']:g}（{s['highPct']:+.1f}%）・開 {s['openPct']:+.1f}%・週轉第 {x.get('rank')} 名・當沖比 {x.get('dt')}%")
-            m.note("下一分鐘放空；停損＝當天最高上一檔（最多昨收 +7.5%）；13:25 前回補。回測（2025/6 起）週轉前 20 每筆 +0.59%、勝率 52%")
+            m.note("下一分鐘放空；停損＝當天最高上一檔（最多昨收 +7.5%）；13:25 前回補。回測（2025/6 起）每筆 +0.63%、勝率 53%")
             self.send(m)
         except Exception as e:  # noqa: BLE001
             self.log(f"力竭反轉推播失敗：{e}")
