@@ -857,6 +857,21 @@ def morning_brief(dry: bool, force: bool = False) -> int:
         q = next((x for x in g.get("quotes", []) if x["sym"] == g.get("lead")), None) or (g.get("quotes") or [None])[0]
         if q and q.get("chg") is not None:
             rows.append((g, q))
+    uh = load("intel/us_heat.json", {}) or {}
+    if uh.get("themes"):
+        ths = uh["themes"]
+        hot = [t for t in ths if (t["z"] or 0) > 0][:5]
+        cold = [t for t in reversed(ths) if (t["z"] or 0) < 0][:3]
+        m.section("美股族群熱度", f"美股 {md(uh['usDate'])}" if uh.get("usDate") else "")
+        m.cols("漲跌", "熱度")
+        for t in hot + cold:
+            twg = "；".join(f"{g['group']}：" + "、".join(x["name"] for x in g["stocks"][:3]) for g in t["tw"][:2])
+            mv = "、".join(f"{s_} {c_:+.1f}%" for s_, c_ in t["movers"][:3]) if (t["z"] or 0) > 0 else "、".join(f"{s_} {c_:+.1f}%" for s_, c_ in t["movers"][-2:])
+            sub = f"{t['breadth']}% 上漲・量比 {t['vol'] if t['vol'] else '—'}・5 日 {t['ret5']:+.1f}%・{mv}" + (f"\n台股 {twg}" if twg else "")
+            m.stock(("🔥 " if t["label"] == "強" else "🧊 " if t["label"] == "弱" else "") + t["name"], "", f"{t['ret']:+.2f}%",
+                    f"{t['z']:+.1f}σ" if t["z"] is not None else "—", color=sign_tone(t["ret"]), sub=sub)
+        m.note("熱度＝昨晚等權漲跌 ÷ 這個族群近 60 天的日波動（±1.5σ 以上標 🔥／🧊）；台股列對應族群裡成交最大的幾檔")
+
     rows.sort(key=lambda x: -abs(x[1]["chg"]))
     if rows:
         m.section("類股龍頭 → 台股預估", f"美股 {md(us)}" if us else "")
