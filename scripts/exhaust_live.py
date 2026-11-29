@@ -1,5 +1,5 @@
 """
-早盤力竭反轉：盤中即時偵測 → LINE（由 flow_live.py 的逐筆成交餵資料，不另外連線）
+早盤力竭反轉：盤中即時偵測 → Telegram（盤中訊號不佔 LINE 額度）（由 flow_live.py 的逐筆成交餵資料，不另外連線）
 
 候選：public/data/exhaust.json（build_exhaust.py；散戶擁擠 A＋高週轉 B 都偵測）；開高 ≥ 3% 的不做
 規則（同 research_intraday2.py ①，09:00 起的 5 分 K）：

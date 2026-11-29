@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-台指期 2:1 當沖即時訊號（永豐只查行情、不會下單）→ LINE
+台指期 2:1 當沖即時訊號（永豐只查行情、不會下單）→ Telegram（盤中訊號不佔 LINE 額度）
 
 規則（scripts/research_tx_scalp.py REGIME，2020/3～2026/11 每天平均 +6.6／+1.9／+21.9 點，三段都賺；扣 3 點）：
   09:15 型態（tx_regime_live.py 判斷，寫在 data/futures/regime_journal.json）：
@@ -106,7 +106,7 @@ def push(e, plan, sl, orh, orl, dry):
         m.kv("出場價（約）", f"{e['px']:,.0f}")
     print(m.text())
     if not dry:
-        notify.send(m)
+        notify.send_telegram(m)   # 盤中即時訊號只發 Telegram（LINE 額度留給每日固定推播）
 
 
 def run_live(dry: bool):

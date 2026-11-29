@@ -212,7 +212,7 @@ def main():
         send = None
         if os.environ.get("LINE_CHANNEL_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN"):
             import notify
-            send = notify.send
+            send = notify.send_telegram   # 盤中即時訊號只發 Telegram（LINE 額度留給每日固定推播）
         ex = exhaust_live.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today.isoformat(), send=send, log=log)
         log(f"早盤力竭反轉：偵測 {len(ex.codes())} 檔" if ex else "早盤力竭反轉：沒有今天的候選（public/data/exhaust.json）")
     except Exception as e:  # noqa: BLE001
