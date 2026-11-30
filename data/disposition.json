@@ -1,36 +1,6 @@
 {
-  "date": "2026-11-27",
+  "date": "2026-11-30",
   "data": [
-    {
-      "code": "6538",
-      "name": "倉和",
-      "count": 5,
-      "condition": "連續3個營業日",
-      "period": "115/11/23~115/11/27",
-      "endDate": "2026-11-27",
-      "announceDate": "115/11/20",
-      "market": "上櫃"
-    },
-    {
-      "code": "7584",
-      "name": "樂意",
-      "count": 5,
-      "condition": "連續3個營業日",
-      "period": "115/11/23~115/11/27",
-      "endDate": "2026-11-27",
-      "announceDate": "115/11/20",
-      "market": "上櫃"
-    },
-    {
-      "code": "3491",
-      "name": "昇達科",
-      "count": 2,
-      "condition": "連續5個營業日及沖銷標準",
-      "period": "115/11/19~115/11/27",
-      "endDate": "2026-11-27",
-      "announceDate": "115/11/18",
-      "market": "上櫃"
-    },
     {
       "code": "3653",
       "name": "健策",
@@ -279,6 +249,16 @@
       "period": "115/11/27~115/12/03",
       "endDate": "2026-12-03",
       "announceDate": "115/11/26",
+      "market": "上櫃"
+    },
+    {
+      "code": "5013",
+      "name": "強新",
+      "count": 2,
+      "condition": "連續3個營業日",
+      "period": "115/11/30~115/12/04",
+      "endDate": "2026-12-04",
+      "announceDate": "115/11/27",
       "market": "上櫃"
     }
   ]
