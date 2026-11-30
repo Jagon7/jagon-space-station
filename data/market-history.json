@@ -799,29 +799,29 @@
     },
     {
       "date": "2026-11-30",
-      "limitUpCount": 99,
+      "limitUpCount": 169,
       "marketMood": "強勢",
       "taiexChange": 0.0,
       "topSectors": [
         {
           "name": "電子零組件",
-          "count": 24
-        },
-        {
-          "name": "電機機械",
-          "count": 12
+          "count": 42
         },
         {
           "name": "半導體",
-          "count": 11
+          "count": 32
         },
         {
-          "name": "光電",
-          "count": 11
+          "name": "電機機械",
+          "count": 19
         },
         {
           "name": "通信網路",
-          "count": 10
+          "count": 18
+        },
+        {
+          "name": "光電",
+          "count": 15
         }
       ]
     }
