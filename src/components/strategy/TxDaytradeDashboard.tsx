@@ -6,7 +6,7 @@ type BT = { name: string; parts: string[]; perDay: number[]; win: number; rule: 
 type Ev = { kind: string; m: number; dir: number; px: number; pts?: number; why?: string };
 type Day = { d: string; branch: string; plan: string | null; orh: number; orl: number; atr: number; pnl: number | null; best: string | null; right: boolean | null;
   bo: number | null; mr: number | null; scalpPts: number | null; scalpN: number | null; scalp: Ev[] };
-type Night = { d: string; orh: number; orl: number; w: number; last?: number };
+type Night = { d: string; orh?: number; orl?: number; w?: number; last?: number; fNet?: { tx: number; mtx: number } };
 type Data = { updatedAt: string; backtest: Record<string, BT>; days: Day[]; nights: Night[] };
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
@@ -82,11 +82,13 @@ export default function TxDaytradeDashboard() {
 
       {data.nights.length > 0 && (
         <>
-          <h2 className="mb-3 text-base font-semibold text-white">夜盤：美股開盤區間</h2>
+          <h2 className="mb-3 text-base font-semibold text-white">夜盤：美股開盤區間、外資夜盤增減</h2>
           <div className="mb-6 flex flex-wrap gap-2">
             {data.nights.map((n) => (
               <span key={n.d} className="rounded border border-[#243247] bg-[#0d1220] px-2.5 py-1 font-mono text-xs text-slate-300">
-                {md(n.d)} 區間 {n.orl.toLocaleString()}～{n.orh.toLocaleString()}（{Math.round(n.w)} 點）
+                {md(n.d)} 晚
+                {n.orl != null && n.orh != null && <> 區間 {n.orl.toLocaleString()}～{n.orh.toLocaleString()}（{Math.round(n.w ?? 0)} 點）</>}
+                {n.fNet && <span className={`ml-1.5 ${tone(n.fNet.tx + n.fNet.mtx / 4)}`}>外資 台指 {pts(n.fNet.tx)}・小台 {pts(n.fNet.mtx)} 口</span>}
               </span>
             ))}
           </div>

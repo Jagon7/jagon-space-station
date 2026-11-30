@@ -4,7 +4,7 @@
 
 資料來源：期交所「三大法人－區分各期貨契約」「區分各選擇權契約買賣權」「臺指選擇權 Put/Call 比」「期貨每日交易行情」下載（CSV，可查期間，單次最多約一個月）。
 輸出 JSS_DATA_DIR/futures/daily.json：{日期: {...}}，保留最近 KEEP 個交易日；每次重抓最近 10 天，缺的月份補齊。
-用法：python scripts/fetch_futures.py [--months 7]
+用法：python scripts/fetch_futures.py [--months 7]；--night 只抓夜盤三大法人 → futures/night_insti.json
 """
 from __future__ import annotations
 
@@ -138,10 +138,43 @@ def last_trading_day() -> date:
     return d
 
 
+NIGHT = DATA_DIR / "futures" / "night_insti.json"
+
+
+def fetch_night(days: int = 20) -> int:
+    """夜盤（盤後交易時段）三大法人台指期／小台交易口數淨額（期交所 futContractsDateAhDown）→ futures/night_insti.json
+    {日期: {"txf": {"f": [口數淨額, 金額淨額千元], "t": ..., "d": ...}, "mtx": {...}}}
+    期交所把夜盤算在「下一個交易日」：標 12/1 的是 11/30 晚上 15:00～12/1 05:00 的夜盤；夜盤沒有未平倉，交易口數淨額＝夜盤淨多空單增減"""
+    db = json.loads(NIGHT.read_text(encoding="utf-8")) if NIGHT.exists() else {}
+    end = datetime.now(TPE).date()
+    rng = {"queryStartDate": (end - timedelta(days=days)).strftime("%Y/%m/%d"), "queryEndDate": end.strftime("%Y/%m/%d")}
+    n = 0
+    for cid, key in (("TXF", "txf"), ("MXF", "mtx")):
+        try:
+            rows = down("futContractsDateAhDown", {**rng, "commodityId": cid})
+        except RuntimeError as e:
+            log(f"✗ 夜盤法人 {cid}：{e}")
+            continue
+        for r in rows:
+            who = WHO.get(r.get("身份別", "").strip())
+            if who:
+                db.setdefault(iso(r["日期"]), {}).setdefault(key, {})[who] = [num(r["多空交易口數淨額"]), num(r["多空交易契約金額淨額(千元)"])]
+                n += 1
+        time.sleep(3)
+    keep = sorted(db)[-KEEP:]
+    NIGHT.parent.mkdir(parents=True, exist_ok=True)
+    NIGHT.write_text(json.dumps({k: db[k] for k in keep}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    log(f"夜盤三大法人：{n} 筆，最新 {keep[-1] if keep else '—'}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--months", type=int, default=7)
+    ap.add_argument("--night", action="store_true", help="只抓夜盤三大法人（盤前快報用）")
     a = ap.parse_args()
+    if a.night:
+        return fetch_night()
     db = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     today = last_trading_day()
     have_months = {k[:7] for k in db}

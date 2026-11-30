@@ -33,6 +33,11 @@ STATE = DATA / "notify" / "validation-alerted.json"
 RES: list[dict] = []
 
 
+
+def _short_ret(o, h, c, prev):
+    from daytrade_lab import short_ret
+    return short_ret(o, h, c, prev)
+
 def load(p, default=None):
     try:
         return json.loads(Path(p).read_text(encoding="utf-8"))
@@ -204,7 +209,12 @@ def check_journals():
                 if x.get("ret") is None or not v:
                     continue
                 n += 1
-                ret = -(v[5] / v[2] - 1) * 100
+                # 同 daytrade_lab.short_ret：漲到前一天收盤 +DT_STOP% 停損、開盤已超過停損價不做；
+                # 2026/11/27 以前的復盤是舊算法（開盤空、收盤補、沒有盤中停損），兩種有一種對得上就算一致
+                ret = _short_ret(v[2], v[3], v[5], x["ref"])[0]
+                old = -(v[5] / v[2] - 1) * 100
+                if abs(old - x["ret"]) <= 0.011 and abs(ret - x["ret"]) > 0.011:
+                    ret = old
                 gap = (v[2] / x["ref"] - 1) * 100
                 if abs(x["open"] - v[2]) > 1e-6 or abs(x["close"] - v[5]) > 1e-6 or abs(ret - x["ret"]) > 0.011 or abs(gap - x["gap"]) > 0.011:
                     errs.append(f"{x['name']} 開 {x['open']}/{v[2]} 收 {x['close']}/{v[5]} 報酬 {x['ret']}/{ret:.2f}")
