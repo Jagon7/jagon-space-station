@@ -177,5 +177,27 @@
 "lo": 39050,
 "right": true
 }
+},
+"2026-11-30": {
+"branch": "C",
+"plan": "BO",
+"orh": 40784.0,
+"orl": 40000.0,
+"open": 40005.0,
+"prevClose": 39363,
+"p915": 40661.0,
+"atr": 1695.5,
+"orATR": 0.462,
+"gapATR": 0.379,
+"filled": false,
+"params": {
+"narrow": 0.3,
+"cGap": 0.1,
+"dPlan": "MR",
+"overrides": []
+},
+"basis": "價差 +127 點，比昨天平均 -0.02% → 正常",
+"override": null,
+"feat": null
 }
 }
