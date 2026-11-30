@@ -193,7 +193,10 @@ def replay(day: str):
     ds = sorted(d for d, b in days.items() if len(b) >= 250)
     i = ds.index(day)
     atr = st.mean(max(x[1] for x in days[d].values()) - min(x[2] for x in days[d].values()) for d in ds[i - 20:i])
-    plan = trv.decide(reg[day], trv.params()["current"])[1]
+    if day in reg:
+        plan = trv.decide(reg[day], trv.params()["current"])[1]
+    else:   # 型態因子表（regime_rows.json）每週才更新：當天先用即時判斷的紀錄
+        plan = (json.loads(REGIME.read_text(encoding="utf-8")).get(day) or {}).get("plan")
     bars = days[day]
     sl = SL_ATR * atr
     seen, ev = set(), []
