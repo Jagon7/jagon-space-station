@@ -27,6 +27,8 @@ const PLAN = [
   ["13:40", WD, "bottom-watch.yml", { mode: "close" }],     // 抄底訊號 B 收盤確認
   ["14:20", ALL, "fetch-intel.yml"],
   ["14:30", ALL, "orderflow-ticks.yml"],   // 訂單流：補當天逐筆＋用每天的永豐流量繼續回補（週末也跑）
+  ["15:05", WD, "research.yml", { job: "intraday" }],   // 研究用個股 1 分 K＋加權／櫃買分鐘量：用當天剩下的永豐流量續抓（抓完清單就自動跳過）
+  ["00:20", [6, 0], "research.yml", { job: "intraday" }],  // 週六、週日凌晨（流量 00:00 重置）
   ["15:45", WD, "fetch.yml"],            // 收盤行情
   ["16:00", [3, 6], "gooaye.yml"],       // 股癌新的一集（週三、週六下午上架）
   ["17:20", ALL, "fetch-intel.yml"],
