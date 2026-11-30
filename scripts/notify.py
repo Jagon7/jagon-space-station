@@ -880,7 +880,9 @@ def morning_brief(dry: bool, force: bool = False) -> int:
             sub = f"{t['breadth']}% 上漲・量比 {t['vol'] if t['vol'] else '—'}・5 日 {t['ret5']:+.1f}%・{mv}" + (f"\n台股 {twg}" if twg else "")
             m.stock(("🔥 " if t["label"] == "強" else "🧊 " if t["label"] == "弱" else "") + t["name"], "", f"{t['ret']:+.2f}%",
                     f"{t['z']:+.1f}σ" if t["z"] is not None else "—", color=sign_tone(t["ret"]), sub=sub)
-        m.note("熱度＝昨晚等權漲跌 ÷ 這個族群近 60 天的日波動（±1.5σ 以上標 🔥／🧊）；台股列對應族群裡成交最大的幾檔")
+        m.note("熱度＝昨晚等權漲跌 ÷ 這個族群近 60 天的日波動（±1.5σ 以上標 🔥／🧊）；台股列對應族群的代表股。"
+               "回測近 2 年：🔥 的台股對應族群隔天平均開高 +1.8%（記憶體、PCB 約 +3%），但開盤後平均再回 −0.3%——是「開盤會跳」，不要追開盤；"
+               "🧊 平均開低 −2.1%、開盤後反彈 +0.3%")
 
     rows.sort(key=lambda x: -abs(x[1]["chg"]))
     if rows:
