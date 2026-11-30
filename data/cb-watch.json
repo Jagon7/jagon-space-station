@@ -88,7 +88,7 @@
       "listingDate": "2026-09-25",
       "amount": 5.0,
       "conversionPrice": null,
-      "closePrice": 18.7,
+      "closePrice": 18.75,
       "market": "上市",
       "underwriter": "元大證券股份有限公司"
     },
@@ -114,7 +114,7 @@
       "listingDate": "2026-10-09",
       "amount": 25.0,
       "conversionPrice": null,
-      "closePrice": 921.0,
+      "closePrice": 1010.0,
       "market": "上市",
       "underwriter": "富邦綜合證券股份有限公司"
     },
@@ -140,7 +140,7 @@
       "listingDate": "2026-10-09",
       "amount": 5.0,
       "conversionPrice": null,
-      "closePrice": 134.0,
+      "closePrice": 142.0,
       "market": "上市",
       "underwriter": "台新綜合證券股份有限公司"
     },
@@ -166,7 +166,7 @@
       "listingDate": "2026-10-23",
       "amount": 45.0,
       "conversionPrice": null,
-      "closePrice": 208.5,
+      "closePrice": 229.0,
       "market": "上市",
       "underwriter": "國泰綜合證券股份有限公司"
     },
@@ -192,7 +192,7 @@
       "listingDate": "2026-10-30",
       "amount": 2.5,
       "conversionPrice": null,
-      "closePrice": 128.0,
+      "closePrice": 137.0,
       "market": "上市",
       "underwriter": "台新綜合證券股份有限公司"
     },
@@ -205,7 +205,7 @@
       "listingDate": "2026-10-30",
       "amount": 150.0,
       "conversionPrice": null,
-      "closePrice": 78.7,
+      "closePrice": 80.3,
       "market": "上市",
       "underwriter": "凱基證券股份有限公司"
     },
@@ -244,7 +244,7 @@
       "listingDate": "2026-11-13",
       "amount": 15.0,
       "conversionPrice": null,
-      "closePrice": 53.2,
+      "closePrice": 54.1,
       "market": "上市",
       "underwriter": "永豐金證券股份有限公司"
     },
@@ -257,7 +257,7 @@
       "listingDate": "2026-11-13",
       "amount": 7.0,
       "conversionPrice": null,
-      "closePrice": 80.7,
+      "closePrice": 79.8,
       "market": "上市",
       "underwriter": "富邦綜合證券股份有限公司"
     },
@@ -270,7 +270,7 @@
       "listingDate": "2026-11-13",
       "amount": 140.0,
       "conversionPrice": null,
-      "closePrice": 104.0,
+      "closePrice": 114.0,
       "market": "上市",
       "underwriter": "中國信託綜合證券股份有限公司"
     },
@@ -296,7 +296,7 @@
       "listingDate": "2026-11-13",
       "amount": 100.0,
       "conversionPrice": null,
-      "closePrice": 59.0,
+      "closePrice": 59.8,
       "market": "上市",
       "underwriter": "凱基證券股份有限公司"
     },
@@ -322,7 +322,7 @@
       "listingDate": "2026-11-13",
       "amount": 10.0,
       "conversionPrice": null,
-      "closePrice": 99.9,
+      "closePrice": 109.5,
       "market": "上市",
       "underwriter": "統一綜合證券股份有限公司"
     },
@@ -335,7 +335,7 @@
       "listingDate": "2026-11-20",
       "amount": 10.0,
       "conversionPrice": null,
-      "closePrice": 60.4,
+      "closePrice": 64.1,
       "market": "上市",
       "underwriter": "台新綜合證券股份有限公司"
     },
@@ -348,7 +348,7 @@
       "listingDate": "2026-11-20",
       "amount": 12.0,
       "conversionPrice": null,
-      "closePrice": 29.7,
+      "closePrice": 31.35,
       "market": "上市",
       "underwriter": "凱基證券股份有限公司"
     },
@@ -374,7 +374,7 @@
       "listingDate": "2026-12-04",
       "amount": 40.0,
       "conversionPrice": null,
-      "closePrice": 34.8,
+      "closePrice": 35.9,
       "market": "上市",
       "underwriter": "華南永昌綜合證券股份有限公司"
     }
