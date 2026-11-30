@@ -308,13 +308,42 @@ def check_flow():
         res("資金流", "即時資金流 vs 逐筆", "ok", msg)
 
 
+def check_outputs():
+    """網站實際讀的結果檔：日期是最新但內容空的（來源抓取失敗被空資料蓋掉）、關鍵數字跟原始資料對不上
+    （2026/11/30 族群強弱被寫成空陣列、加權漲跌被記成 0.0，日期卻是當天，新鮮度與原始資料檢查都沒抓到）"""
+    daily = sorted(p.stem for p in (DATA / "daily").glob("20*.json"))
+    last = daily[-1] if daily else None
+    # 1) 每天都該有資料的清單：至少要有幾筆
+    for f, need, label in (("sector-performance.json", 20, "族群強弱（類股指數）"), ("sectors.json", 1, "漲停族群"),
+                           ("limit-up.json", 1, "漲停股"), ("sector-stocks.json", 5, "族群成分股")):
+        d = load(DATA / f, {}) or {}
+        n = len(d.get("data") or [])
+        res("網站", f"{label} {d.get('date')}", "ok" if n >= need else "error", f"{n} 筆（至少要 {need}）")
+    # 2) 大盤摘要的加權漲跌 vs 每日行情的加權指數
+    ms = load(DATA / "market-summary.json", {}) or {}
+    if ms.get("date") and len(daily) >= 2 and ms["date"] == last:
+        ix = (load(DATA / "daily" / f"{last}.json", {}) or {}).get("ix")
+        ref, src = (ix[1], "每日行情") if ix and len(ix) > 1 and ix[1] is not None else (None, "")
+        if ref is None:   # 每日行情沒有加權時，用 Yahoo 加權收盤算
+            yh = sorted((r[0], r[4]) for r in (load(DATA / "research" / "yahoo" / "_TWII.json", {}) or {}).get("d", []) if r[4])
+            if len(yh) > 1 and yh[-1][0] == last:
+                ref, src = (yh[-1][1] / yh[-2][1] - 1) * 100, "Yahoo"
+        if ref is not None:
+            diff = abs((ms.get("taiexChange") or 0) - ref)
+            res("網站", f"大盤摘要 {last} 加權漲跌", "ok" if diff < 0.05 else "error", f"摘要 {ms.get('taiexChange')}% vs {src} {ref:+.2f}%")
+    # 3) 每天收盤後重算的策略檔：日期要跟上最新行情
+    for f, key, label in (("strategy/theme_ignite.json", "asof", "族群點火"),):
+        d = load(DATA / f, {}) or {}
+        res("網站", f"{label}（{d.get(key)}）", "ok" if d.get(key) == last else "warn", f"資料日 {d.get(key)}、最新行情 {last}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--alert", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     now = datetime.now(TPE)
-    for f in (check_daily, check_yahoo, check_vix_cboe, check_research, check_journals, check_flow):
+    for f in (check_daily, check_yahoo, check_vix_cboe, check_research, check_journals, check_flow, check_outputs):
         try:
             f()
         except Exception as e:  # noqa: BLE001  檢查程式本身出錯也要報出來
