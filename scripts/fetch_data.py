@@ -390,7 +390,12 @@ def _fetch_mi_index_rows() -> list[list]:
     www.twse.com.tw 的即時版（跟 STOCK_DAY_ALL 同一套邏輯，這個踩過的坑）。
     回傳 tables[0]：['指數','收盤指數','漲跌(+/-)','漲跌點數','漲跌百分比(%)','特殊處理註記']
     """
-    data = fetch("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALL")
+    data = None
+    for i in range(3):   # 證交所偶爾對 GitHub 的機器連線失敗，多試幾次
+        data = fetch("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALL")
+        if data and data.get("tables"):
+            break
+        time.sleep(10 * (i + 1))
     if not data:
         return []
     tables = data.get("tables", [])
@@ -1239,7 +1244,8 @@ def main():
     # 金管會網站偶爾對 GitHub 的機器回網頁而不是 Excel；這份是輔助資料，抓不到就沿用舊的、不讓整個排程失敗
     sfb_cb       = save_guarded("sfb-cb.json",   sfb_cb, critical=False)
     save("announcements.json", {"date": TODAY_AD, "data": announcements})
-    save("sector-performance.json", {"date": TODAY_AD, "data": sector_perf})
+    # 類股指數抓不到（證交所連線失敗）時保留上一次的資料，不要用空的蓋掉（網站族群強弱會變成 0 個族群）
+    sector_perf  = save_guarded("sector-performance.json", sector_perf, critical=False)
     save("sector-stocks.json", {"date": TODAY_AD, "data": sector_stocks})
     save("last-updated.json",  {"updatedAt": datetime.datetime.utcnow().isoformat() + "Z", "date": TODAY_AD})
 
