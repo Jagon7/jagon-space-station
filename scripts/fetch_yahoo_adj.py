@@ -3,7 +3,7 @@
 研究用：上市＋上櫃個股日線（Yahoo，2011 起），含還原權息收盤
 代號清單：data/daily 最新一天的上市（.TW）＋上櫃（.TWO）個股（4 碼、不含 0 開頭的 ETF）→ 只有現在還掛牌的（下市股缺，有存活者偏差）
 存 data/research/yahoo_adj/<代號>.json：{"code","mkt"(0 上市/1 上櫃),"d": [[日期, 開, 高, 低, 收, 量(股), 還原收盤], ...]}
-已抓過且到最近一週的不重抓；用法：python scripts/fetch_yahoo_adj.py
+已抓過且到最近一週的不重抓；用法：python scripts/fetch_yahoo_adj.py（YAHOO_PERIOD1＝起始 unix 秒數，預設 2011 年）
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def one(code: str, mkt: int) -> str:
     for i in range(3):
         try:
             r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}", timeout=60, headers={"User-Agent": "Mozilla/5.0"},
-                             params={"period1": 1293840000, "period2": int(time.time()) + 86400, "interval": "1d", "events": "div,split"})
+                             params={"period1": int(os.environ.get("YAHOO_PERIOD1") or 1293840000), "period2": int(time.time()) + 86400, "interval": "1d", "events": "div,split"})
             if r.status_code == 404:
                 return "沒有資料"
             res = r.json()["chart"]["result"][0]

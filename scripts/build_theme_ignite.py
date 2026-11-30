@@ -9,12 +9,14 @@
     點火 +2.1／+3.1／+5.5%（對照所有族群日 +0.4／+0.6／+1.4%）；一年內翻倍 2.0／5.9／9.8%（對照 1.5／4.7／4.8%）
     ＋量比 ≥ 1.5：+3.6／+6.4／+6.1%，翻倍 5.9／6.5／15.5%；＋站上 MA50 ≥ 80%：+2.7／+6.7／+9.2%，翻倍 1.8／7.8／14.8%
   個案：CCL 2025/5/28、PCB 7/29、記憶體 9/5、被動元件 9/18 點火（都已離 4/9 低點約 +50%），之後再漲 +112%～+752%
-資料：data/research/yahoo_adj（還原日線打底）＋ data/daily（之後的日子用官方漲跌接上，除權息不會跳）
+資料：data/research/yahoo_adj（本機還原日線）或 data/research/theme_px.json.gz（精簡快取，Actions 用 actions/cache 保存、第一次用
+      fetch_yahoo_adj.py 抓近 3 年建立）打底＋ data/daily（之後的日子用官方漲跌接上，除權息不會跳）
 輸出：today（今天點火）、recent（近 120 個交易日點火的族群與之後表現）、near（RS 離一年新高 3% 內、還沒點火）、
       groups（全部族群＋成員依「噴出分數」排序）
 """
 from __future__ import annotations
 
+import gzip
 import json
 import shutil
 import statistics as st
@@ -47,8 +49,20 @@ WIN = 650          # 往回算的交易日（250 日新高＋120 日「之前沒
 NEAR = 0.97
 
 
+def _cache_path(data_dir: Path) -> Path:
+    """精簡價格快取（不進 Git；GitHub Actions 用 actions/cache 保存）：{代號: [[日期, 還原收盤, 成交金額], ...]}，每檔最近 WIN+60 天"""
+    return data_dir / "research" / "theme_px.json.gz"
+
+
 def _series(data_dir: Path, codes: set[str]):
-    """{代號: {日期: (還原收盤, 成交金額)}}；yahoo_adj 打底，之後用 data/daily 的官方漲跌接上"""
+    """{代號: {日期: (還原收盤, 成交金額)}}；打底用 yahoo_adj（本機研究資料）或精簡快取（Actions），之後用 data/daily 的官方漲跌接上"""
+    cache = {}
+    ydir = data_dir / "research" / "yahoo_adj"
+    if not (ydir.exists() and any(ydir.glob("*.json"))) and _cache_path(data_dir).exists():
+        try:
+            cache = json.loads(gzip.decompress(_cache_path(data_dir).read_bytes()))
+        except (OSError, ValueError):
+            cache = {}
     daily = []
     for f in sorted((data_dir / "daily").glob("20*.json")):
         q = (_load(f, {}) or {}).get("q") or {}
@@ -56,11 +70,13 @@ def _series(data_dir: Path, codes: set[str]):
             daily.append((f.stem, q))
     px, names, raw = {}, {}, {}
     for c in codes:
-        f = data_dir / "research" / "yahoo_adj" / f"{c}.json"
+        f = ydir / f"{c}.json"
         s = {}
         if f.exists():
             rows = [r for r in (_load(f, {}) or {}).get("d", []) if all(r[1:5]) and r[6]]
             s = {r[0]: (r[6], r[4] * r[5]) for r in rows[-WIN - 50:]}
+        elif c in cache:
+            s = {r[0]: (r[1], r[2]) for r in cache[c]}
         last = max(s) if s else None
         lvl = s[last][0] if last else None
         for d, q in daily:
@@ -80,6 +96,13 @@ def _series(data_dir: Path, codes: set[str]):
             s[d] = (lvl, v[8] or 0)
         if len(s) > 300:
             px[c] = s
+    # 存回精簡快取（下次在沒有 yahoo_adj 的地方也能算）
+    try:
+        out = {c: [[d, round(v[0], 4), round(v[1])] for d, v in sorted(s.items())[-(WIN + 60):]] for c, s in px.items()}
+        _cache_path(data_dir).parent.mkdir(parents=True, exist_ok=True)
+        _cache_path(data_dir).write_bytes(gzip.compress(json.dumps(out, separators=(",", ":")).encode()))
+    except OSError:
+        pass
     return px, names, raw
 
 
@@ -219,8 +242,15 @@ def build(data_dir: Path, public_dir: Path):
     last = last[-1] if last else None
     doc = _load(cache, {}) or {}
     if not doc or doc.get("asof") != last:
-        doc = compute(data_dir)
-        if not doc:
+        new = compute(data_dir)
+        if new:
+            doc = new
+        elif not doc:
+            print("族群點火：沒有價格資料（yahoo_adj 或 theme_px 快取），略過")
+            return
+        else:
+            print(f"族群點火：沒有價格資料可以重算，沿用 {doc.get('asof')} 的結果")
+            shutil.copy(cache, public_dir / "theme_ignite.json")
             return
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
