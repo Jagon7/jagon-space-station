@@ -1,35 +1,501 @@
 {
-  "note": "美股族群熱度（scripts/build_us_heat.py）：每個主題 5～10 檔美股；tw＝對應的台股族群（MoneyDJ 併寬族群名稱，scripts/theme_groups.py）",
-  "themes": [
-    {"id": "ai_chip", "name": "AI 晶片／ASIC", "tickers": ["NVDA", "AMD", "AVGO", "MRVL", "ARM", "ALAB", "CRDO"], "tw": ["ASIC", "設計IP", "高速傳輸介面IC"]},
-    {"id": "memory", "name": "記憶體／儲存", "tickers": ["MU", "WDC", "STX", "SNDK", "NTAP", "PSTG"], "tw": ["記憶體", "儲存設備", "硬碟相關"]},
-    {"id": "semi_eq", "name": "半導體設備", "tickers": ["AMAT", "LRCX", "KLAC", "ASML", "TER", "ONTO", "ENTG"], "tw": ["IC檢測設備", "封測用設備", "化學氣相沈積設備", "半導體材料通路商"]},
-    {"id": "foundry", "name": "晶圓代工／封測", "tickers": ["TSM", "INTC", "GFS", "UMC", "AMKR", "ASX"], "tw": ["晶圓代工", "IC封裝", "矽晶圓"]},
-    {"id": "server", "name": "AI 伺服器／代工", "tickers": ["SMCI", "DELL", "HPE", "CLS", "JBL", "FLEX", "SANM"], "tw": ["伺服器", "電子製造服務", "伺服器機殼"]},
-    {"id": "optical", "name": "網通／光通訊", "tickers": ["ANET", "CIEN", "COHR", "LITE", "FN", "AAOI", "CSCO"], "tw": ["光通訊", "光通訊IC", "接取設備"]},
-    {"id": "power", "name": "電力設備／散熱", "tickers": ["VRT", "ETN", "GEV", "PWR", "NVT", "HUBB", "MOD"], "tw": ["電源供應器", "變壓器", "散熱模組", "UPS", "電機"]},
-    {"id": "nuclear", "name": "核能／電力公用", "tickers": ["CEG", "VST", "OKLO", "SMR", "CCJ", "NRG", "TLN"], "tw": ["電力", "電力公共事業"]},
-    {"id": "pcb", "name": "PCB／連接器／被動元件", "tickers": ["TTMI", "APH", "VSH", "LFUS", "ROG", "GLW"], "tw": ["銅箔基板", "HDI板", "PCB材料", "玻纖布", "電容", "晶片電阻", "電感", "被動元件上游"]},
-    {"id": "analog", "name": "類比／電源 IC", "tickers": ["TXN", "ADI", "ON", "MCHP", "NXPI", "MPWR", "STM"], "tw": ["類比IC", "電源管理IC", "二極體"]},
-    {"id": "cloud", "name": "雲端巨頭／AI 雲", "tickers": ["MSFT", "GOOGL", "META", "AMZN", "ORCL", "CRWV", "NBIS"], "tw": ["雲端科技", "伺服器"]},
-    {"id": "software", "name": "軟體／資安", "tickers": ["CRM", "NOW", "PLTR", "SNOW", "DDOG", "CRWD", "PANW"], "tw": ["應用軟體", "資訊安全", "雲端科技"]},
-    {"id": "apple", "name": "Apple／手機鏈", "tickers": ["AAPL", "QCOM", "SWKS", "QRVO", "CRUS"], "tw": ["手機", "光學元件", "射頻前端晶片", "樞紐", "觸控IC"]},
-    {"id": "ev", "name": "電動車／電池", "tickers": ["TSLA", "RIVN", "LCID", "ALB", "QS"], "tw": ["電池", "正極材料", "車用冷卻系統", "車燈"]},
-    {"id": "robot", "name": "機器人／自動化", "tickers": ["ISRG", "ROK", "SYM", "TER", "PATH", "ZBRA"], "tw": ["機器人", "自動化設備", "傳動系統"]},
-    {"id": "space", "name": "低軌衛星／太空", "tickers": ["RKLB", "ASTS", "IRDM", "SATS", "LUNR"], "tw": ["低軌道衛星", "衛星通訊設備", "天線"]},
-    {"id": "defense", "name": "國防軍工／無人機", "tickers": ["LMT", "RTX", "NOC", "GD", "LHX", "AVAV", "KTOS"], "tw": ["航天軍工"]},
-    {"id": "biotech", "name": "生技製藥", "tickers": ["XBI", "LLY", "NVO", "AMGN", "VRTX", "REGN"], "tw": ["生物製劑", "學名藥", "原料藥"]},
-    {"id": "medtech", "name": "醫材", "tickers": ["MDT", "ABT", "DXCM", "BSX", "SYK"], "tw": ["醫療耗材", "隱形眼鏡", "血糖儀"]},
-    {"id": "shipping", "name": "航運", "tickers": ["ZIM", "MATX", "SBLK", "GNK", "DAC"], "tw": ["貨櫃航運", "散裝航運"]},
-    {"id": "copper", "name": "銅／金屬礦", "tickers": ["FCX", "SCCO", "TECK", "RIO", "BHP"], "tw": ["銅", "銅箔"]},
-    {"id": "steel", "name": "鋼鐵", "tickers": ["NUE", "STLD", "CLF", "CMC", "MT"], "tw": ["板鋼", "鋼筋", "不鏽鋼"]},
-    {"id": "oil_chem", "name": "石油／石化", "tickers": ["XOM", "CVX", "OXY", "DOW", "LYB"], "tw": ["PE", "合成樹脂", "EG"]},
-    {"id": "solar", "name": "太陽能／綠能", "tickers": ["FSLR", "ENPH", "SEDG", "RUN", "NXT"], "tw": ["太陽能"]},
-    {"id": "consumer", "name": "運動品牌／零售", "tickers": ["NKE", "LULU", "DECK", "ONON", "WMT", "COST"], "tw": ["製鞋業", "鞋材", "成衣", "織布業"]},
-    {"id": "gaming", "name": "遊戲／娛樂", "tickers": ["RBLX", "TTWO", "EA", "SONY", "U"], "tw": ["遊戲機"]},
-    {"id": "pc", "name": "PC／週邊", "tickers": ["HPQ", "LOGI", "CRSR", "DELL"], "tw": ["機殼", "滑鼠", "電腦通路商"]},
-    {"id": "quantum", "name": "量子運算", "tickers": ["IONQ", "RGTI", "QBTS", "QUBT"], "tw": []},
-    {"id": "crypto", "name": "加密貨幣", "tickers": ["COIN", "MSTR", "MARA", "RIOT", "CLSK"], "tw": []},
-    {"id": "bank", "name": "金融", "tickers": ["JPM", "BAC", "GS", "MS", "C", "WFC"], "tw": ["產險", "保險經紀"]}
-  ]
+ "note": "美股族群熱度（scripts/build_us_heat.py）：每個主題 5～10 檔美股；tw＝對應的台股族群（MoneyDJ 併寬族群名稱，scripts/theme_groups.py）",
+ "themes": [
+  {
+   "id": "ai_chip",
+   "name": "AI 晶片／ASIC",
+   "tickers": [
+    "NVDA",
+    "AMD",
+    "AVGO",
+    "MRVL",
+    "ARM",
+    "ALAB",
+    "CRDO"
+   ],
+   "tw": [
+    "ASIC",
+    "設計IP",
+    "高速傳輸介面IC"
+   ]
+  },
+  {
+   "id": "memory",
+   "name": "記憶體／儲存",
+   "tickers": [
+    "MU",
+    "WDC",
+    "STX",
+    "SNDK",
+    "NTAP",
+    "PSTG"
+   ],
+   "tw": [
+    "記憶體",
+    "儲存設備",
+    "硬碟相關"
+   ]
+  },
+  {
+   "id": "semi_eq",
+   "name": "半導體設備",
+   "tickers": [
+    "AMAT",
+    "LRCX",
+    "KLAC",
+    "ASML",
+    "TER",
+    "ONTO",
+    "ENTG"
+   ],
+   "tw": [
+    "IC檢測設備",
+    "封測用設備",
+    "化學氣相沈積設備",
+    "半導體材料通路商"
+   ]
+  },
+  {
+   "id": "foundry",
+   "name": "晶圓代工／封測",
+   "tickers": [
+    "TSM",
+    "INTC",
+    "GFS",
+    "UMC",
+    "AMKR",
+    "ASX"
+   ],
+   "tw": [
+    "晶圓代工",
+    "IC封裝",
+    "矽晶圓"
+   ]
+  },
+  {
+   "id": "server",
+   "name": "AI 伺服器／代工",
+   "tickers": [
+    "SMCI",
+    "DELL",
+    "HPE",
+    "CLS",
+    "JBL",
+    "FLEX",
+    "SANM"
+   ],
+   "tw": [
+    "伺服器",
+    "電子製造服務",
+    "伺服器機殼"
+   ]
+  },
+  {
+   "id": "optical",
+   "name": "網通／光通訊",
+   "tickers": [
+    "ANET",
+    "CIEN",
+    "COHR",
+    "LITE",
+    "FN",
+    "AAOI",
+    "CSCO"
+   ],
+   "tw": [
+    "光通訊",
+    "光通訊IC",
+    "接取設備"
+   ]
+  },
+  {
+   "id": "power",
+   "name": "電力設備／散熱",
+   "tickers": [
+    "VRT",
+    "ETN",
+    "GEV",
+    "PWR",
+    "NVT",
+    "HUBB",
+    "MOD"
+   ],
+   "tw": [
+    "電源供應器",
+    "變壓器",
+    "散熱模組",
+    "UPS",
+    "電機"
+   ]
+  },
+  {
+   "id": "nuclear",
+   "name": "核能／電力公用",
+   "tickers": [
+    "CEG",
+    "VST",
+    "OKLO",
+    "SMR",
+    "CCJ",
+    "NRG",
+    "TLN"
+   ],
+   "tw": [
+    "電力",
+    "電力公共事業"
+   ]
+  },
+  {
+   "id": "pcb",
+   "name": "PCB／連接器／被動元件",
+   "tickers": [
+    "TTMI",
+    "APH",
+    "VSH",
+    "LFUS",
+    "ROG",
+    "GLW"
+   ],
+   "tw": [
+    "銅箔基板",
+    "HDI板",
+    "PCB材料",
+    "玻纖布",
+    "電容",
+    "晶片電阻",
+    "電感",
+    "被動元件上游"
+   ]
+  },
+  {
+   "id": "analog",
+   "name": "類比／電源 IC",
+   "tickers": [
+    "TXN",
+    "ADI",
+    "ON",
+    "MCHP",
+    "NXPI",
+    "MPWR",
+    "STM"
+   ],
+   "tw": [
+    "類比IC",
+    "電源管理IC",
+    "二極體"
+   ]
+  },
+  {
+   "id": "cloud",
+   "name": "雲端巨頭／AI 雲",
+   "tickers": [
+    "MSFT",
+    "GOOGL",
+    "META",
+    "AMZN",
+    "ORCL",
+    "CRWV",
+    "NBIS"
+   ],
+   "tw": [
+    "雲端科技",
+    "伺服器"
+   ]
+  },
+  {
+   "id": "software",
+   "name": "軟體／資安",
+   "tickers": [
+    "CRM",
+    "NOW",
+    "PLTR",
+    "SNOW",
+    "DDOG",
+    "CRWD",
+    "PANW"
+   ],
+   "tw": [
+    "應用軟體",
+    "資訊安全",
+    "雲端科技"
+   ]
+  },
+  {
+   "id": "apple",
+   "name": "Apple／手機鏈",
+   "tickers": [
+    "AAPL",
+    "QCOM",
+    "SWKS",
+    "CRUS"
+   ],
+   "tw": [
+    "手機",
+    "光學元件",
+    "射頻前端晶片",
+    "樞紐",
+    "觸控IC"
+   ]
+  },
+  {
+   "id": "ev",
+   "name": "電動車／電池",
+   "tickers": [
+    "TSLA",
+    "RIVN",
+    "LCID",
+    "ALB",
+    "QS"
+   ],
+   "tw": [
+    "電池",
+    "正極材料",
+    "車用冷卻系統",
+    "車燈"
+   ]
+  },
+  {
+   "id": "robot",
+   "name": "機器人／自動化",
+   "tickers": [
+    "ISRG",
+    "ROK",
+    "SYM",
+    "TER",
+    "PATH",
+    "ZBRA"
+   ],
+   "tw": [
+    "機器人",
+    "自動化設備",
+    "傳動系統"
+   ]
+  },
+  {
+   "id": "space",
+   "name": "低軌衛星／太空",
+   "tickers": [
+    "RKLB",
+    "ASTS",
+    "IRDM",
+    "SATS",
+    "LUNR"
+   ],
+   "tw": [
+    "低軌道衛星",
+    "衛星通訊設備",
+    "天線"
+   ]
+  },
+  {
+   "id": "defense",
+   "name": "國防軍工／無人機",
+   "tickers": [
+    "LMT",
+    "RTX",
+    "NOC",
+    "GD",
+    "LHX",
+    "AVAV",
+    "KTOS"
+   ],
+   "tw": [
+    "航天軍工"
+   ]
+  },
+  {
+   "id": "biotech",
+   "name": "生技製藥",
+   "tickers": [
+    "XBI",
+    "LLY",
+    "NVO",
+    "AMGN",
+    "VRTX",
+    "REGN"
+   ],
+   "tw": [
+    "生物製劑",
+    "學名藥",
+    "原料藥"
+   ]
+  },
+  {
+   "id": "medtech",
+   "name": "醫材",
+   "tickers": [
+    "MDT",
+    "ABT",
+    "DXCM",
+    "BSX",
+    "SYK"
+   ],
+   "tw": [
+    "醫療耗材",
+    "隱形眼鏡",
+    "血糖儀"
+   ]
+  },
+  {
+   "id": "shipping",
+   "name": "航運",
+   "tickers": [
+    "ZIM",
+    "MATX",
+    "SBLK",
+    "GNK",
+    "DAC"
+   ],
+   "tw": [
+    "貨櫃航運",
+    "散裝航運"
+   ]
+  },
+  {
+   "id": "copper",
+   "name": "銅／金屬礦",
+   "tickers": [
+    "FCX",
+    "SCCO",
+    "TECK",
+    "RIO",
+    "BHP"
+   ],
+   "tw": [
+    "銅",
+    "銅箔"
+   ]
+  },
+  {
+   "id": "steel",
+   "name": "鋼鐵",
+   "tickers": [
+    "NUE",
+    "STLD",
+    "CLF",
+    "CMC",
+    "MT"
+   ],
+   "tw": [
+    "板鋼",
+    "鋼筋",
+    "不鏽鋼"
+   ]
+  },
+  {
+   "id": "oil_chem",
+   "name": "石油／石化",
+   "tickers": [
+    "XOM",
+    "CVX",
+    "OXY",
+    "DOW",
+    "LYB"
+   ],
+   "tw": [
+    "PE",
+    "合成樹脂",
+    "EG"
+   ]
+  },
+  {
+   "id": "solar",
+   "name": "太陽能／綠能",
+   "tickers": [
+    "FSLR",
+    "ENPH",
+    "SEDG",
+    "RUN",
+    "NXT"
+   ],
+   "tw": [
+    "太陽能"
+   ]
+  },
+  {
+   "id": "consumer",
+   "name": "運動品牌／零售",
+   "tickers": [
+    "NKE",
+    "LULU",
+    "DECK",
+    "ONON",
+    "WMT",
+    "COST"
+   ],
+   "tw": [
+    "製鞋業",
+    "鞋材",
+    "成衣",
+    "織布業"
+   ]
+  },
+  {
+   "id": "gaming",
+   "name": "遊戲／娛樂",
+   "tickers": [
+    "RBLX",
+    "TTWO",
+    "SONY",
+    "U"
+   ],
+   "tw": [
+    "遊戲機"
+   ]
+  },
+  {
+   "id": "pc",
+   "name": "PC／週邊",
+   "tickers": [
+    "HPQ",
+    "LOGI",
+    "CRSR",
+    "DELL"
+   ],
+   "tw": [
+    "機殼",
+    "滑鼠",
+    "電腦通路商"
+   ]
+  },
+  {
+   "id": "quantum",
+   "name": "量子運算",
+   "tickers": [
+    "IONQ",
+    "RGTI",
+    "QBTS",
+    "QUBT"
+   ],
+   "tw": []
+  },
+  {
+   "id": "crypto",
+   "name": "加密貨幣",
+   "tickers": [
+    "COIN",
+    "MSTR",
+    "MARA",
+    "RIOT",
+    "CLSK"
+   ],
+   "tw": []
+  },
+  {
+   "id": "bank",
+   "name": "金融",
+   "tickers": [
+    "JPM",
+    "BAC",
+    "GS",
+    "MS",
+    "C",
+    "WFC"
+   ],
+   "tw": [
+    "產險",
+    "保險經紀"
+   ]
+  }
+ ]
 }
