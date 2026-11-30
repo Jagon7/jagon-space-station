@@ -53,6 +53,14 @@ def load(rel: str, default=None):
         return default
 
 
+def load_data(rel: str, default=None):
+    """讀 data/（不是 public/data）底下的檔案"""
+    try:
+        return json.loads((ROOT / "data" / rel).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
 def watchlist() -> list[str]:
     p = ROOT / "config" / "watchlist.txt"
     if not p.exists():
@@ -762,6 +770,24 @@ def ewt_proxy() -> dict | None:
         return None
 
 
+def night_insti(m, today) -> None:
+    """夜盤外資台指期淨多空單增減（期交所盤後交易時段三大法人，fetch_futures.py --night）＋推估夜盤後外資淨未平倉"""
+    ni = load_data("futures/night_insti.json", {}) or {}
+    r = ni.get(today.isoformat())
+    if not r or not (r.get("txf") or {}).get("f"):
+        return
+    tx = (r.get("txf") or {}).get("f", [0, 0])[0]
+    mx = (r.get("mtx") or {}).get("f", [0, 0])[0]
+    eq = tx + mx / 4
+    m.kv("外資夜盤增減", f"台指 {tx:+,.0f} 口・小台 {mx:+,.0f} 口（合計約大台 {eq:+,.0f} 口）", color=sign_tone(eq))
+    dd = load_data("futures/daily.json", {}) or {}
+    prev = [d for d in sorted(dd) if d < today.isoformat() and (dd[d].get("txf") or {}).get("f")]
+    if prev:
+        base = dd[prev[-1]]["txf"]["f"][0]
+        m.kv("外資台指淨未平倉", f"{base:+,.0f} → 夜盤後約 {base + tx:+,.0f} 口（{int(prev[-1][5:7])}/{int(prev[-1][8:10])} 日盤收盤 → 夜盤）",
+             color=sign_tone(tx))
+
+
 def morning_brief(dry: bool, force: bool = False) -> int:
     now = datetime.now(TPE_TZ)
     today = now.date()
@@ -801,6 +827,7 @@ def morning_brief(dry: bool, force: bool = False) -> int:
         m.kv("成交量", f"{nf['vol']:,} 口")
         if ftw:
             m.kv("富台指", f"{ftw['price']:,.2f}（{ftw['pct']:+.2f}%）", color=sign_tone(ftw["pct"]))
+        night_insti(m, today)
     else:
         atm = (load("market/atmosphere.json", {}) or {}).get("days") or []
         ix = (nf or {}).get("spot") or (atm[-1].get("ix") if atm else None)

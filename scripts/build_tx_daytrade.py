@@ -1,7 +1,7 @@
 """
 台指期當沖（09:15 型態、2:1 即時、夜盤美股開盤區間突破）→ public/data/tx_daytrade.json（網站「台指期當沖」頁）
 資料：data/futures/regime_journal.json（09:15 判斷與盤後結果）、data/futures/scalp_journal.json（2:1 每天進出）、
-      data/futures/night_journal.json（夜盤訊號）
+      data/futures/night_journal.json（夜盤訊號）、data/futures/night_insti.json（夜盤三大法人：外資台指期淨多空增減）
 回測摘要寫死在這裡（來源：research_tx_regime.py、research_tx_scalp.py、research_tx_multi.py；2020/3～2026/11，每筆扣 3 點）
 """
 from __future__ import annotations
@@ -35,6 +35,24 @@ def build(data_dir: Path, public_dir: Path):
                      "pnl": res.get("pnl"), "best": res.get("best"), "right": res.get("right"), "bo": res.get("bo"), "mr": res.get("mr"),
                      "scalpPts": s.get("pts"), "scalpN": sum(1 for e in s.get("events", []) if e.get("kind") == "exit") if s else None,
                      "scalp": [{k: e.get(k) for k in ("kind", "m", "dir", "px", "pts", "why")} for e in s.get("events", []) if e.get("kind") in ("signal", "exit")] if s else []})
-    nights = [{"d": d, **{k: v for k, v in nt[d].items() if k in ("orh", "orl", "w", "last", "dir", "pnl", "result")}} for d in sorted(nt, reverse=True)[:30]]
+    ni = _load(data_dir / "futures" / "night_insti.json", {}) or {}
+    nk = sorted(ni)
+
+    def fnet(d):
+        """d 晚上的夜盤＝期交所標成下一個交易日"""
+        k = next((x for x in nk if x > d), None)
+        r = ni.get(k) or {}
+        if not (r.get("txf") or {}).get("f"):
+            return None
+        return {"tx": r["txf"]["f"][0], "mtx": (r.get("mtx") or {}).get("f", [0])[0]}
+    days_n = sorted(set(nt) | {d for d in reg})
+    nights = []
+    for d in sorted(days_n, reverse=True)[:30]:
+        row = {"d": d, **{k: v for k, v in (nt.get(d) or {}).items() if k in ("orh", "orl", "w", "last", "dir", "pnl", "result")}}
+        f = fnet(d)
+        if f:
+            row["fNet"] = f
+        if len(row) > 1:
+            nights.append(row)
     out = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "backtest": BACKTEST, "days": rows, "nights": nights}
     (public_dir / "tx_daytrade.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
