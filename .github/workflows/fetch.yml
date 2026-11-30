@@ -145,6 +145,20 @@ jobs:
         env:
           JSS_DATA_DIR: ./data
 
+      - name: Restore theme price cache (族群點火的精簡價格快取)
+        if: always() && steps.fetch.conclusion != 'cancelled'
+        uses: actions/cache/restore@v4
+        with:
+          path: data/research/theme_px.json.gz
+          key: theme-px-${{ github.run_id }}
+          restore-keys: theme-px-
+      - name: Seed theme prices from Yahoo (first time only, last 3 years)
+        if: always() && steps.fetch.conclusion != 'cancelled' && hashFiles('data/research/theme_px.json.gz') == ''
+        continue-on-error: true
+        timeout-minutes: 40
+        run: YAHOO_PERIOD1=$(date -d '3 years ago' +%s) python3 -u scripts/fetch_yahoo_adj.py
+        env:
+          JSS_DATA_DIR: ./data
       - name: Theme ignition scan (族群點火，收盤資料更新才重算，結果存 data/strategy/theme_ignite.json)
         if: always() && steps.fetch.conclusion != 'cancelled'
         continue-on-error: true
@@ -153,6 +167,12 @@ jobs:
           cd scripts && python3 -c "from pathlib import Path; import build_theme_ignite as b; b.build(Path('../data'), Path('../public/data'))"
         env:
           JSS_DATA_DIR: ./data
+      - name: Save theme price cache
+        if: always() && hashFiles('data/research/theme_px.json.gz') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/research/theme_px.json.gz
+          key: theme-px-${{ github.run_id }}
       - name: Commit and push data
         if: always() && steps.fetch.conclusion != 'cancelled'
         run: |
