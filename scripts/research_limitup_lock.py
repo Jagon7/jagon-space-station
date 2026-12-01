@@ -89,6 +89,7 @@ def rows() -> list[dict]:
                 j -= 1
             lu1 = limit_up(c)
             out.append({
+                "buyers": [(x[0], x[4]) for x in buys],
                 "d": d, "code": code, "value": round(v * c / 1e8, 2), "streak": streak,
                 "nMajor": len(major), "top1": nets[0] / tot, "top5": sum(nets[:5]) / tot,
                 "lockPct": tot / vol * 100, "lockNext": tot / vol1 * 100, "sellPct": sum(x[4] for x in sells) / vol * 100,
@@ -99,8 +100,11 @@ def rows() -> list[dict]:
     return out
 
 
+PARTS = ("2022", "2023", "2024", "2025", "2026")
+
+
 def part(d):
-    return "2022-23" if d < "2024" else "2024-25" if d < "2026" else "2026"
+    return d[:4]
 
 
 def summarize(rs: list[dict]) -> dict:
@@ -109,6 +113,7 @@ def summarize(rs: list[dict]) -> dict:
         return {"n": 0}
     pc = Counter(r["pat"] for r in rs)
     return {"n": n, "black": round(sum(r["black"] for r in rs) / n * 100, 1), "o2c": round(st.mean(r["o2c"] for r in rs), 2),
+            "ex": round(st.mean(r["ex"] for r in rs), 2),
             "gap": round(st.mean(r["gap"] for r in rs), 2), "c2c": round(st.mean(r["c2c"] for r in rs), 2),
             "hi": round(st.mean(r["hi"] for r in rs), 2), "pat": {k: round(v / n * 100) for k, v in pc.most_common()}}
 
@@ -117,7 +122,7 @@ def bins(rs, key, edges):
     out = []
     for lo, hi in zip(edges[:-1], edges[1:]):
         sub = [r for r in rs if lo <= r[key] < hi]
-        out.append((f"{lo:g}～{hi:g}", summarize(sub), {p: summarize([r for r in sub if part(r["d"]) == p]) for p in ("2022-23", "2024-25", "2026")}))
+        out.append((f"{lo:g}～{hi:g}", summarize(sub), {p: summarize([r for r in sub if part(r["d"]) == p]) for p in PARTS}))
     return out
 
 
@@ -126,14 +131,35 @@ def show(title, res):
     for lab, s, parts in res:
         if not s["n"]:
             continue
-        pp = "｜".join(f"{p} n{v['n']} 黑K{v['black']}% {v['o2c']:+.2f}" for p, v in parts.items() if v["n"])
+        pp = "｜".join(f"{p} n{v['n']} 黑K{v['black']:.0f}% {v['ex']:+.2f}" for p, v in parts.items() if v["n"])
         pat = " ".join(f"{k}{v}%" for k, v in s["pat"].items())
-        print(f"  {lab:>10}: n{s['n']:>5} 黑K {s['black']:>5}% 開→收 {s['o2c']:+.2f}% 跳空 {s['gap']:+.2f}% 收→收 {s['c2c']:+.2f}% 開後最高 {s['hi']:+.2f}%｜{pat}")
+        print(f"  {lab:>10}: n{s['n']:>5} 黑K {s['black']:>5}% 開→收 {s['o2c']:+.2f}%（扣同日 {s['ex']:+.2f}） 跳空 {s['gap']:+.2f}% 收→收 {s['c2c']:+.2f}% 開後最高 {s['hi']:+.2f}%｜{pat}")
         print(f"  {'':>10}  {pp}")
 
 
 def main():
     rs = [r for r in rows() if r["streak"] >= 1]
+    # 控制大盤：減掉同一天其他漲停股的平均開→收（當天至少 3 檔）
+    byd = defaultdict(list)
+    for r in rs:
+        byd[r["d"]].append(r)
+    for d, g in byd.items():
+        for r in g:
+            others = [x["o2c"] for x in g if x is not r]
+            r["ex"] = r["o2c"] - st.mean(others) if len(others) >= 2 else 0.0
+    # 漲停常客：只用 2022-23 統計「當主要買超」的次數，套用到 2024 之後（避免用到未來）
+    cnt = Counter()
+    for r in rs:
+        if r["d"] < "2024":
+            vol = r["lockPct"] and sum(v for _, v in r["buyers"]) / r["lockPct"] * 100
+            for name, v in r["buyers"]:
+                if v >= max(vol * MAJOR_PCT / 100, MAJOR_MIN):
+                    cnt[name] += 1
+    regulars = {n for n, c in cnt.most_common(30)}
+    print("漲停常客（2022-23 當主要買超次數前 30）：" + "、".join(f"{n}{c}" for n, c in cnt.most_common(30)))
+    for r in rs:
+        tot = sum(v for _, v in r["buyers"])
+        r["regShare"] = sum(v for n, v in r["buyers"] if n in regulars) / tot * 100 if tot else 0
     print(f"樣本 {len(rs)}（{min(r['d'] for r in rs)}～{max(r['d'] for r in rs)}）")
     out = {"all": summarize(rs)}
     print("全部：", out["all"])
@@ -144,9 +170,10 @@ def main():
              ("前 15 大買超 ÷ 當天量 %（鎖的量）", "lockPct", [0, 20, 30, 40, 50, 70, 1000]),
              ("前 15 大買超 ÷ 隔日實際量 %（事後：出場壓力）", "lockNext", [0, 10, 20, 30, 50, 80, 10000]),
              ("前 15 大賣超 ÷ 當天量 %（漲停日倒貨）", "sellPct", [0, 10, 20, 30, 50, 1000]),
-             ("連續漲停天數", "streak", [1, 2, 3, 4, 99])]
+             ("連續漲停天數", "streak", [1, 2, 3, 4, 99]),
+             ("漲停常客佔買超 %（2024 起才算樣本外）", "regShare", [0, 20, 40, 60, 80, 101])]
     for title, key, edges in specs:
-        res = bins(rs, key, edges)
+        res = bins([r for r in rs if r["d"] >= "2024"] if key == "regShare" else rs, key, edges)
         show(title, res)
         out[key] = [(a, b, c) for a, b, c in res]
     print("■ 只看第一根漲停（排除連板）")
@@ -164,6 +191,8 @@ def main():
             if s["n"]:
                 print(f"  家數 {nl}～{nh} 鎖量 {ll}～{lh}%: n{s['n']} 黑K {s['black']}% 開→收 {s['o2c']:+.2f}% 跳空 {s['gap']:+.2f}%")
     out["cross"] = cross
+    for r in rs:
+        r.pop("buyers", None)
     (DATA / "research" / "limitup_lock.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
