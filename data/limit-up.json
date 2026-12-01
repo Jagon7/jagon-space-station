@@ -32,9 +32,9 @@
       "limitTime": "--:--",
       "market": "上市",
       "instiForeign": -1538,
-      "instiTrust": -177,
+      "instiTrust": -187,
       "instiDealer": -62,
-      "instiTotal": -1776,
+      "instiTotal": -1786,
       "reason": "AI 題材、PCB 題材"
     },
     {
@@ -51,8 +51,8 @@
       "market": "上櫃",
       "instiForeign": 5430,
       "instiTrust": 271,
-      "instiDealer": 1820,
-      "instiTotal": 7523,
+      "instiDealer": 1572,
+      "instiTotal": 7275,
       "reason": "半導體族群同步漲停（27 檔）"
     },
     {
@@ -86,9 +86,9 @@
       "limitTime": "--:--",
       "market": "上市",
       "instiForeign": 310,
-      "instiTrust": -5,
+      "instiTrust": -19,
       "instiDealer": -34,
-      "instiTotal": 272,
+      "instiTotal": 258,
       "reason": "營收成長、AI 題材"
     },
     {
@@ -177,8 +177,8 @@
       "market": "上櫃",
       "instiForeign": 5884,
       "instiTrust": 99,
-      "instiDealer": -836,
-      "instiTotal": 5148,
+      "instiDealer": -1347,
+      "instiTotal": 4637,
       "reason": "半導體族群同步漲停（21 檔）"
     },
     {
@@ -212,9 +212,9 @@
       "limitTime": "--:--",
       "market": "上市",
       "instiForeign": -846,
-      "instiTrust": 1567,
+      "instiTrust": 1302,
       "instiDealer": -244,
-      "instiTotal": 478,
+      "instiTotal": 213,
       "reason": "AI 題材"
     },
     {
@@ -266,9 +266,9 @@
       "limitTime": "--:--",
       "market": "上市",
       "instiForeign": 109,
-      "instiTrust": -47,
+      "instiTrust": 23,
       "instiDealer": -14,
-      "instiTotal": 48,
+      "instiTotal": 118,
       "reason": "矽光子題材"
     },
     {
@@ -519,8 +519,8 @@
       "market": "上櫃",
       "instiForeign": 146,
       "instiTrust": 24,
-      "instiDealer": 2,
-      "instiTotal": 172,
+      "instiDealer": 7,
+      "instiTotal": 177,
       "reason": "AI 題材"
     },
     {
@@ -1345,10 +1345,10 @@
       "openPrice": 58.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 111,
+      "instiForeign": 1111,
       "instiTrust": 0,
       "instiDealer": -16,
-      "instiTotal": 95,
+      "instiTotal": 1095,
       "reason": "低軌衛星題材、機器人題材"
     },
     {
