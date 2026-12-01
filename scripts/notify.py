@@ -281,13 +281,31 @@ def split_flex(msg):
 UNDELIVERED = ROOT / "data" / "notify" / "undelivered.json"
 
 
-def _telegram(text: str) -> bool:
+def _telegram(text: str, html: list[str] | None = None) -> bool:
+    """純文字每 3800 字切一則；有 html（Msg.telegram()）就用 HTML 排版逐則送，某則格式被拒（400）就改送那一則的純文字"""
     tok, chat = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip(), (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
     if tok.lower().startswith("bot") and ":" in tok:
         tok = tok[3:]  # 貼成「bot123:ABC」時去掉前面的 bot
     if not (tok and chat):
         return False
     ok = True
+    if html:
+        import re as _re
+        for h in html:
+            try:
+                r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", timeout=30,
+                                  json={"chat_id": chat, "text": h, "parse_mode": "HTML", "disable_web_page_preview": True})
+                print("Telegram", r.status_code, r.text[:200])
+                if r.status_code == 400:
+                    plain = _re.sub(r"<[^>]+>", "", h).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&amp;", "&")
+                    r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", timeout=30,
+                                      json={"chat_id": chat, "text": plain[:4000], "disable_web_page_preview": True})
+                    print("Telegram（純文字）", r.status_code, r.text[:200])
+                ok = ok and r.status_code == 200
+            except requests.RequestException as e:
+                print("Telegram 連線錯誤", e)
+                ok = False
+        return ok
     for i in range(0, len(text), 3800):
         try:
             r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json={"chat_id": chat, "text": text[i:i + 3800], "disable_web_page_preview": True}, timeout=30)
@@ -432,9 +450,10 @@ def send(msg) -> int:
 
 
 def send_telegram(msg) -> int:
-    """盤中即時訊號（早盤力竭反轉、台指期 2:1）只發 Telegram（LINE 免費額度留給每日固定推播）；Telegram 沒設定或失敗才退回 send()"""
+    """只發 Telegram（LINE 免費額度留給每日固定推播）：盤中即時訊號（力竭反轉、台指期 2:1），以及當沖標的字卡（85g、高當沖比、當沖復盤，
+    檔數多、LINE 卡片會爆）。不進 NOTIFY_BATCH（批次最後是合併推 LINE）。Msg 用 HTML 排版；Telegram 沒設定或失敗才退回 send()"""
     text = msg if isinstance(msg, str) else msg.text()
-    if _telegram(text):
+    if _telegram(text, None if isinstance(msg, str) else msg.telegram()):
         return 1
     print("Telegram 沒設定或送不出去，改用一般推播")
     return send(msg)
@@ -691,12 +710,12 @@ def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if force or eve:
         if eve and not (al or dal):
             return 0
-        return 0 if dry else (send(m) and 0)
+        return 0 if dry else (send_telegram(m) and 0)
     late = now.date().isoformat() > nxt or (now.date().isoformat() == nxt and now.hour >= 9)
     if late:
         print(f"已經過了 {md(nxt)} 開盤，不再推播")
     if not dry:
-        if (al or dal) and not late and not send(m):
+        if (al or dal) and not late and not send_telegram(m):
             print("（沒有設定任何推播管道，只印出內容）")
         state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
         TURNOVER_STATE.parent.mkdir(parents=True, exist_ok=True)
@@ -1155,7 +1174,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if dry:
         return 0
     if eve:
-        if not send(m):
+        if not send_telegram(m):
             print("（沒有設定任何推播管道，只印出內容）")
         return 0
     if not force:
@@ -1164,7 +1183,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
             import time
             print(f"等到 08:30 再發（{(target - now).total_seconds() / 60:.0f} 分鐘）")
             time.sleep((target - now).total_seconds())
-    if not send(m):
+    if not send_telegram(m):
         print("（沒有設定任何推播管道，只印出內容）")
     if not force:
         state["sent"] = sorted(set(state["sent"]) | {today.isoformat()})[-60:]
@@ -2433,9 +2452,9 @@ def daytrade_review_alert(dry: bool, force: bool = False) -> int:
     if dry:
         return 0
     if force:
-        send(m)
+        send_telegram(m)
         return 0
-    if not send(m):
+    if not send_telegram(m):
         print("（沒有設定任何推播管道，只印出內容）")
     state["sent"] = (state["sent"] + [d])[-60:]
     DTREV_STATE.parent.mkdir(parents=True, exist_ok=True)
