@@ -1,7 +1,7 @@
 name: TX Regime Signal
 
 # 台指期當日型態（BO／MR）即時訊號：09:15 用前 30 分鐘 1 分 K 判斷，推 LINE（永豐只查行情、不下單）
-# 接著跑 2:1 當沖即時訊號（scripts/tx_scalp_live.py）到 13:30：BO／MR 日每個進場與出場都推 LINE
+# 接著跑 2:1 當沖即時訊號（scripts/tx_scalp_live.py）到 13:30：BO／MR 日每個進場與出場都推 Telegram；每天另外偵測 10:15 後急殺突破（加碼／出場也推）
 on:
   schedule:
     - cron: '5 1 * * 1-5'    # 09:05 台灣時間（啟動後等到 09:15:25 才判斷）
