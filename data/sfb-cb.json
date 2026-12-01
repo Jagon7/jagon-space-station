@@ -2020,7 +2020,7 @@
       "code": "7728",
       "name": "光焱科技",
       "market": "上櫃",
-      "status": "審查中",
+      "status": "生效",
       "cbType": "轉換公司債(無擔保)",
       "amount": 5.0,
       "currency": "台幣",
@@ -2033,7 +2033,7 @@
       "code": "7728",
       "name": "光焱科技",
       "market": "上櫃",
-      "status": "審查中",
+      "status": "生效",
       "cbType": "轉換公司債(無擔保)",
       "amount": 6.0,
       "currency": "台幣",
@@ -2124,7 +2124,7 @@
       "code": "3443",
       "name": "創意電子",
       "market": "上市",
-      "status": "審查中",
+      "status": "生效",
       "cbType": "轉換公司債(海外無擔保)",
       "amount": 800.0,
       "currency": "美元",
@@ -2249,6 +2249,32 @@
       "effectiveDate": "2026-12-11",
       "withdrawDate": null,
       "underwriter": "元大證券"
+    },
+    {
+      "code": "2368",
+      "name": "金像電子",
+      "market": "上市",
+      "status": "審查中",
+      "cbType": "轉換公司債(無擔保)",
+      "amount": 60.0,
+      "currency": "台幣",
+      "filingDate": "2026-11-30",
+      "effectiveDate": "2026-12-16",
+      "withdrawDate": null,
+      "underwriter": "台新證券"
+    },
+    {
+      "code": "6923",
+      "name": "中台資源",
+      "market": "上市",
+      "status": "審查中",
+      "cbType": "轉換公司債(無擔保)",
+      "amount": 8.0,
+      "currency": "台幣",
+      "filingDate": "2026-11-30",
+      "effectiveDate": "2026-12-16",
+      "withdrawDate": null,
+      "underwriter": "永豐金證券"
     }
   ]
 }
