@@ -39,6 +39,9 @@ jobs:
         run: TZ=Asia/Taipei python3 scripts/build_views.py > /dev/null
       - name: Day-trade lists for tomorrow
         run: TZ=Asia/Taipei python3 scripts/notify.py --dt-eve ${{ inputs.preview && '--preview' || '' }}
+        env:   # 當沖字卡（85g、高當沖比）直接發 Telegram；族群點火排入批次、最後一次推 LINE
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Flush notifications (one LINE push)
         if: always()
         run: TZ=Asia/Taipei python3 scripts/notify.py --flush
