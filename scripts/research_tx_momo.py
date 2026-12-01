@@ -34,7 +34,10 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 LAST_ENTRY, EXIT = 225, 285   # 12:30、13:30
 COST = 3.0
-LIVE: dict = {}   # 研究完填入上線參數
+# 上線參數（2026/12 研究）：09:00 起，15 分鐘內走 0.4 ATR 且創 30 分鐘新高／新低 → BO；移動停損 0.6 ATR、每走 0.1 ATR 加碼（最多 3 口）、
+# 反向 BO 全平反手、13:30 平倉。2020-22／2023-24／2025+ 每天 +9.4／+7.3／+36.6 點（大台、扣成本），7 年 6 年賺，跟 2:1 相關 0.24；
+# k 0.4～0.5、W 15～30 鄰近參數三段也大多賺；「N 分鐘沒創新價就出場」三段都變差，不用
+LIVE: dict = {"start": 15, "W": 15, "k": 0.4, "L": 30, "s": 0.6, "a": 0.1, "T": None, "maxlots": 3, "flip": True}
 
 
 def part_of(d: str) -> str:
@@ -61,8 +64,9 @@ def sigs(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EX
     return out
 
 
-def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = None) -> list[dict]:
-    """事件 [{kind: entry/add/exit, m, dir, px, lots, why?, pts?, stop?}]；只用到第 upto 分鐘"""
+def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = None, out: dict | None = None) -> list[dict]:
+    """事件 [{kind: entry/add/exit, m, dir, px, lots, why?, pts?, stop?}]；只用到第 upto 分鐘。
+    out（即時用）：回填 {"pend": 最後一根收盤決定、下一根開盤要做的動作 (act, dir, m) 或 None, "pos": 目前部位}"""
     sig = sigs(bars, atr, P["start"], P["W"], P["k"], P["L"], upto) if sig is None else sig
     s, a, T, maxlots, flip = P["s"] * atr, P["a"] * atr, P.get("T"), P.get("maxlots", 3), P.get("flip", True)
     ms = [m for m in sorted(bars) if m <= min(upto, EXIT)]
@@ -120,8 +124,10 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
             pend = ("sig", sig[m])
         elif pos is not None and T and m - pos["mbest"] >= T:
             pend = ("stall", 0)
-    if pos is not None and ev:
-        ev[-1]["openStop"] = pos["stop"]
+        if out is not None:
+            out["pend"] = (pend[0], pend[1], m) if pend else None
+    if out is not None:
+        out["pos"] = None if pos is None else {"d": pos["d"], "lots": list(pos["lots"]), "stop": pos["stop"], "nxt": pos["nxt"]}
     return ev
 
 

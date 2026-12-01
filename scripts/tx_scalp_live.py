@@ -9,8 +9,8 @@
     不做的日子不做
   停損 0.4 × ATR20（前 20 天日盤振幅平均），停利 2 × 停損；一次最多 1 口，出場後才能再進；12:30 後不進新單、13:30 平倉
   訊號在 1 分 K 收盤成立 → 下一分鐘開盤進場（推播時用收盤價當參考，實際以成交價算停損停利點數）
-另外（不管 09:15 型態）：10:15 後急殺突破（scripts/research_tx_burst.py LIVE）→ 做空、移動停損 0.6 ATR、每再跌 0.1 ATR 加碼（最多 3 口），
-  訊號／加碼／出場都推；記在 scalp_journal 的 burst
+另外（不管 09:15 型態）：日內順勢 BO 狀態機（scripts/research_tx_momo.py LIVE）：向上／向下 BO 進場、順勢加碼、反向 BO 全平反手、
+  移動停損出場；訊號在那根 K 棒收盤就推，加碼／出場也推；記在 scalp_journal 的 momo
 做法：每分鐘用今天已收完的 1 分 K 重跑一次回測同一套程式（signals／部位邏輯），有新的進場／出場就推（保證跟回測一致）
 記錄：data/futures/scalp_journal.json（每天的進出）、data/notify/tx-scalp-sent.json（已推的事件）
 用法：python scripts/tx_scalp_live.py [--dry-run] [--replay 2026-11-27]（--replay 用歷史資料重播檢查）
@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import research_tx_burst as rb  # noqa: E402
+import research_tx_momo as mo  # noqa: E402
 import research_tx_scalp as rs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -112,31 +112,37 @@ def push(e, plan, sl, orh, orl, dry):
         notify.send_telegram(m)   # 盤中即時訊號只發 Telegram（LINE 額度留給每日固定推播）
 
 
-def burst_push(e, m0, atr, sig_px, dry):
-    """10:15 後急殺突破（scripts/research_tx_burst.py LIVE）：訊號／加碼／出場都推 Telegram"""
+def momo_push(kind, m, info, atr, dry):
+    """日內順勢 BO 狀態機（scripts/research_tx_momo.py LIVE）：訊號（含反手）、加碼、出場都推 Telegram"""
     from line_flex import Msg
     import notify
-    P = rb.LIVE
+    P = mo.LIVE
     step, trail = P["a"] * atr, P["s"] * atr
     t = "【測試】" if dry else ""
-    if e["kind"] == "signal":
-        m = Msg(t + "⚡ 台指期急殺突破：做空 1 口", f"{hm(m0)} 收盤成立・{hm(m0 + 1)} 開盤進場", accent="#16A34A")
-        m.line(f"5 分鐘內從高點殺 {P['k']:.2f} ATR（≥ {P['k'] * atr:,.0f} 點）並創今天新低 → 判斷往下突破", bold=True)
-        m.kv("參考價", f"{sig_px:,.0f}（下一分鐘開盤進）")
-        m.kv("移動停損", f"{trail:,.0f} 點（{P['s']} ATR），跟著最低點往下移；初始約 {sig_px + trail:,.0f}")
-        m.kv("順勢加碼", f"每再跌 {step:,.0f} 點加 1 口，最多 {P['maxlots']} 口：約 {sig_px - step:,.0f}、{sig_px - 2 * step:,.0f}")
-        m.kv("出場", "碰到移動停損全部回補；不然 13:30 平倉")
-        m.note("回測 2020/3 起（10:15～12:30 的第一次急殺，每天最多 1 次，約兩週一次）：每筆 +30／+9／+226 點（2020-22／2023-24／2025+，"
-               f"3 口合計、扣成本），勝率約 4 成、賺的時候是大段。停損很寬：每口約大台 {trail * 200 / 1e4:,.0f} 萬、微台 {trail * 10 / 1e4:,.1f} 萬，"
-               "建議用微台。只查行情，不會下單")
-    elif e["kind"] == "add":
-        m = Msg(t + f"➕ 急殺突破：加碼第 {e['lots']} 口（做空）", f"{hm(e['m'])}・加碼價約 {e['px']:,.0f}", accent="#16A34A")
-        m.kv("目前部位", f"空 {e['lots']} 口")
-        m.kv("移動停損（全部）", f"約 {e['stop']:,.0f}")
-    elif e["kind"] == "exit":
-        icon = "✅" if e["pts"] > 0 else "❌"
-        m = Msg(t + f"{icon} 急殺突破：{e['why']}", f"{hm(e['m'])}・{e['lots']} 口合計 {e['pts']:+,.0f} 點（含成本）", accent="#64748B")
-        m.kv("出場價（約）", f"{e['px']:,.0f}")
+    side = lambda d: "多" if d > 0 else "空"  # noqa: E731
+    if kind == "signal":
+        d, pos, px = info["dir"], info["pos"], info["px"]
+        rev = pos is not None and pos["d"] != d
+        title = (f"🔄 台指期反手：平{side(pos['d'])} {len(pos['lots'])} 口 → 做{side(d)} 1 口" if rev else f"🚀 台指期{'向上' if d > 0 else '向下'} BO：做{side(d)} 1 口")
+        m = Msg(t + title, f"{hm(m)} 收盤成立・{hm(m + 1)} 開盤動作", accent="#DC2626" if d > 0 else "#16A34A")
+        m.line(f"15 分鐘內{'拉' if d > 0 else '殺'} ≥ {P['k'] * atr:,.0f} 點（{P['k']} ATR）並創 30 分鐘新{'高' if d > 0 else '低'}", bold=True)
+        if rev:
+            pts = sum((px - x) * pos["d"] for x in pos["lots"]) - 3 * len(pos["lots"])
+            m.kv(f"平{side(pos['d'])}單（約）", f"{len(pos['lots'])} 口・{pts:+,.0f} 點")
+        m.kv("參考價", f"{px:,.0f}（下一分鐘開盤進）")
+        m.kv("移動停損", f"{trail:,.0f} 點，跟著最有利價移動；初始約 {px - d * trail:,.0f}")
+        m.kv("順勢加碼", f"每再{'漲' if d > 0 else '跌'} {step:,.0f} 點加 1 口，最多 {P['maxlots']} 口：約 {px + d * step:,.0f}、{px + 2 * d * step:,.0f}")
+        m.note("出場：碰到移動停損全平；出現反向 BO 全平並反手；13:30 平倉。12:30 後不進新單。"
+               f"回測 2020/3 起每天 +9.4／+7.3／+36.6 點（2020-22／2023-24／2025+，大台、扣成本），約每天 0.9 筆。"
+               f"每口停損約大台 {trail * 200 / 1e4:,.0f} 萬、微台 {trail * 10 / 1e4:,.1f} 萬，建議用微台。只查行情，不會下單")
+    elif kind == "add":
+        m = Msg(t + f"➕ 加碼第 {info['lots']} 口（{side(info['dir'])}）", f"{hm(m)}・加碼價約 {info['px']:,.0f}", accent="#DC2626" if info["dir"] > 0 else "#16A34A")
+        m.kv("目前部位", f"{side(info['dir'])} {info['lots']} 口")
+        m.kv("移動停損（全部）", f"約 {info['stop']:,.0f}")
+    elif kind == "exit":
+        icon = "✅" if info["pts"] > 0 else "❌"
+        m = Msg(t + f"{icon} 台指期順勢 BO：{info['why']}（{side(info['dir'])} {info['lots']} 口）", f"{hm(m)}・合計 {info['pts']:+,.0f} 點（含成本）", accent="#64748B")
+        m.kv("出場價（約）", f"{info['px']:,.0f}")
     else:
         return
     print(m.text())
@@ -196,14 +202,19 @@ def run_live(dry: bool):
             continue
         n_done = len(done)
         ev, pos = events(bars, plan, sl, min(upto, EXIT)) if scalp else ([], None)
-        m0, bev = rb.live_events(bars, reg["atr"], min(upto, EXIT))
-        if m0 is not None:
-            for e in [{"kind": "signal", "m": m0}] + bev:
-                key = f"burst:{e['kind']}:{e['m']}"
-                if key in done or e["kind"] == "entry":
-                    continue
-                done.add(key)
-                burst_push(e, m0, reg["atr"], bars[m0][3], dry)
+        info = {}
+        mev = mo.sim(bars, reg["atr"], mo.LIVE, min(upto, EXIT), out=info)
+        for e in mev:
+            key = f"momo:{e['kind']}:{e['m']}:{e['lots']}"   # 同一分鐘可能連加 2 口
+            # 進場、反向 BO 出場在訊號那根收盤就推過（signal）；只推盤中加碼、移動停損、13:30 平倉
+            if key in done or e["kind"] == "entry" or e.get("why") == "反向 BO":
+                continue
+            done.add(key)
+            momo_push(e["kind"], e["m"], e, reg["atr"], dry)
+        pend = info.get("pend")
+        if pend and pend[0] == "sig" and f"momo:signal:{pend[2]}" not in done:
+            done.add(f"momo:signal:{pend[2]}")
+            momo_push("signal", pend[2], {"dir": pend[1], "pos": info.get("pos"), "px": bars[pend[2]][3]}, reg["atr"], dry)
         for e in ev:
             key = f"{e['kind']}:{e['m']}"
             if key in done or e["kind"] == "entry":
@@ -226,9 +237,8 @@ def run_live(dry: bool):
         except (OSError, ValueError):
             j = {}
         j[today] = {"plan": plan, "sl": sl, "events": ev, "pts": round(sum(e["pts"] for e in trades), 1)}
-        m0, bev = rb.live_events(bars, reg["atr"], EXIT)
-        if m0 is not None:
-            j[today]["burst"] = {"m": m0, "events": bev}
+        mev = mo.sim(bars, reg["atr"], mo.LIVE, EXIT)
+        j[today]["momo"] = {"events": mev, "pts": round(sum(e["pts"] for e in mev if e["kind"] == "exit"), 1)}
         JOURNAL.write_text(json.dumps(j, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
 
