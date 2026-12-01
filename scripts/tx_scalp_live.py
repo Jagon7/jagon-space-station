@@ -87,7 +87,7 @@ def events(bars: dict, plan: str, sl: float, upto: int):
     return ev, pos
 
 
-def push(e, plan, sl, orh, orl, dry):
+def push(e, plan, sl, orh, orl, dry, vol=None, atr=None):
     from line_flex import Msg
     import notify
     side = "做多" if e["dir"] > 0 else "做空"
@@ -99,6 +99,7 @@ def push(e, plan, sl, orh, orl, dry):
                 accent="#DC2626" if e["dir"] > 0 else "#16A34A")
         m.line(why)
         m.kv("參考價", f"{ref:,.0f}（下一分鐘開盤進）")
+        vol_line(m, vol, atr)
         m.kv("停損", f"{sl:,.0f} 點（約 {ref - e['dir'] * sl:,.0f}）")
         m.kv("停利", f"{RR * sl:,.0f} 點（約 {ref + e['dir'] * RR * sl:,.0f}）")
         m.note("進場同時掛好停損／停利（依實際成交價 ± 點數）；一次 1 口，出場後才會有下一筆；12:30 後不進新單、13:30 平倉。只查行情，不會下單")
@@ -110,6 +111,15 @@ def push(e, plan, sl, orh, orl, dry):
     print(m.text())
     if not dry:
         notify.send_telegram(m)   # 盤中即時訊號只發 Telegram（LINE 額度留給每日固定推播）
+
+
+def vol_line(msg, vol, atr):
+    """推播加一行：今天盤中波動相對平常（ATR20）幾倍"""
+    if not vol:
+        return
+    est, x = vol
+    tag = "安靜盤，假突破多，小心" if x < 0.7 else "大行情盤" if x > 1.3 else "一般"
+    msg.kv("今天盤中波動", f"≈ 平常的 {x:.1f} 倍（預估全天振幅 {est:,.0f} 點，ATR20 {atr:,.0f}）・{tag}")
 
 
 def momo_push(kind, m, info, atr, dry):
@@ -126,6 +136,7 @@ def momo_push(kind, m, info, atr, dry):
         title = (f"🔄 台指期反手：平{side(pos['d'])} {len(pos['lots'])} 口 → 做{side(d)} 1 口" if rev else f"🚀 台指期{'向上' if d > 0 else '向下'} BO：做{side(d)} 1 口")
         m = Msg(t + title, f"{hm(m)} 收盤成立・{hm(m + 1)} 開盤動作", accent="#DC2626" if d > 0 else "#16A34A")
         m.line(f"15 分鐘內{'拉' if d > 0 else '殺'} ≥ {P['k'] * atr:,.0f} 點（{P['k']} ATR）並創 30 分鐘新{'高' if d > 0 else '低'}", bold=True)
+        vol_line(m, info.get("vol"), atr)
         if rev:
             pts = sum((px - x) * pos["d"] for x in pos["lots"]) - 3 * len(pos["lots"])
             m.kv(f"平{side(pos['d'])}單（約）", f"{len(pos['lots'])} 口・{pts:+,.0f} 點")
@@ -187,6 +198,12 @@ def run_live(dry: bool):
             pass
         time.sleep(1)
     c = api.Contracts.Futures.TXF.TXFR1
+    try:   # 盤中波動換算表（過去 120 天）：推播參考用
+        import research_tx_regime as rr
+        calib = mo.vol_calib(rr.load_dir(DATA / "futures" / "day"), today)
+    except Exception as e:  # noqa: BLE001
+        log(f"盤中波動換算表建不起來：{e}")
+        calib = {}
     ev = []
     while True:
         now = datetime.now(TPE)
@@ -203,6 +220,7 @@ def run_live(dry: bool):
         n_done = len(done)
         ev, pos = events(bars, plan, sl, min(upto, EXIT)) if scalp else ([], None)
         info = {}
+        vol = mo.vol_now(bars, min(upto, EXIT), calib, reg["atr"]) if calib else None
         mev = mo.sim(bars, reg["atr"], mo.LIVE, min(upto, EXIT), out=info)
         for e in mev:
             key = f"momo:{e['kind']}:{e['m']}:{e['lots']}"   # 同一分鐘可能連加 2 口
@@ -214,13 +232,13 @@ def run_live(dry: bool):
         pend = info.get("pend")
         if pend and pend[0] == "sig" and f"momo:signal:{pend[2]}" not in done:
             done.add(f"momo:signal:{pend[2]}")
-            momo_push("signal", pend[2], {"dir": pend[1], "pos": info.get("pos"), "px": bars[pend[2]][3]}, reg["atr"], dry)
+            momo_push("signal", pend[2], {"dir": pend[1], "pos": info.get("pos"), "px": bars[pend[2]][3], "vol": vol}, reg["atr"], dry)
         for e in ev:
             key = f"{e['kind']}:{e['m']}"
             if key in done or e["kind"] == "entry":
                 continue
             done.add(key)
-            push(e, plan, sl, reg["orh"], reg["orl"], dry)
+            push(e, plan, sl, reg["orh"], reg["orl"], dry, vol, reg["atr"])
         if len(done) != n_done:
             state[today] = sorted(done)
             if not dry:

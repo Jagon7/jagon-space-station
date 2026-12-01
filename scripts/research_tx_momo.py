@@ -44,7 +44,14 @@ def part_of(d: str) -> str:
     return "2020-22" if d < "2023" else "2023-24" if d < "2025" else "2025+"
 
 
-def sigs(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
+def unit_at(atr, m: int) -> float:
+    """波動單位：固定數字（ATR20）或每分鐘不同的 {分鐘: 值}（動態，只用到該分鐘為止的資料）"""
+    if isinstance(atr, dict):
+        return atr.get(m) or atr[max(k for k in atr if k <= m)] if any(k <= m for k in atr) else atr[min(atr)]
+    return atr
+
+
+def sigs(bars: dict, atr, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
     """{分鐘: +1／−1}：該分鐘收盤成立的 BO 訊號"""
     ms = [m for m in sorted(bars) if m <= min(upto, LAST_ENTRY)]
     out = {}
@@ -55,20 +62,53 @@ def sigs(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EX
             win = [bars[x] for x in range(m - W + 1, m + 1) if x in bars]
             prior_h = hs if L == "day" else hs[-L:]
             prior_l = ls if L == "day" else ls[-L:]
-            if c - min(x[2] for x in win) >= k * atr and h > max(prior_h):
+            A = unit_at(atr, m)
+            if c - min(x[2] for x in win) >= k * A and h > max(prior_h):
                 out[m] = 1
-            elif max(x[1] for x in win) - c >= k * atr and lo < min(prior_l):
+            elif max(x[1] for x in win) - c >= k * A and lo < min(prior_l):
                 out[m] = -1
         hs.append(h)
         ls.append(lo)
     return out
 
 
+def agg5(bars: dict, upto: int = EXIT) -> dict:
+    """1 分 K → 5 分 K（key＝第幾根 5 分 K；只收已完整收完的，最後一根到 upto 為止）"""
+    out = {}
+    for m in sorted(bars):
+        if m > upto:
+            break
+        k = m // 5
+        o, h, lo, c, v = bars[m][:5]
+        if k not in out:
+            out[k] = [o, h, lo, c, v, m]
+        else:
+            x = out[k]
+            x[1], x[2], x[3], x[4], x[5] = max(x[1], h), min(x[2], lo), c, x[4] + v, m
+    # 最後一根如果還沒收完（upto 不是 5 的倍數－1）就不算
+    return {k: x for k, x in out.items() if k * 5 + 4 <= upto}
+
+
+def sigs5(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
+    """5 分 K 版本：W、L 是 5 分 K 根數；訊號掛在該 5 分 K 最後一分鐘（下一分鐘開盤動作）"""
+    b5 = agg5(bars, min(upto, LAST_ENTRY + 4))
+    s5 = sigs({kk: v[:5] for kk, v in b5.items()}, atr, start // 5, W, k, L, 10 ** 9) if b5 else {}
+    out = {}
+    for kk, d in s5.items():
+        m = kk * 5 + 4
+        if m <= LAST_ENTRY and m <= upto:
+            out[m] = d
+    return out
+
+
 def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = None, out: dict | None = None) -> list[dict]:
     """事件 [{kind: entry/add/exit, m, dir, px, lots, why?, pts?, stop?}]；只用到第 upto 分鐘。
     out（即時用）：回填 {"pend": 最後一根收盤決定、下一根開盤要做的動作 (act, dir, m) 或 None, "pos": 目前部位}"""
-    sig = sigs(bars, atr, P["start"], P["W"], P["k"], P["L"], upto) if sig is None else sig
-    s, a, T, maxlots, flip = P["s"] * atr, P["a"] * atr, P.get("T"), P.get("maxlots", 3), P.get("flip", True)
+    if sig is None:
+        sig = (sigs5 if P.get("tf") == 5 else sigs)(bars, atr, P["start"], P["W"], P["k"], P["L"], upto)
+    stop5 = P.get("stop5", False)   # True：移動停損只看 5 分 K 收盤（盤中刺破不算），收盤破了下一分鐘開盤出
+    T, maxlots, flip = P.get("T"), P.get("maxlots", 3), P.get("flip", True)
+    s = a = 0.0   # 停損、加碼距離：進場時用訊號那根的波動單位鎖定
     ms = [m for m in sorted(bars) if m <= min(upto, EXIT)]
     last = max(x for x in bars if x <= EXIT) if bars else None
     ev, pos, pend = [], None, None   # pos: {d, lots, best, mbest, stop, nxt}
@@ -80,7 +120,9 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
         pos = None
 
     def enter(m, d, px):
-        nonlocal pos
+        nonlocal pos, s, a
+        A = unit_at(atr, m - 1)
+        s, a = P["s"] * A, P["a"] * A
         pos = {"d": d, "lots": [px], "best": px, "mbest": m, "stop": px - d * s, "nxt": px + d * a if a else None}
         ev.append({"kind": "entry", "m": m, "dir": d, "px": px, "lots": 1, "stop": pos["stop"]})
 
@@ -92,6 +134,8 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
             pend = None
             if act == "stall" and pos is not None:
                 close(m, o, "力道衰退")
+            elif act == "stop5" and pos is not None:
+                close(m, o, "移動停損")
             elif act == "sig":
                 if pos is not None and pos["d"] != d:
                     close(m, o, "反向 BO")
@@ -103,7 +147,7 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
         if pos is not None:
             d = pos["d"]
             adv, bad = (h, lo) if d > 0 else (lo, h)
-            if (bad - pos["stop"]) * d <= 0:
+            if not stop5 and (bad - pos["stop"]) * d <= 0:
                 close(m, o if (o - pos["stop"]) * d <= 0 else pos["stop"], "移動停損")
             else:
                 while pos["nxt"] is not None and len(pos["lots"]) < maxlots and (adv - pos["nxt"]) * d >= 0:
@@ -120,7 +164,9 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
             if pos is not None:
                 close(m, c, "13:30 平倉")
             break
-        if m in sig and m <= LAST_ENTRY and (pos is None or pos["d"] != sig[m]):
+        if stop5 and pos is not None and m % 5 == 4 and (c - pos["stop"]) * pos["d"] <= 0:
+            pend = ("stop5", 0)
+        elif m in sig and m <= LAST_ENTRY and (pos is None or pos["d"] != sig[m]):
             pend = ("sig", sig[m])
         elif pos is not None and T and m - pos["mbest"] >= T:
             pend = ("stall", 0)
@@ -129,6 +175,44 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
     if out is not None:
         out["pos"] = None if pos is None else {"d": pos["d"], "lots": list(pos["lots"]), "stop": pos["stop"], "nxt": pos["nxt"]}
     return ev
+
+
+# ---------- 盤中波動（推播參考用，不進策略：研究顯示拿來當門檻會在安靜盤一直被洗）----------
+def rv60(bars: dict, upto: int = EXIT) -> dict:
+    """{分鐘: 最近 60 分鐘 1 分 K 收盤絕對變動平均}（開盤後不足 60 根就用已有的，至少 10 根）"""
+    ms = [m for m in sorted(bars) if m <= upto]
+    out, acc, q = {}, 0.0, []
+    for j in range(1, len(ms)):
+        x = abs(bars[ms[j]][3] - bars[ms[j - 1]][3])
+        q.append(x)
+        acc += x
+        if len(q) > 60:
+            acc -= q.pop(0)
+        if len(q) >= 10:
+            out[ms[j]] = acc / len(q)
+    return out
+
+
+def vol_calib(days: dict, before: str, n: int = 120) -> dict:
+    """{分鐘: 過去 n 個交易日「當天日盤振幅 ÷ 該分鐘 rv60」中位數}：把盤中波動換算成全天振幅（已校正早盤本來就比較波動）"""
+    ds = [d for d in sorted(days) if d < before and len(days[d]) >= 250][-n:]
+    hist = defaultdict(list)
+    for d in ds:
+        b = days[d]
+        rng = max(x[1] for x in b.values()) - min(x[2] for x in b.values())
+        for m, v in rv60(b).items():
+            if v > 0:
+                hist[m].append(rng / v)
+    return {m: st.median(v) for m, v in hist.items() if len(v) >= n // 2}
+
+
+def vol_now(bars: dict, m: int, calib: dict, atr: float) -> tuple[float, float] | None:
+    """第 m 分鐘：(預估今天全天振幅, 相對 ATR20 倍數)；資料不夠回傳 None。2020 起 10:00 時預估誤差中位數約 22%（ATR20 約 27%）"""
+    r = rv60(bars, m).get(m)
+    if not r or m not in calib or not atr:
+        return None
+    est = calib[m] * r
+    return est, est / atr
 
 
 # ---------- 研究 ----------
@@ -149,8 +233,9 @@ def _init():
 
 
 def _sig_cache(key):
-    start, W, k, L = key
-    return key, {d: sigs(DAY[d], ATR[d], start, W, k, L) for d in DATES}
+    start, W, k, L = key[:4]
+    f = sigs5 if len(key) > 4 and key[4] == 5 else sigs
+    return key, {d: f(DAY[d], ATR[d], start, W, k, L) for d in DATES}
 
 
 def _run(args):
