@@ -35,13 +35,19 @@ def part_of(d: str) -> str:
     return "2020-22" if d < "2023" else "2023-24" if d < "2025" else "2025+"
 
 
-def burst(bars: dict, atr: float, W: int, k: float, need_new: bool, side: int):
-    """回傳第一個訊號分鐘 m（side −1＝急殺、+1＝急拉）或 None"""
+# 上線參數（2026/12 研究）：10:15 後 5 分鐘內從高點殺 ≥ 0.25 ATR 且創今日新低 → 下一根開盤空；
+# 移動停損 0.6 ATR、每再跌 0.1 ATR 加 1 口（最多 3 口）、13:30 平倉。2020-22／2023-24／2025+ 每筆 +30／+9／+226 點，鄰近參數也都賺
+LIVE = {"start": 90, "W": 5, "k": 0.25, "s": 0.6, "a": 0.1, "maxlots": 3, "side": -1}
+
+
+def burst(bars: dict, atr: float, W: int, k: float, need_new: bool, side: int, start: int | None = None):
+    """回傳第一個訊號分鐘 m（side −1＝急殺、+1＝急拉）或 None；start 之前的 K 棒只用來算今日高低"""
+    start = START if start is None else start
     ms = sorted(bars)
     lo_day = hi_day = None
     for m in ms:
         o, h, lo, c = bars[m][:4]
-        if m >= START and m <= LAST_ENTRY:
+        if m >= start and m <= LAST_ENTRY:
             win = [bars[x] for x in range(m - W + 1, m + 1) if x in bars]
             if side < 0:
                 ref = max(x[1] for x in win)
@@ -56,30 +62,53 @@ def burst(bars: dict, atr: float, W: int, k: float, need_new: bool, side: int):
     return None
 
 
-def trade(bars: dict, m0: int, d: int, atr: float, s: float, a: float, maxlots: int):
-    """m0 收盤成立 → m0+1 開盤進場；移動停損 s×ATR；每走 a×ATR 加 1 口；回傳 (總點數, 口數, 出場分鐘)"""
-    ms = [m for m in sorted(bars) if m > m0 and m <= EXIT]
+def trade_events(bars: dict, m0: int, d: int, atr: float, s: float, a: float, maxlots: int, upto: int = EXIT):
+    """m0 收盤成立 → m0+1 開盤進場；移動停損 s×ATR；每走 a×ATR 加 1 口（加碼價成交）；13:30 平倉。
+    只看到第 upto 分鐘（即時用）；回傳事件 [{kind: entry/add/exit, m, px, lots, stop, pts?}]"""
+    ms = [m for m in sorted(bars) if m0 < m <= min(EXIT, upto)]
     if not ms:
-        return None
+        return []
     e = bars[ms[0]][0]
     lots, best = [e], e
     stop = e - d * s * atr
     nxt = e + d * a * atr if a else None
+    ev = [{"kind": "entry", "m": ms[0], "px": e, "lots": 1, "stop": stop}]
+    last = max(x for x in bars if x <= EXIT)
     for m in ms:
         o, h, lo, c = bars[m][:4]
         adv, bad = (h, lo) if d > 0 else (lo, h)
         # 先檢查停損（保守）
         if (bad - stop) * d <= 0:
             px = o if (o - stop) * d <= 0 else stop
-            return sum((px - x) * d for x in lots) - COST * len(lots), len(lots), m
+            ev.append({"kind": "exit", "m": m, "px": px, "lots": len(lots), "why": "移動停損", "pts": sum((px - x) * d for x in lots) - COST * len(lots)})
+            return ev
         while nxt is not None and len(lots) < maxlots and (adv - nxt) * d >= 0:
             lots.append(nxt)
+            ev.append({"kind": "add", "m": m, "px": nxt, "lots": len(lots), "stop": stop})
             nxt += d * a * atr
         best = max(best, adv) if d > 0 else min(best, adv)
         stop = best - d * s * atr if (best - d * s * atr - stop) * d > 0 else stop
-        if m == ms[-1] or m >= EXIT:
-            return sum((c - x) * d for x in lots) - COST * len(lots), len(lots), m
-    return None
+        if upto >= EXIT and m >= last:   # 13:30（結算日或缺最後一根：用當天最後一根收盤）
+            ev.append({"kind": "exit", "m": m, "px": c, "lots": len(lots), "why": "13:30 平倉", "pts": sum((c - x) * d for x in lots) - COST * len(lots)})
+            return ev
+    ev[-1]["stopNow"] = stop
+    return ev
+
+
+def trade(bars: dict, m0: int, d: int, atr: float, s: float, a: float, maxlots: int):
+    """回測用：回傳 (總點數, 口數, 出場分鐘)"""
+    ev = trade_events(bars, m0, d, atr, s, a, maxlots)
+    return (ev[-1]["pts"], ev[-1]["lots"], ev[-1]["m"]) if ev and ev[-1]["kind"] == "exit" else None
+
+
+def live_events(bars: dict, atr: float, upto: int):
+    """即時：只用第 0～upto 分鐘（已收完）的 K 棒；回傳 (訊號分鐘或 None, 交易事件)"""
+    P = LIVE
+    b = {m: v for m, v in bars.items() if m <= upto}
+    m0 = burst(b, atr, P["W"], P["k"], True, P["side"], P["start"])
+    if m0 is None:
+        return None, []
+    return m0, trade_events(b, m0, P["side"], atr, P["s"], P["a"], P["maxlots"], upto)
 
 
 def main():
