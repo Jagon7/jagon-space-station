@@ -177,6 +177,44 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
     return ev
 
 
+# ---------- 盤中波動（推播參考用，不進策略：研究顯示拿來當門檻會在安靜盤一直被洗）----------
+def rv60(bars: dict, upto: int = EXIT) -> dict:
+    """{分鐘: 最近 60 分鐘 1 分 K 收盤絕對變動平均}（開盤後不足 60 根就用已有的，至少 10 根）"""
+    ms = [m for m in sorted(bars) if m <= upto]
+    out, acc, q = {}, 0.0, []
+    for j in range(1, len(ms)):
+        x = abs(bars[ms[j]][3] - bars[ms[j - 1]][3])
+        q.append(x)
+        acc += x
+        if len(q) > 60:
+            acc -= q.pop(0)
+        if len(q) >= 10:
+            out[ms[j]] = acc / len(q)
+    return out
+
+
+def vol_calib(days: dict, before: str, n: int = 120) -> dict:
+    """{分鐘: 過去 n 個交易日「當天日盤振幅 ÷ 該分鐘 rv60」中位數}：把盤中波動換算成全天振幅（已校正早盤本來就比較波動）"""
+    ds = [d for d in sorted(days) if d < before and len(days[d]) >= 250][-n:]
+    hist = defaultdict(list)
+    for d in ds:
+        b = days[d]
+        rng = max(x[1] for x in b.values()) - min(x[2] for x in b.values())
+        for m, v in rv60(b).items():
+            if v > 0:
+                hist[m].append(rng / v)
+    return {m: st.median(v) for m, v in hist.items() if len(v) >= n // 2}
+
+
+def vol_now(bars: dict, m: int, calib: dict, atr: float) -> tuple[float, float] | None:
+    """第 m 分鐘：(預估今天全天振幅, 相對 ATR20 倍數)；資料不夠回傳 None。2020 起 10:00 時預估誤差中位數約 22%（ATR20 約 27%）"""
+    r = rv60(bars, m).get(m)
+    if not r or m not in calib or not atr:
+        return None
+    est = calib[m] * r
+    return est, est / atr
+
+
 # ---------- 研究 ----------
 DAY, ATR, DATES = {}, {}, []
 
