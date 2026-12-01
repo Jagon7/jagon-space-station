@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""
+台指期日內「順勢 BO 狀態機」：向上 BO 做多＋順勢加碼 → 反向 BO 全平並反手 → 力道衰退平倉空手（例：2026/12/1）
+
+訊號（第 m 分鐘收盤成立，下一分鐘開盤動作；start～LAST_ENTRY 之間）：
+  向上 BO：收盤 − 最近 W 分鐘最低 ≥ k × ATR20，且這根最高價創「最近 L 分鐘」新高（L＝day 表示今天新高）
+  向下 BO：鏡像
+部位：
+  空手＋訊號 → 進場 1 口
+  持有＋反向訊號 → 全部平倉並反手（flip=True；False 則只平倉）
+  同向持有：每再往有利方向走 a × ATR 加 1 口（最多 maxlots 口，加碼價成交）
+  移動停損：最有利價回 s × ATR → 全部平倉（盤中觸價，保守先檢查停損）
+  力道衰退：T 分鐘沒有再創有利新價 → 下一根開盤全部平倉（T＝None 不用）
+  13:30 全部平倉；成本 3 點／口
+同一份 sim() 給回測與即時（tx_scalp_live.py）用：只看到第 upto 分鐘
+分段：2020-22（挑參數）／2023-24／2025+；輸出 data/research/tx_momo.json
+用法：python scripts/research_tx_momo.py
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import statistics as st
+import sys
+from collections import defaultdict
+from multiprocessing import Pool
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import research_tx_regime as rr  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
+LAST_ENTRY, EXIT = 225, 285   # 12:30、13:30
+COST = 3.0
+# 上線參數（2026/12 研究）：09:00 起，15 分鐘內走 0.4 ATR 且創 30 分鐘新高／新低 → BO；移動停損 0.6 ATR、每走 0.1 ATR 加碼（最多 3 口）、
+# 反向 BO 全平反手、13:30 平倉。2020-22／2023-24／2025+ 每天 +9.4／+7.3／+36.6 點（大台、扣成本），7 年 6 年賺，跟 2:1 相關 0.24；
+# k 0.4～0.5、W 15～30 鄰近參數三段也大多賺；「N 分鐘沒創新價就出場」三段都變差，不用
+LIVE: dict = {"start": 15, "W": 15, "k": 0.4, "L": 30, "s": 0.6, "a": 0.1, "T": None, "maxlots": 3, "flip": True}
+
+
+def part_of(d: str) -> str:
+    return "2020-22" if d < "2023" else "2023-24" if d < "2025" else "2025+"
+
+
+def sigs(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
+    """{分鐘: +1／−1}：該分鐘收盤成立的 BO 訊號"""
+    ms = [m for m in sorted(bars) if m <= min(upto, LAST_ENTRY)]
+    out = {}
+    hs, ls = [], []
+    for i, m in enumerate(ms):
+        o, h, lo, c = bars[m][:4]
+        if m >= start and hs:
+            win = [bars[x] for x in range(m - W + 1, m + 1) if x in bars]
+            prior_h = hs if L == "day" else hs[-L:]
+            prior_l = ls if L == "day" else ls[-L:]
+            if c - min(x[2] for x in win) >= k * atr and h > max(prior_h):
+                out[m] = 1
+            elif max(x[1] for x in win) - c >= k * atr and lo < min(prior_l):
+                out[m] = -1
+        hs.append(h)
+        ls.append(lo)
+    return out
+
+
+def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = None, out: dict | None = None) -> list[dict]:
+    """事件 [{kind: entry/add/exit, m, dir, px, lots, why?, pts?, stop?}]；只用到第 upto 分鐘。
+    out（即時用）：回填 {"pend": 最後一根收盤決定、下一根開盤要做的動作 (act, dir, m) 或 None, "pos": 目前部位}"""
+    sig = sigs(bars, atr, P["start"], P["W"], P["k"], P["L"], upto) if sig is None else sig
+    s, a, T, maxlots, flip = P["s"] * atr, P["a"] * atr, P.get("T"), P.get("maxlots", 3), P.get("flip", True)
+    ms = [m for m in sorted(bars) if m <= min(upto, EXIT)]
+    last = max(x for x in bars if x <= EXIT) if bars else None
+    ev, pos, pend = [], None, None   # pos: {d, lots, best, mbest, stop, nxt}
+
+    def close(m, px, why):
+        nonlocal pos
+        pts = sum((px - x) * pos["d"] for x in pos["lots"]) - COST * len(pos["lots"])
+        ev.append({"kind": "exit", "m": m, "dir": pos["d"], "px": px, "lots": len(pos["lots"]), "why": why, "pts": pts})
+        pos = None
+
+    def enter(m, d, px):
+        nonlocal pos
+        pos = {"d": d, "lots": [px], "best": px, "mbest": m, "stop": px - d * s, "nxt": px + d * a if a else None}
+        ev.append({"kind": "entry", "m": m, "dir": d, "px": px, "lots": 1, "stop": pos["stop"]})
+
+    for m in ms:
+        o, h, lo, c = bars[m][:4]
+        # ① 上一根收盤決定的動作：下一根開盤執行
+        if pend is not None:
+            act, d = pend
+            pend = None
+            if act == "stall" and pos is not None:
+                close(m, o, "力道衰退")
+            elif act == "sig":
+                if pos is not None and pos["d"] != d:
+                    close(m, o, "反向 BO")
+                    if flip:
+                        enter(m, d, o)
+                elif pos is None:
+                    enter(m, d, o)
+        # ② 盤中：停損 → 加碼 → 更新最有利價
+        if pos is not None:
+            d = pos["d"]
+            adv, bad = (h, lo) if d > 0 else (lo, h)
+            if (bad - pos["stop"]) * d <= 0:
+                close(m, o if (o - pos["stop"]) * d <= 0 else pos["stop"], "移動停損")
+            else:
+                while pos["nxt"] is not None and len(pos["lots"]) < maxlots and (adv - pos["nxt"]) * d >= 0:
+                    pos["lots"].append(pos["nxt"])
+                    ev.append({"kind": "add", "m": m, "dir": d, "px": pos["nxt"], "lots": len(pos["lots"]), "stop": pos["stop"]})
+                    pos["nxt"] += d * a
+                if (adv - pos["best"]) * d > 0:
+                    pos["best"], pos["mbest"] = adv, m
+                    ns = adv - d * s
+                    if (ns - pos["stop"]) * d > 0:
+                        pos["stop"] = ns
+        # ③ 收盤：13:30 平倉；否則看訊號／力道衰退（下一根執行）
+        if m >= EXIT or (upto >= EXIT and m == last):
+            if pos is not None:
+                close(m, c, "13:30 平倉")
+            break
+        if m in sig and m <= LAST_ENTRY and (pos is None or pos["d"] != sig[m]):
+            pend = ("sig", sig[m])
+        elif pos is not None and T and m - pos["mbest"] >= T:
+            pend = ("stall", 0)
+        if out is not None:
+            out["pend"] = (pend[0], pend[1], m) if pend else None
+    if out is not None:
+        out["pos"] = None if pos is None else {"d": pos["d"], "lots": list(pos["lots"]), "stop": pos["stop"], "nxt": pos["nxt"]}
+    return ev
+
+
+# ---------- 研究 ----------
+DAY, ATR, DATES = {}, {}, []
+
+
+def _init():
+    global DAY, ATR, DATES
+    DAY = rr.load_dir(DATA / "futures" / "day")
+    ds = sorted(d for d, b in DAY.items() if len(b) >= 250)
+    hist = []
+    for d in ds:
+        b = DAY[d]
+        if len(hist) >= 20:
+            ATR[d] = st.mean(hist[-20:])
+        hist.append(max(x[1] for x in b.values()) - min(x[2] for x in b.values()))
+    DATES = [d for d in ds if d in ATR]
+
+
+def _sig_cache(key):
+    start, W, k, L = key
+    return key, {d: sigs(DAY[d], ATR[d], start, W, k, L) for d in DATES}
+
+
+def _run(args):
+    P, sig = args
+    per, ntr = defaultdict(list), defaultdict(int)
+    for d in DATES:
+        ev = sim(DAY[d], ATR[d], P, sig=sig[d])
+        ex = [e["pts"] for e in ev if e["kind"] == "exit"]
+        per[part_of(d)].append(sum(ex))
+        ntr[part_of(d)] += len(ex)
+    return {**P, "parts": {p: {"perDay": round(st.mean(v), 2), "trades": round(ntr[p] / len(v), 2), "winDays": round(sum(x > 0 for x in v) / len(v) * 100)}
+                           for p, v in sorted(per.items())}}
+
+
+def fmt(r):
+    return "｜".join(f"{p} {v['perDay']:+.1f}點/天（{v['trades']}筆/天 賺日{v['winDays']}%）" for p, v in r["parts"].items())
+
+
+def main():
+    _init()
+    print(f"{DATES[0]}～{DATES[-1]}，{len(DATES)} 天")
+    keys = list(itertools.product((15, 30, 60, 90), (5, 10, 15), (0.2, 0.25, 0.3, 0.4), ("day", 30, 60)))
+    with Pool(4, initializer=_init) as pool:
+        cache = dict(pool.map(_sig_cache, keys))
+        # 第一階段：訊號參數（出場固定 停損 0.6、加碼 0.1、無衰退、反手）
+        base = {"s": 0.6, "a": 0.1, "T": None, "maxlots": 3, "flip": True}
+        jobs = [({"start": st_, "W": W, "k": k, "L": L, **base}, cache[(st_, W, k, L)]) for st_, W, k, L in keys]
+        r1 = pool.map(_run, jobs)
+        r1.sort(key=lambda r: -r["parts"]["2020-22"]["perDay"])
+        ok1 = [r for r in r1 if all(v["perDay"] > 0 for v in r["parts"].values())]
+        print(f"■ 第一階段（訊號）：三段都賺 {len(ok1)}／{len(r1)}；依三段最小值排序前 15")
+        for r in sorted(ok1, key=lambda r: -min(v["perDay"] for v in r["parts"].values()))[:15]:
+            print(f"  起{r['start']} W{r['W']} k{r['k']} L{r['L']}：" + fmt(r))
+        # 第二階段：出場／加碼／反手（取三段最小值前 6 組訊號）
+        top = sorted(ok1 or r1, key=lambda r: -min(v["perDay"] for v in r["parts"].values()))[:6]
+        jobs = []
+        for r in top:
+            for s, a, T, flip in itertools.product((0.4, 0.6, 0.8), (0, 0.1, 0.15), (None, 30, 60), (True, False)):
+                P = {"start": r["start"], "W": r["W"], "k": r["k"], "L": r["L"], "s": s, "a": a, "T": T, "maxlots": 3 if a else 1, "flip": flip}
+                jobs.append((P, cache[(r["start"], r["W"], r["k"], r["L"])]))
+        r2 = pool.map(_run, jobs)
+    ok2 = [r for r in r2 if all(v["perDay"] > 0 for v in r["parts"].values())]
+    print(f"■ 第二階段（出場）：三段都賺 {len(ok2)}／{len(r2)}；依三段最小值排序前 20")
+    for r in sorted(ok2, key=lambda r: -min(v["perDay"] for v in r["parts"].values()))[:20]:
+        print(f"  起{r['start']} W{r['W']} k{r['k']} L{r['L']} 停{r['s']} 加{r['a']} 衰退{r['T']} 反手{'是' if r['flip'] else '否'}：" + fmt(r))
+    print("■ 單項效果（以第二階段最佳為基準）")
+    if ok2:
+        b = max(ok2, key=lambda r: min(v["perDay"] for v in r["parts"].values()))
+        for key, vals in (("s", (0.4, 0.6, 0.8)), ("a", (0, 0.1, 0.15)), ("T", (None, 30, 60)), ("flip", (True, False))):
+            for v in vals:
+                r = next((x for x in r2 if all(x[k_] == (v if k_ == key else b[k_]) for k_ in ("start", "W", "k", "L", "s", "a", "T", "flip"))), None)
+                if r:
+                    print(f"  {key}={v}：" + fmt(r))
+    (DATA / "research" / "tx_momo.json").write_text(json.dumps({"stage1": r1, "stage2": r2}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
