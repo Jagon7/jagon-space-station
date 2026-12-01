@@ -64,10 +64,41 @@ def sigs(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EX
     return out
 
 
+def agg5(bars: dict, upto: int = EXIT) -> dict:
+    """1 分 K → 5 分 K（key＝第幾根 5 分 K；只收已完整收完的，最後一根到 upto 為止）"""
+    out = {}
+    for m in sorted(bars):
+        if m > upto:
+            break
+        k = m // 5
+        o, h, lo, c, v = bars[m][:5]
+        if k not in out:
+            out[k] = [o, h, lo, c, v, m]
+        else:
+            x = out[k]
+            x[1], x[2], x[3], x[4], x[5] = max(x[1], h), min(x[2], lo), c, x[4] + v, m
+    # 最後一根如果還沒收完（upto 不是 5 的倍數－1）就不算
+    return {k: x for k, x in out.items() if k * 5 + 4 <= upto}
+
+
+def sigs5(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
+    """5 分 K 版本：W、L 是 5 分 K 根數；訊號掛在該 5 分 K 最後一分鐘（下一分鐘開盤動作）"""
+    b5 = agg5(bars, min(upto, LAST_ENTRY + 4))
+    s5 = sigs({kk: v[:5] for kk, v in b5.items()}, atr, start // 5, W, k, L, 10 ** 9) if b5 else {}
+    out = {}
+    for kk, d in s5.items():
+        m = kk * 5 + 4
+        if m <= LAST_ENTRY and m <= upto:
+            out[m] = d
+    return out
+
+
 def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = None, out: dict | None = None) -> list[dict]:
     """事件 [{kind: entry/add/exit, m, dir, px, lots, why?, pts?, stop?}]；只用到第 upto 分鐘。
     out（即時用）：回填 {"pend": 最後一根收盤決定、下一根開盤要做的動作 (act, dir, m) 或 None, "pos": 目前部位}"""
-    sig = sigs(bars, atr, P["start"], P["W"], P["k"], P["L"], upto) if sig is None else sig
+    if sig is None:
+        sig = (sigs5 if P.get("tf") == 5 else sigs)(bars, atr, P["start"], P["W"], P["k"], P["L"], upto)
+    stop5 = P.get("stop5", False)   # True：移動停損只看 5 分 K 收盤（盤中刺破不算），收盤破了下一分鐘開盤出
     s, a, T, maxlots, flip = P["s"] * atr, P["a"] * atr, P.get("T"), P.get("maxlots", 3), P.get("flip", True)
     ms = [m for m in sorted(bars) if m <= min(upto, EXIT)]
     last = max(x for x in bars if x <= EXIT) if bars else None
@@ -92,6 +123,8 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
             pend = None
             if act == "stall" and pos is not None:
                 close(m, o, "力道衰退")
+            elif act == "stop5" and pos is not None:
+                close(m, o, "移動停損")
             elif act == "sig":
                 if pos is not None and pos["d"] != d:
                     close(m, o, "反向 BO")
@@ -103,7 +136,7 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
         if pos is not None:
             d = pos["d"]
             adv, bad = (h, lo) if d > 0 else (lo, h)
-            if (bad - pos["stop"]) * d <= 0:
+            if not stop5 and (bad - pos["stop"]) * d <= 0:
                 close(m, o if (o - pos["stop"]) * d <= 0 else pos["stop"], "移動停損")
             else:
                 while pos["nxt"] is not None and len(pos["lots"]) < maxlots and (adv - pos["nxt"]) * d >= 0:
@@ -120,7 +153,9 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
             if pos is not None:
                 close(m, c, "13:30 平倉")
             break
-        if m in sig and m <= LAST_ENTRY and (pos is None or pos["d"] != sig[m]):
+        if stop5 and pos is not None and m % 5 == 4 and (c - pos["stop"]) * pos["d"] <= 0:
+            pend = ("stop5", 0)
+        elif m in sig and m <= LAST_ENTRY and (pos is None or pos["d"] != sig[m]):
             pend = ("sig", sig[m])
         elif pos is not None and T and m - pos["mbest"] >= T:
             pend = ("stall", 0)
@@ -149,8 +184,9 @@ def _init():
 
 
 def _sig_cache(key):
-    start, W, k, L = key
-    return key, {d: sigs(DAY[d], ATR[d], start, W, k, L) for d in DATES}
+    start, W, k, L = key[:4]
+    f = sigs5 if len(key) > 4 and key[4] == 5 else sigs
+    return key, {d: f(DAY[d], ATR[d], start, W, k, L) for d in DATES}
 
 
 def _run(args):
