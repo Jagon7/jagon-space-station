@@ -1,0 +1,54 @@
+name: Limit-up Brokers Backfill
+
+# 漲停隔日黑K研究：回補「收盤鎖漲停」股票當天的買超／賣超前 15 名分點（富邦公開頁面，scripts/fetch_limitup_brokers.py）
+# 候選清單在 data/research/limitup_need.json（Actions 沒有 yahoo_adj 日線）；手動觸發，每次最多 MAX 筆，可重複觸發續抓
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: '起日（含）'
+        default: '2022-01-01'
+      to:
+        description: '迄日（不含）'
+        default: '2025-01-01'
+      max:
+        description: '這次最多抓幾筆'
+        default: '5000'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: limitup-brokers
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Fetch brokers of locked limit-up stocks
+        run: python3 -u scripts/fetch_limitup_brokers.py --from "${{ inputs.from }}" --to "${{ inputs.to }}" --max "${{ inputs.max }}"
+        continue-on-error: true
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/research/limitup_brokers
+          if git diff --cached --quiet; then
+            echo "沒有新資料"
+            exit 0
+          fi
+          git commit -m "data: limit-up brokers ${{ inputs.from }}~${{ inputs.to }}"
+          for i in 1 2 3 4 5; do
+            if git push; then
+              exit 0
+            fi
+            git pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
+          done
+          exit 1

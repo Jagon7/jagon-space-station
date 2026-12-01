@@ -7,7 +7,8 @@
 樣本：data/research/yahoo_adj 日線（原始價）找出 FROM 起收盤鎖漲停（收＝高＝漲停價）、成交金額 ≥ MIN_VALUE 的「日期×股票」
 輸出 data/research/limitup_brokers/<YYYY>.json：{"日期|代號": {"b": [[分點, 分點代號, 買, 賣, 買超, 佔成交%], ...前 15], "s": [...賣超前 15]}}
   查無資料記成 {"none": 1}；從最新往回抓；每 SAVE 筆存一次，可中斷續抓
-用法：python scripts/fetch_limitup_brokers.py [--from 2022-01-01] [--max 3000] [--sleep 0.8]
+用法：python scripts/fetch_limitup_brokers.py [--from 2022-01-01] [--to 2025-01-01] [--max 3000] [--sleep 0.8]
+  GitHub Actions：.github/workflows/limitup-brokers.yml（手動觸發；yahoo_adj 不在 repo，先用 fetch_yahoo_adj.py 補日線）
 """
 from __future__ import annotations
 
@@ -32,8 +33,13 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from build_strategy import limit_up  # noqa: E402
 
 
-def candidates(start: str) -> list[tuple[str, str]]:
+NEED = DATA / "research" / "limitup_need.json"   # 候選清單（給沒有 yahoo_adj 的 GitHub Actions 用）
+
+
+def candidates(start: str, end: str = "9999") -> list[tuple[str, str]]:
     """[(日期, 代號)]：收盤鎖漲停（收＝高＝漲停價）、成交 ≥ 1 億，且有下一個交易日（才能看隔日）"""
+    if not (DATA / "research" / "yahoo_adj").exists() and NEED.exists():
+        return sorted(((d, c) for d, c in json.loads(NEED.read_text(encoding="utf-8")) if start <= d < end), reverse=True)
     out = []
     for f in (DATA / "research" / "yahoo_adj").glob("*.json"):
         j = json.loads(f.read_text(encoding="utf-8"))
@@ -44,7 +50,7 @@ def candidates(start: str) -> list[tuple[str, str]]:
         for i in range(1, len(d) - 1):
             dt, o, h, lo, c, v = d[i][:6]
             pc = d[i - 1][4]
-            if dt < start or not pc or not c or not v:
+            if dt < start or dt >= end or not pc or not c or not v:
                 continue
             lu = limit_up(pc)
             if abs(c - lu) < 0.001 + 1e-6 * lu and abs(h - c) < 0.001 and v * c >= MIN_VALUE:
@@ -75,14 +81,20 @@ def parse(s: str) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="start", default="2022-01-01")
+    ap.add_argument("--to", dest="end", default="9999", help="只抓這天以前（不含）")
     ap.add_argument("--max", type=int, default=100000)
     ap.add_argument("--sleep", type=float, default=0.8)
+    ap.add_argument("--write-need", action="store_true", help="只把候選清單寫到 limitup_need.json")
     a = ap.parse_args()
+    if a.write_need:
+        NEED.write_text(json.dumps(candidates(a.start, a.end), separators=(",", ":")), encoding="utf-8")
+        print(f"候選清單寫入 {NEED}")
+        return
     OUT.mkdir(parents=True, exist_ok=True)
     have: dict[str, dict] = {}
     for f in OUT.glob("*.json"):
         have[f.stem] = json.loads(f.read_text(encoding="utf-8"))
-    todo = [(d, c) for d, c in candidates(a.start) if f"{d}|{c}" not in have.get(d[:4], {})]
+    todo = [(d, c) for d, c in candidates(a.start, a.end) if f"{d}|{c}" not in have.get(d[:4], {})]
     print(f"候選 {len(todo)} 筆待抓", flush=True)
     sess = requests.Session()
     sess.headers["User-Agent"] = "Mozilla/5.0"
