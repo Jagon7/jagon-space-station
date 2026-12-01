@@ -44,7 +44,14 @@ def part_of(d: str) -> str:
     return "2020-22" if d < "2023" else "2023-24" if d < "2025" else "2025+"
 
 
-def sigs(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
+def unit_at(atr, m: int) -> float:
+    """波動單位：固定數字（ATR20）或每分鐘不同的 {分鐘: 值}（動態，只用到該分鐘為止的資料）"""
+    if isinstance(atr, dict):
+        return atr.get(m) or atr[max(k for k in atr if k <= m)] if any(k <= m for k in atr) else atr[min(atr)]
+    return atr
+
+
+def sigs(bars: dict, atr, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
     """{分鐘: +1／−1}：該分鐘收盤成立的 BO 訊號"""
     ms = [m for m in sorted(bars) if m <= min(upto, LAST_ENTRY)]
     out = {}
@@ -55,9 +62,10 @@ def sigs(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EX
             win = [bars[x] for x in range(m - W + 1, m + 1) if x in bars]
             prior_h = hs if L == "day" else hs[-L:]
             prior_l = ls if L == "day" else ls[-L:]
-            if c - min(x[2] for x in win) >= k * atr and h > max(prior_h):
+            A = unit_at(atr, m)
+            if c - min(x[2] for x in win) >= k * A and h > max(prior_h):
                 out[m] = 1
-            elif max(x[1] for x in win) - c >= k * atr and lo < min(prior_l):
+            elif max(x[1] for x in win) - c >= k * A and lo < min(prior_l):
                 out[m] = -1
         hs.append(h)
         ls.append(lo)
@@ -99,7 +107,8 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
     if sig is None:
         sig = (sigs5 if P.get("tf") == 5 else sigs)(bars, atr, P["start"], P["W"], P["k"], P["L"], upto)
     stop5 = P.get("stop5", False)   # True：移動停損只看 5 分 K 收盤（盤中刺破不算），收盤破了下一分鐘開盤出
-    s, a, T, maxlots, flip = P["s"] * atr, P["a"] * atr, P.get("T"), P.get("maxlots", 3), P.get("flip", True)
+    T, maxlots, flip = P.get("T"), P.get("maxlots", 3), P.get("flip", True)
+    s = a = 0.0   # 停損、加碼距離：進場時用訊號那根的波動單位鎖定
     ms = [m for m in sorted(bars) if m <= min(upto, EXIT)]
     last = max(x for x in bars if x <= EXIT) if bars else None
     ev, pos, pend = [], None, None   # pos: {d, lots, best, mbest, stop, nxt}
@@ -111,7 +120,9 @@ def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = No
         pos = None
 
     def enter(m, d, px):
-        nonlocal pos
+        nonlocal pos, s, a
+        A = unit_at(atr, m - 1)
+        s, a = P["s"] * A, P["a"] * A
         pos = {"d": d, "lots": [px], "best": px, "mbest": m, "stop": px - d * s, "nxt": px + d * a if a else None}
         ev.append({"kind": "entry", "m": m, "dir": d, "px": px, "lots": 1, "stop": pos["stop"]})
 
