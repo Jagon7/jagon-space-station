@@ -136,12 +136,14 @@ class Exhaust:
             from line_flex import Msg
             first = hits[0][1]["time"]
             m = Msg("⚡ 散戶擁擠力竭反轉：放空訊號", f"{first} 5 分 K 收盤確認・{len(hits)} 檔", accent="#0891B2")
+            m.line("✅ 進場條件：已符合（開高 < 3%、拉高 ≥ 2%、最高 +3～+9%、5 分 K 收破前一根低點）→ 下一分鐘放空；"
+                   "停損＝當天最高上一檔（最多昨收 +7.5%）；13:25 前回補", bold=True)
             m.cols("訊號價", "停損")
             for code, s in hits:
                 x = self.c[code]
                 m.stock(x["name"], code, f"{s['px']:g}", f"{s['stop']:g}", color="#0891B2",
                         sub=f"今高 {s['high']:g}（{s['highPct']:+.1f}%）・開 {s['openPct']:+.1f}%・週轉第 {x.get('rank')} 名・當沖比 {x.get('dt')}%")
-            m.note("下一分鐘放空；停損＝當天最高上一檔（最多昨收 +7.5%）；13:25 前回補。回測（2025/6 起）每筆 +0.63%、勝率 53%")
+            m.note("回測（2025/6 起）每筆 +0.63%、勝率 53%")
             self.send(m)
         except Exception as e:  # noqa: BLE001
             self.log(f"力竭反轉推播失敗：{e}")

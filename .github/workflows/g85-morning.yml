@@ -42,6 +42,11 @@ jobs:
       - name: Size rotation signal (large vs small cap, for day-trade short filters)
         run: TZ=Asia/Taipei python3 scripts/size_signal.py
         continue-on-error: true
+      - name: Limit-up lock candidates (brokers of today's locked limit-ups → tomorrow's short list)
+        run: |
+          TZ=Asia/Taipei python3 -u scripts/limitup_lock.py build
+          TZ=Asia/Taipei python3 scripts/daytrade_lab.py record
+        continue-on-error: true
       - name: Send 85g picks at 08:30
         run: TZ=Asia/Taipei python3 scripts/notify.py --g85-alert ${{ inputs.preview && '--preview' || '' }}
         env:
@@ -74,7 +79,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/notify/ data/strategy/size_signal.json data/strategy/size_journal.json
+          git add data/notify/ data/strategy/size_signal.json data/strategy/size_journal.json data/strategy/limitup_lock.json data/strategy/daytrade_journal.json data/research/limitup_brokers
           git diff --staged --quiet && exit 0
           git commit -m "notify: morning day-trade picks sent"
           for i in 1 2 3 4 5; do

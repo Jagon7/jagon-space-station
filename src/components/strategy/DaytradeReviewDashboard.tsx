@@ -15,12 +15,12 @@ type Data = {
   days: { date: string; sim: boolean; picks: Record<string, Res[]>; result?: Record<string, Res[]>; params?: Record<string, Record<string, number>> }[];
 };
 
-const KEYS = ["g85", "tvLimit", "dtFade"];
+const KEYS = ["g85", "tvLimit", "dtFade", "luLock"];
 const pct = (v: number | null | undefined, d = 2) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}%`);
 // 空單損益：賺＝紅（台股慣例紅賺）
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? "text-[#8b97ab]" : v > 0 ? "text-[#f05252]" : "text-[#22c55e]");
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-const PNAME: Record<string, string> = { top: "前幾名", gapLo: "開高下限%", gapHi: "開高上限%", run5: "5 日漲幅%", minVal: "成交≥億", dtMin: "當沖比≥%", minRet: "當天漲跌≥%", gapMin: "隔天開盤≥%", gapMax: "開高上限%" };
+const PNAME: Record<string, string> = { top: "前幾名", gapLo: "開高下限%", gapHi: "開高上限%", run5: "5 日漲幅%", minVal: "成交≥億", dtMin: "當沖比≥%", minRet: "當天漲跌≥%", gapMin: "隔天開盤≥%", gapMax: "開高上限%", top1: "主鎖佔買超≥" };
 const pv = (k: string, v: number) => ((k === "gapMin" && v <= -99) || (k === "gapMax" && v >= 99) || v == null ? "不限" : String(v));
 
 export default function DaytradeReviewDashboard() {

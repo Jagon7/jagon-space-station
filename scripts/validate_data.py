@@ -34,9 +34,9 @@ RES: list[dict] = []
 
 
 
-def _short_ret(o, h, c, prev):
-    from daytrade_lab import short_ret
-    return short_ret(o, h, c, prev)
+def _short_ret(o, h, c, prev, strat=""):
+    from daytrade_lab import ret_of
+    return ret_of(strat, o, h, c, prev)
 
 def load(p, default=None):
     try:
@@ -211,7 +211,7 @@ def check_journals():
                 n += 1
                 # 同 daytrade_lab.short_ret：漲到前一天收盤 +DT_STOP% 停損、開盤已超過停損價不做；
                 # 2026/11/27 以前的復盤是舊算法（開盤空、收盤補、沒有盤中停損），兩種有一種對得上就算一致
-                ret = _short_ret(v[2], v[3], v[5], x["ref"])[0]
+                ret = _short_ret(v[2], v[3], v[5], x["ref"], k)[0]   # 漲停隔日黑K（luLock）停損是漲停價
                 old = -(v[5] / v[2] - 1) * 100
                 if abs(old - x["ret"]) <= 0.011 and abs(ret - x["ret"]) > 0.011:
                     ret = old
@@ -319,6 +319,13 @@ def check_outputs():
         d = load(DATA / f, {}) or {}
         n = len(d.get("data") or [])
         res("網站", f"{label} {d.get('date')}", "ok" if n >= need else "error", f"{n} 筆（至少要 {need}）")
+    # 1b) 漲停股清單的收盤價要跟同一天的每日行情一致（2026/12/2 16:23：交易所還沒更新，拿到 12/1 的漲停股卻標成 12/2）
+    lu = load(DATA / "limit-up.json", {}) or {}
+    dq = (load(DATA / "daily" / f"{lu.get('date')}.json", {}) or {}).get("q") or {} if lu.get("date") else {}
+    if dq and lu.get("data"):
+        bad = [r["name"] for r in lu["data"] if r["code"] in dq and abs((dq[r["code"]][5] or 0) - (r.get("closePrice") or 0)) > 1e-6]
+        res("網站", f"漲停股 {lu.get('date')} 收盤價 vs 每日行情", "ok" if len(bad) <= 2 else "error",
+            "一致" if not bad else f"{len(bad)}／{len(lu['data'])} 檔對不上（" + "、".join(bad[:5]) + "），可能是前一天的資料")
     # 2) 大盤摘要的加權漲跌 vs 每日行情的加權指數
     ms = load(DATA / "market-summary.json", {}) or {}
     if ms.get("date") and len(daily) >= 2 and ms["date"] == last:
@@ -335,6 +342,12 @@ def check_outputs():
     for f, key, label in (("strategy/theme_ignite.json", "asof", "族群點火"),):
         d = load(DATA / f, {}) or {}
         res("網站", f"{label}（{d.get(key)}）", "ok" if d.get(key) == last else "warn", f"資料日 {d.get(key)}、最新行情 {last}")
+    # 漲停隔日黑K 候選（limitup_lock.py）：晚上 20:55／22:20、早上 08:2x 產生；資料日要是最新行情、分點要抓齊（ready）
+    lu = load(DATA / "strategy" / "limitup_lock.json", {}) or {}
+    if lu:
+        ok = lu.get("asof") == last and lu.get("ready")
+        res("網站", f"漲停隔日黑K 候選（{lu.get('asof')}）", "ok" if ok else "warn",
+            f"資料日 {lu.get('asof')}、最新行情 {last}、鎖漲停 {lu.get('nLocked')} 檔、分點缺 {len(lu.get('missing') or [])} 檔、候選 {len(lu.get('cand') or [])} 檔")
     # 4) 法說會（重點大事、/conferences 的來源）：要新鮮、這次抓取沒有失敗的月份、本月上市／上櫃都要有
     #    （2026/12 聯茂 12/3 論壇沒出現在重點大事：市值門檻太高＋「企業日」沒被當成論壇；這裡確保來源本身完整）
     ev = load(DATA / "fund" / "events.json", {}) or {}

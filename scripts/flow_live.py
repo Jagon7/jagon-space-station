@@ -64,6 +64,7 @@ class Flow:
         self.slices: list[tuple[str, dict]] = []  # (切片開始時間, 各產業截至切片結束的累計淨額)
         self.votes = {True: 0, False: 0}  # True＝trade_ask_vol_sum 是外盤
         self.ex = None   # 早盤力竭反轉偵測（exhaust_live.Exhaust）
+        self.lu = None   # 漲停隔日黑K 開盤即時通知（limitup_live.LimitupLive）
 
     def on_tick(self, _exchange, t):
         if getattr(t, "simtrade", False) or getattr(t, "intraday_odd", False):
@@ -72,6 +73,11 @@ class Flow:
         if self.ex is not None:
             try:
                 self.ex.feed(code, t.datetime, float(t.close or 0))
+            except Exception:  # noqa: BLE001
+                pass
+        if self.lu is not None:
+            try:
+                self.lu.feed(code, t.datetime, float(t.close or 0))
             except Exception:  # noqa: BLE001
                 pass
         v = float(t.volume or 0)
@@ -206,21 +212,32 @@ def main():
     import shioaji as sj
 
     ex = None
+    sys.path.insert(0, str(ROOT / "scripts"))
+    send = None
     try:
-        sys.path.insert(0, str(ROOT / "scripts"))
-        import exhaust_live
-        send = None
         if os.environ.get("LINE_CHANNEL_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN"):
             import notify
             send = notify.send_telegram   # 盤中即時訊號只發 Telegram（LINE 額度留給每日固定推播）
+    except Exception as e:  # noqa: BLE001
+        log(f"推播模組載入失敗：{e}")
+    try:
+        import exhaust_live
         ex = exhaust_live.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today.isoformat(), send=send, log=log)
         log(f"早盤力竭反轉：偵測 {len(ex.codes())} 檔" if ex else "早盤力竭反轉：沒有今天的候選（public/data/exhaust.json）")
     except Exception as e:  # noqa: BLE001
         log(f"早盤力竭反轉偵測沒啟動：{e}")
-    codes, names, sectors, cover = universe(ex.codes() if ex else ())
+    lu = None
+    try:
+        import limitup_live
+        lu = limitup_live.LimitupLive.load(DATA / "strategy" / "limitup_lock.json", today.isoformat(), send=send, log=log)
+        log(f"漲停隔日黑K：開盤判斷 {len(lu.codes())} 檔" if lu else "漲停隔日黑K：沒有今天的候選（data/strategy/limitup_lock.json）")
+    except Exception as e:  # noqa: BLE001
+        log(f"漲停隔日黑K 開盤通知沒啟動：{e}")
+    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []))
     log(f"訂閱成交金額前 {len(codes)} 名，約占全市場成交 {cover * 100:.0f}%")
     flow = Flow(names, sectors)
     flow.ex = ex
+    flow.lu = lu
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     api.set_on_tick_stk_v1_callback(flow.on_tick)
@@ -256,6 +273,11 @@ def main():
                 ex.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"力竭反轉檢查失敗：{e}")
+        if lu is not None:
+            try:
+                lu.check(now)
+            except Exception as e:  # noqa: BLE001
+                log(f"漲停隔日黑K 檢查失敗：{e}")
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
         publish(doc, not a.no_push)
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")

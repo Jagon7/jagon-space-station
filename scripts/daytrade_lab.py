@@ -6,6 +6,8 @@
   g85     85g 開高走低：前一天成交金額前 TOP 名、前一天漲停或前 5 日漲 ≥ RUN5%，隔天開高 GAP_LO～GAP_HI% 才做
   tvLimit 高週轉＋漲停：週轉率前 TOP 名（成交 ≥ MINVAL 億）且收漲停
   dtFade  高當沖比＋開高走低：成交 ≥ MINVAL 億、當沖比 ≥ DT_MIN%、收黑K、漲跌 ≥ MIN_RET%
+  luLock  漲停隔日黑K（一家主鎖，limitup_lock.py）：鎖漲停、合併同一人後主鎖佔買超 ≥ TOP1、非外資；隔天開高 gapMin～gapMax% 才空，
+          停損＝鎖回漲停價（不是 +7.5%）
   （都排除隔天處置、暫停先賣後買；開盤跌停放不了空不算；gapMin／gapMax＝隔天開盤跳空要在這個範圍才做，−99／99＝不限）
 
 data/strategy/daytrade_params.json  目前參數＋調整紀錄（build_85g／build_turnover 讀這裡）
@@ -35,19 +37,21 @@ PARAMS = DATA / "strategy" / "daytrade_params.json"
 JOURNAL = DATA / "strategy" / "daytrade_journal.json"
 COST = 0.23  # 當沖：證交稅 0.15% ＋ 手續費 2.8 折來回
 TUNE_DAYS = 120
-NAMES = {"g85": "85g 開高走低", "tvLimit": "高週轉＋漲停", "dtFade": "高當沖比＋開高走低", "gWeak": "空族群弱勢"}
+NAMES = {"g85": "85g 開高走低", "tvLimit": "高週轉＋漲停", "dtFade": "高當沖比＋開高走低", "gWeak": "空族群弱勢", "luLock": "漲停隔日黑K（一家主鎖）"}
 DEFAULT = {
     "g85": {"top": 100, "gapLo": 0.0, "gapHi": 4.0, "run5": 10.0},
     "tvLimit": {"top": 20, "minVal": 1.0, "gapMin": -99.0, "gapMax": 99.0},
     "dtFade": {"dtMin": 60.0, "minVal": 1.0, "minRet": 0.0, "gapMin": -99.0, "gapMax": 99.0},
+    "luLock": {"top1": 0.6, "gapMin": 2.0, "gapMax": 9.5},
     "gWeak": {"gapMin": 0.0, "gapMax": 99.0},   # 空族群弱勢（build_group_weak.py）：開平以上才做；不自動調參
 }
 GRID = {
     "g85": {"top": [50, 100], "gapLo": [0.0, 0.5, 1.0], "gapHi": [3.0, 4.0, 5.0, 6.0], "run5": [8.0, 10.0, 15.0]},
     "tvLimit": {"top": [10, 20, 30], "minVal": [1.0, 3.0, 5.0], "gapMin": [-99.0, 0.0], "gapMax": [3.0, 5.0, 99.0]},
     "dtFade": {"dtMin": [50.0, 55.0, 60.0, 65.0, 70.0], "minVal": [1.0, 3.0], "minRet": [-2.0, 0.0, 2.0], "gapMin": [-99.0, 0.0], "gapMax": [3.0, 5.0, 99.0]},
+    "luLock": {"top1": [0.5, 0.6, 0.7, 0.8], "gapMin": [1.0, 2.0, 3.0], "gapMax": [7.5, 9.5]},
 }
-MIN_N = {"g85": 80, "tvLimit": 80, "dtFade": 80}  # 新參數至少要有這麼多筆，而且有訊號的天數不能少於原本的一半（避免名單變太稀）
+MIN_N = {"g85": 80, "tvLimit": 80, "dtFade": 80, "luLock": 40}  # 新參數至少要有這麼多筆，而且有訊號的天數不能少於原本的一半（避免名單變太稀）
 MIN_GAIN = 0.10  # 新參數的平均淨報酬至少要好 0.10 個百分點才換
 
 
@@ -71,8 +75,25 @@ def short_ret(o: float, h: float, c: float, prev: float) -> tuple[float, bool]:
     return -(c / o - 1) * 100, False
 
 
+def short_ret_lu(o: float, h: float, c: float, prev: float) -> tuple[float, bool]:
+    """漲停隔日黑K：開盤空、收盤補，鎖回漲停價（昨收的漲停價）就停損；開盤就在漲停價不做"""
+    lu = limit_up(prev)
+    if o >= lu - 1e-6:
+        return 0.0, False
+    if h >= lu - 1e-6:
+        return -(lu / o - 1) * 100, True
+    return -(c / o - 1) * 100, False
+
+
+def ret_of(strat: str, o: float, h: float, c: float, prev: float) -> tuple[float, bool]:
+    return (short_ret_lu if strat == "luLock" else short_ret)(o, h, c, prev)
+
+
 def triggered(strat: str, p: dict, gap: float) -> bool:
     """隔天開盤跳空 gap（%）時這筆會不會做：開跌停放不了空；開盤已經超過停損價（+DT_STOP%）不做；85g 要落在區間；其他看 gapMin"""
+    if strat == "luLock":   # 停損是漲停價，開高 7.5% 以上也能做；開漲停附近（≥ 9.5%）不做
+        gap = round(gap, 2)
+        return -9.5 < gap < 9.5 and p.get("gapMin", 2.0) <= gap < p.get("gapMax", 9.5)
     if gap <= -9.5 or gap >= DT_STOP:
         return False
     if strat == "g85":
@@ -135,6 +156,17 @@ class Market:
             rows = [r for r in rows if (r[1][8] or 0) / 1e8 >= p["minVal"]]
             rows.sort(key=lambda r: -(r[1][7] * 1000 / self.shares[r[0]]))
             return [c for c, v, prev in rows[:int(p["top"])] if prev and v[5] >= limit_up(prev) - 1e-6 and c not in nx]
+        if strat == "luLock":
+            import limitup_lock as LL
+            if not hasattr(self, "_lstore"):
+                self._lstore = LL.Store()
+            out = []
+            for c in LL.locked(q):
+                rec = self._lstore.get(d, c, fetch=False)
+                f = LL.features(rec) if rec else None
+                if f and f["top1"] >= p["top1"] and not f["foreign"] and c not in nx:
+                    out.append(c)
+            return out
         if strat == "dtFade":
             if dt is None:
                 return []
@@ -156,7 +188,7 @@ class Market:
             return None
         gap = (r[2] / q0[c][5] - 1) * 100
         trig = triggered(strat, p, gap)
-        return {"gap": gap, "trig": trig, "ret": short_ret(r[2], r[3], r[5], q0[c][5])[0]}
+        return {"gap": gap, "trig": trig, "ret": ret_of(strat, r[2], r[3], r[5], q0[c][5])[0]}
 
 
 def evaluate(m: Market, strat: str, p: dict, lo: int, hi: int) -> dict:
@@ -227,6 +259,10 @@ def record():
     if tv.get("next") and tv.get("dtReady"):
         add.setdefault(tv["next"], {})["tvLimit"] = [{"code": r["code"], "name": r["name"], "ref": r["close"]} for r in tv.get("alert") or []]
         add[tv["next"]]["dtFade"] = [{"code": r["code"], "name": r["name"], "ref": r["close"]} for r in tv.get("dtAlert") or []]
+    lu = _load(DATA / "strategy" / "limitup_lock.json", {}) or {}
+    if lu.get("next") and lu.get("ready"):
+        add.setdefault(lu["next"], {})["luLock"] = [{"code": r["code"], "name": r["name"], "ref": r["close"], "main": r["main"], "top1": r["top1"]}
+                                                   for r in lu.get("cand", [])]
     gw = _load(PUB / "group_weak.json", {}) or {}
     if gw.get("next"):
         add.setdefault(gw["next"], {})["gWeak"] = [{"code": c["code"], "name": c["name"], "ref": c["close"]} for c in gw.get("cand", [])]
@@ -245,6 +281,23 @@ def record():
     JOURNAL.write_text(json.dumps(dict(sorted(j.items())[-250:]), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+def review_rows(k: str, picks: list, p: dict, q: dict) -> list:
+    """推薦清單 × 當天行情 → 每檔開盤空、收盤補（含停損）的結果"""
+    rows = []
+    for x in picks:
+        r = q.get(x["code"])
+        if not r or not r[2] or not r[5]:
+            rows.append({**x, "status": "沒有成交"})
+            continue
+        gap = (r[2] / x["ref"] - 1) * 100
+        trig = triggered(k, p, gap)
+        ret, stopped = ret_of(k, r[2], r[3], r[5], x["ref"])
+        rows.append({**x, "open": r[2], "high": r[3], "low": r[4], "close": r[5], "gap": round(gap, 2), "trig": trig, "stopped": stopped,
+                     "ret": round(ret, 2), "net": round(ret - COST, 2), "mae": round((r[3] / r[2] - 1) * 100, 2),
+                     "status": ("開跌停放不了空" if gap <= -9.5 else "未觸發（開盤條件不符）" if not trig else ("停損（鎖回漲停）" if k == "luLock" else f"停損（+{DT_STOP:g}%）") if stopped else "賺" if ret - COST > 0 else "賠")})
+    return rows
+
+
 def review() -> list[str]:
     """有收盤行情的推薦日 → 算結果；回傳這次新復盤的日期"""
     j = _load(JOURNAL, {}) or {}
@@ -258,18 +311,7 @@ def review() -> list[str]:
         res = {}
         for k, picks in day["picks"].items():
             p = day["params"].get(k) or DEFAULT[k]
-            rows = []
-            for x in picks:
-                r = q.get(x["code"])
-                if not r or not r[2] or not r[5]:
-                    rows.append({**x, "status": "沒有成交"})
-                    continue
-                gap = (r[2] / x["ref"] - 1) * 100
-                trig = triggered(k, p, gap)
-                ret, stopped = short_ret(r[2], r[3], r[5], x["ref"])
-                rows.append({**x, "open": r[2], "high": r[3], "low": r[4], "close": r[5], "gap": round(gap, 2), "trig": trig, "stopped": stopped,
-                             "ret": round(ret, 2), "net": round(ret - COST, 2), "mae": round((r[3] / r[2] - 1) * 100, 2),
-                             "status": ("開跌停放不了空" if gap <= -9.5 else "未觸發（開盤條件不符）" if not trig else f"停損（+{DT_STOP:g}%）" if stopped else "賺" if ret - COST > 0 else "賠")})
+            rows = review_rows(k, picks, p, q)
             res[k] = rows
         day["result"] = res
         day["reviewedAt"] = datetime.now(TPE).isoformat(timespec="minutes")
@@ -298,7 +340,7 @@ def backfill(n: int = 20):
             continue
         q0 = m.days[i][1]
         day = {"picks": {}, "params": {}, "sim": True}
-        for k in ("g85", "tvLimit", "dtFade"):
+        for k in ("g85", "tvLimit", "dtFade", "luLock"):
             codes = m.signals(k, P[k], i)
             if k == "g85":
                 codes = sorted(codes, key=lambda c: -(q0[c][8] or 0))[:10]
@@ -312,8 +354,29 @@ def backfill(n: int = 20):
     review()
 
 
+def seed(k: str, n: int = 20):
+    """新策略上線：最近 n 個已復盤的交易日補上這個策略的模擬推薦與結果（標記 sim＝[k]），讓復盤一開始就有對照"""
+    m = Market()
+    j = _load(JOURNAL, {}) or {}
+    idx = {d: i for i, (d, _) in enumerate(m.days)}
+    P = params()["current"].get(k) or DEFAULT[k]
+    for d1 in [d for d in sorted(j) if j[d].get("result")][-n:]:
+        if k in j[d1]["picks"] or d1 not in idx or idx[d1] < 1:
+            continue
+        i = idx[d1] - 1
+        q0, q1 = m.days[i][1], m.days[i + 1][1]
+        picks = [{"code": c, "name": q0[c][0], "ref": q0[c][5]} for c in m.signals(k, P, i)]
+        j[d1]["picks"][k], j[d1]["params"][k] = picks, P
+        j[d1]["result"][k] = review_rows(k, picks, P, q1)
+        j[d1]["simKeys"] = sorted(set(j[d1].get("simKeys", [])) | {k})
+        log(f"{d1} 補 {NAMES[k]}：" + "、".join(f"{r['name']} {r.get('net', 0):+.2f}%" for r in j[d1]["result"][k] if r.get("trig")))
+    JOURNAL.write_text(json.dumps(j, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "review"
+    if cmd == "seed":
+        seed(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 20)
     if cmd == "backfill":
         backfill()
     if cmd == "record":
