@@ -1263,6 +1263,15 @@ def main():
     # ── 寫檔 ──
     if not stale:
         save("limit-up.json",      {"date": TODAY_AD, "data": limit_stocks})
+        # 漲停原因存歷史（limit-up.json 每天覆寫）：給漲停隔日黑K 模型以後回測「題材／財報／純技術」的差別
+        try:
+            arc = JSS_DATA_DIR / "research" / "limitup_reason" / f"{TODAY_AD[:4]}.json"
+            arc.parent.mkdir(parents=True, exist_ok=True)
+            h = json.loads(arc.read_text(encoding="utf-8")) if arc.exists() else {}
+            h[TODAY_AD] = {s_["code"]: s_.get("reason") or "" for s_ in limit_stocks}
+            arc.write_text(json.dumps(h, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        except (OSError, ValueError) as e:
+            log(f"✗ 漲停原因存檔失敗：{e}")
         save("sectors.json",       {"date": TODAY_AD, "data": sectors})
         save("market-summary.json", market)
     save("notice.json",        {"date": TODAY_AD, "data": notice})
