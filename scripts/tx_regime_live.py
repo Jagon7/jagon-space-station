@@ -145,10 +145,14 @@ def main():
     for i in range(12):
         bars = bars_today(api, c, 1, today)  # 永豐 K 棒時間是結束時間（回補時確認過），往前移 1 分
         have = [m for m in bars if m < OR_M]
-        if len(have) >= OR_M - 3 or a.now:
+        # 最後一根（09:14～09:15）一定要有：2026/12/2 09:15:25 永豐還沒給這根，開盤區間低點少算 27 點（42005 vs 期交所 41978）
+        if (len(have) >= OR_M - 3 and (OR_M - 1) in bars) or a.now:
             break
-        log(f"前 30 分鐘 K 棒只有 {len(have)} 根，等一下再抓")
-        time.sleep(20)
+        log(f"前 30 分鐘 K 棒 {len(have)} 根、最後一根（09:14）{'有' if (OR_M - 1) in bars else '還沒出來'}，等一下再抓")
+        time.sleep(10)
+    or_incomplete = (OR_M - 1) not in bars and not a.now
+    if or_incomplete:
+        log("⚠ 等了約 2 分鐘還是沒有 09:14～09:15 的 K 棒，用現有的判斷（推播會註明）")
     orb = [bars[m] for m in sorted(bars) if m < OR_M]
     if len(orb) < 10:
         log(f"抓不到今天的 1 分 K（{len(orb)} 根）")
@@ -212,6 +216,8 @@ def main():
     if ov:
         m.line(f"🧪 因子修正：{ov['label']} {ov['op']} {ov['th']}（今天 {feat.get(ov['factor']):.2f}）→ 原本 {plan0 or '不做'} 改成 {plan or '不做'}")
     m.section("開盤區間（08:45～09:15）")
+    if or_incomplete:
+        m.line("⚠️ 永豐還沒給 09:14～09:15 的 K 棒，開盤區間少了最後一根，高低點可能有落差", color="#D97706")
     m.kv("高點", f"{orh:,.0f}")
     m.kv("低點", f"{orl:,.0f}")
     m.kv("寬度", f"{w:,.0f} 點（平均振幅 {atr:,.0f} 的 {w / atr * 100:.0f}%）")
