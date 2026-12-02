@@ -90,6 +90,36 @@
       "endDate": "2026-12-08",
       "announceDate": "115/12/01",
       "market": "上市"
+    },
+    {
+      "code": "3653",
+      "name": "健策",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/03～115/12/09",
+      "endDate": "2026-12-09",
+      "announceDate": "*115/12/02",
+      "market": "上市"
+    },
+    {
+      "code": "9103",
+      "name": "美德醫療-DR",
+      "count": 1,
+      "condition": "最近十個營業日已有六次",
+      "period": "115/12/03～115/12/09",
+      "endDate": "2026-12-09",
+      "announceDate": "*115/12/02",
+      "market": "上市"
+    },
+    {
+      "code": "3691",
+      "name": "碩禾",
+      "count": 3,
+      "condition": "連續3個營業日",
+      "period": "115/12/03~115/12/09",
+      "endDate": "2026-12-09",
+      "announceDate": "115/12/02",
+      "market": "上櫃"
     }
   ]
 }
