@@ -373,14 +373,21 @@ def events():
 
     # 法說會：上個月、本月與下個月 [日期, 代號, 名稱, 市場, 時間, 地點, 摘要, 中文簡報, 英文簡報]
     now = datetime.now(TPE).date()
+    conf_fail: list[str] = []
     prev_m = now.replace(day=1) - timedelta(days=1)
     next_m = now.replace(day=28) + timedelta(days=5)
     for y, m in ((prev_m.year, prev_m.month), (now.year, now.month), (next_m.year, next_m.month)):
         for mk, label in MARKETS:
-            try:
-                page = ajax("ajax_t100sb02_1", {"TYPEK": mk, "year": str(y - 1911), "month": f"{m:02d}"})
-            except RuntimeError as e:
-                log(f"✗ 法說會 {y}-{m} {mk}：{e}")
+            page = None
+            for attempt in range(4):   # 觀測站常偶發失敗：漏一次就少整個月的法說會（例：聯茂 12/3），所以重試
+                try:
+                    page = ajax("ajax_t100sb02_1", {"TYPEK": mk, "year": str(y - 1911), "month": f"{m:02d}"})
+                    break
+                except RuntimeError as e:
+                    log(f"✗ 法說會 {y}-{m} {mk}（第 {attempt + 1} 次）：{e}")
+                    time.sleep(10 * (attempt + 1))
+            if page is None:
+                conf_fail.append(f"{y}-{m:02d} {label}")
                 continue
             for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S):
                 c = cells(tr)
@@ -394,7 +401,7 @@ def events():
                         ir = next((u for u in re.findall(r"href=['\"](https?://[^'\"]+)", tr) if "twse.com.tw" not in u), None)
                         out["conf"][(dt, c[0])] = [dt, c[0], c[1], label, c[3], c[4][:60], c[5][:300],
                                                    OV + "nas/STR/" + zh if zh else None, OV + "nas/STR/" + en if en else None, ir]
-    doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes")}
+    doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "confFail": conf_fail}
     for k, v in out.items():
         doc[k] = sorted(v.values())
     write_json(path, doc)

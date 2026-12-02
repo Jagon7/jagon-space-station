@@ -23,7 +23,7 @@ import json
 import os
 import statistics as st
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -335,6 +335,18 @@ def check_outputs():
     for f, key, label in (("strategy/theme_ignite.json", "asof", "族群點火"),):
         d = load(DATA / f, {}) or {}
         res("網站", f"{label}（{d.get(key)}）", "ok" if d.get(key) == last else "warn", f"資料日 {d.get(key)}、最新行情 {last}")
+    # 4) 法說會（重點大事、/conferences 的來源）：要新鮮、這次抓取沒有失敗的月份、本月上市／上櫃都要有
+    #    （2026/12 聯茂 12/3 論壇沒出現在重點大事：市值門檻太高＋「企業日」沒被當成論壇；這裡確保來源本身完整）
+    ev = load(DATA / "fund" / "events.json", {}) or {}
+    upd = (ev.get("updatedAt") or "")[:10]
+    age = (datetime.now(TPE).date() - date.fromisoformat(upd)).days if upd else 99
+    res("網站", f"法說會資料（{upd or '—'}）", "ok" if age <= 2 else "error", f"{age} 天前更新" + ("（超過 2 天，重點大事會漏新公告的法說）" if age > 2 else ""))
+    fail = ev.get("confFail") or []
+    res("網站", "法說會月表抓取", "ok" if not fail else "error", "全部月份都抓到" if not fail else "抓不到：" + "、".join(fail))
+    ym = datetime.now(TPE).strftime("%Y-%m")
+    for mk in ("上市", "上櫃"):
+        n = sum(1 for r in ev.get("conf", []) if r[0].startswith(ym) and r[3] == mk)
+        res("網站", f"法說會 {ym} {mk}", "ok" if n >= 10 else "error", f"{n} 場（至少要 10）")
 
 
 def main():

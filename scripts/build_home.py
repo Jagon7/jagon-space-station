@@ -4,7 +4,7 @@
   pulse   大盤脈搏：加權指數、市場氣氛、風險溫度、VIX、外資現貨／期貨、漲跌停
   alerts  需要注意的警示（紅＝危險、橘＝警戒），每則附連結
   actions 明日行動：波段策略進場與出場、高週轉＋漲停觀察、國際類股龍頭與台股預估
-  week    下週重點大事：明天到下週日，依日期列出央行／重要經濟數據、大型美股財報、權值股法說會、
+  week    下週重點大事：明天到下週日，依日期列出央行／重要經濟數據、大型美股財報、法說會（市值 ≥ 1000 億、成交金額前 150 名或自選股）、
           台指期結算、休市、月營收截止、ETF 指數審核、除權息黑K候選
 要在其他 build_*.py 之後跑（讀它們的輸出）
 """
@@ -19,7 +19,8 @@ from build_strategy import TPE, _load
 
 STOCK = re.compile(r"[1-9]\d{3}")
 WD = "一二三四五六日"
-CONF_MIN_CAP = 3e11   # 法說會：市值 ≥ 3000 億
+CONF_MIN_CAP = 1e11   # 法說會：市值 ≥ 1000 億，或近 20 日成交金額前 CONF_TOP_VALUE 名（熱門中小型，例：聯茂），或自選股
+CONF_TOP_VALUE = 150
 ETF_MIN_AUM = 3e10    # ETF 指數審核：追蹤的 ETF 規模 ≥ 300 億
 US_TECH = {"NVDA", "AMD", "AVGO", "MU", "AAPL", "TSLA", "SMCI", "DELL", "ASML", "MSFT", "GOOGL", "GOOG", "META", "AMZN", "INTC", "QCOM",
            "ARM", "MRVL", "TSM", "KLAC", "LRCX", "AMAT", "TER", "STX", "WDC", "SNDK", "GLW", "ANET", "APH", "CSCO", "ORCL", "CRM",
@@ -50,12 +51,28 @@ def macro_zh(e: dict) -> str:
     return f"{FLAG.get(e['country'], e['country'])} {t}" + (f"（{e['period']}）" if e.get("period") else "")
 
 
-FORUM_RE = re.compile(r"受邀|邀請|論壇|研討會|座談|會晤|拜訪|路演|投資人會議|[Cc]onference|[Ff]orum|[Ss]ummit|[Tt]rip|[Cc]orporate [Dd]ay|NDR|[Rr]oadshow|主辦|證券.{0,6}(舉辦|法說會)")
+FORUM_RE = re.compile(r"受邀|邀請|之邀|論壇|研討會|座談|會晤|拜訪|路演|投資人會議|企業日|參加.{0,40}舉辦之|[Cc]onference|[Ff]orum|[Ss]ummit|[Tt]rip|[Tt]our\b|"
+                      r"[Cc]orporate [Dd]ay|NDR|[Rr]oadshow|主辦|證券.{0,6}(舉辦|法說會)")
 
 
 def is_forum(summary: str) -> bool:
     """法說會摘要是「受邀參加券商／投資論壇」（只說明已公開資訊）→ True；公司自辦公布財報 → False"""
     return bool(FORUM_RE.search(summary or ""))
+
+
+def conf_universe(data_dir: Path, daily: list | None = None) -> set:
+    """法說會除了市值 ≥ CONF_MIN_CAP，還列：近 20 個交易日平均成交金額前 CONF_TOP_VALUE 名（熱門股）＋自選股（config/watchlist.txt）"""
+    daily = daily if daily is not None else sorted((data_dir / "daily").glob("20*.json"))
+    val: dict[str, float] = {}
+    for f in daily[-20:]:
+        for c, r in ((_load(f, {}) or {}).get("q") or {}).items():
+            if STOCK.fullmatch(c) and len(r) > 8:
+                val[c] = val.get(c, 0) + (r[8] or 0)
+    pick = set(sorted(val, key=lambda c: -val[c])[:CONF_TOP_VALUE])
+    wl = Path(__file__).resolve().parent.parent / "config" / "watchlist.txt"
+    if wl.exists():
+        pick |= {c for c in re.split(r"[\s,，]+", re.sub(r"#.*", "", wl.read_text(encoding="utf-8"))) if STOCK.fullmatch(c)}
+    return pick
 
 
 def week_events(data_dir: Path, ex: dict, today: date, end: date | None = None) -> dict:
@@ -142,12 +159,13 @@ def week_events(data_dir: Path, ex: dict, today: date, end: date | None = None) 
     daily = sorted((data_dir / "daily").glob("20*.json"))
     q = (_load(daily[-1], {}) or {}).get("q", {}) if daily else {}
     cap = lambda c: (sh.get(c) or 0) * ((q.get(c) or [0] * 9)[5] or 0)  # noqa: E731
+    conf_pick = conf_universe(data_dir, daily)
     ev = _load(data_dir / "fund" / "events.json", {}) or {}
     # 法說會分兩種：公司自辦（公布財報／展望，可能有新資訊）→ 市值 ≥ 1 兆標 ★；
     # 受邀參加券商論壇（只說明已公開資訊，例：台積電參加 UBS Conference）→ 不加 ★，同一家同一週合併成一行
     conf_seen, forums = set(), {}
     for r in sorted(ev.get("conf", []), key=lambda r: -cap(r[1])):
-        if cap(r[1]) < CONF_MIN_CAP or (r[0], r[1]) in conf_seen:
+        if not (cap(r[1]) >= CONF_MIN_CAP or r[1] in conf_pick) or (r[0], r[1]) in conf_seen:
             continue
         conf_seen.add((r[0], r[1]))
         if is_forum(r[6] if len(r) > 6 else ""):
