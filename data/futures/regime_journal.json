@@ -262,6 +262,16 @@
 },
 "basis": null,
 "override": null,
-"feat": null
+"feat": null,
+"result": {
+"bo": 701.0,
+"mr": -266.0,
+"pnl": 701.0,
+"best": "BO",
+"close": 41159,
+"hi": 42541,
+"lo": 41004,
+"right": true
+}
 }
 }
