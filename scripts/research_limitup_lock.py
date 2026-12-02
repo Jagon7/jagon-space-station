@@ -90,6 +90,7 @@ def rows() -> list[dict]:
             lu1 = limit_up(c)
             out.append({
                 "buyers": [(x[0], x[4]) for x in buys],
+                "topName": max(buys, key=lambda x: x[4])[0],
                 "d": d, "code": code, "value": round(v * c / 1e8, 2), "streak": streak,
                 "nMajor": len(major), "top1": nets[0] / tot, "top5": sum(nets[:5]) / tot,
                 "lockPct": tot / vol * 100, "lockNext": tot / vol1 * 100, "sellPct": sum(x[4] for x in sells) / vol * 100,
