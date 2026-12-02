@@ -683,11 +683,17 @@ def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     size_tier = None if eve else size_section(m, now.date().isoformat(), "tv")
     dal = tv.get("dtAlert") or []
     m.section("高當沖比＋開高走低", f"{len(dal)} 檔")
+    fp = (tv.get("params") or {}).get("dtFade") or {}
+    g_lo, g_hi = fp.get("gapMin", -99), fp.get("gapMax", 99)
+    rng = ("開跌停以外" if g_lo <= -99 else f"開 ≥ {g_lo:+g}%") + ("" if g_hi >= 99 else f"、開 < {g_hi:+g}%（開高 {g_hi:g}% 以上不做）")
+    m.line(f"✅ 進場條件：隔天{rng} → 開盤價放空；停損昨收 +{DT_STOP:g}%；收盤回補", bold=True)
     if dal:
-        m.cols("收盤", "當沖比")
+        m.cols("收盤", "開在這裡才空")
     for r in dal:
-        m.stock(r["name"], r["code"], f"{r['close']:g}", f"{r['dt']:.0f}%", color="#D97706",
-                sub=f"今天 {r['ret']:+.1f}%（收黑K）・成交 {r['valueYi']:g} 億")
+        top = "" if g_hi >= 99 else f"{_tick_floor(r['close'] * (1 + g_hi / 100)):g} 以下"
+        bot = "" if g_lo <= -99 else f"{r['close'] * (1 + g_lo / 100):g} 以上"
+        m.stock(r["name"], r["code"], f"{r['close']:g}", "、".join(x for x in (bot, top) if x) or "不限", color="#D97706",
+                sub=f"今天 {r['ret']:+.1f}%（收黑K）・當沖比 {r['dt']:.0f}%・成交 {r['valueYi']:g} 億・漲到 {_tick_floor(r['close'] * (1 + DT_STOP / 100)):g} 回補")
     if not dal:
         m.line(f"今天沒有當沖比 ≥ {tv.get('dtMin', 60)}%、收黑K 但仍收漲的股票（成交 ≥ 1 億）", color=FLAT)
     fade_s = next((s for s in tv.get("dtStats", []) if "開高走低" in s["group"]), None)
@@ -1119,6 +1125,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     else:
         size_section(m, today.isoformat(), "g85")
     m.section("開高走低候選", f"{len(cand)} 檔")
+    m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}%（右欄價格）→ 開盤賣；開低於下緣不做、接近漲停刪單；停損昨收 +{DT_STOP:g}%；12:00 後到收盤回補", bold=True)
     if cand:
         m.cols("昨收", f"開在這裡＝開高 {lo:g}～{hi:g}%")
         for c in cand:
@@ -1136,6 +1143,10 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     gwc = gw.get("cand") or [] if gw.get("next") == today.isoformat() else []
     if gwc:
         m.section("空族群弱勢（另一個策略）", f"{len(gwc)} 檔")
+        gp = (load_data("strategy/daytrade_params.json", {}) or {}).get("current", {}).get("gWeak") or {}
+        gmin, gmax = gp.get("gapMin", 0.0), gp.get("gapMax", 99.0)
+        m.line(f"✅ 進場條件：開盤 ≥ 昨收{'' if not gmin else f' {gmin:+g}%'}（開平以上）" + ("" if gmax >= 99 else f"、< {gmax:+g}%") +
+               f" → 開盤空；不要昨天收盤先空；停損昨收 +{DT_STOP:g}%（右下「漲到 X 回補」）；收盤回補", bold=True)
         m.cols("昨收", "掛單（開平以上成交）")
         for c in gwc:
             m.stock(c["name"], c["code"], f"{c['close']:g}", f"掛 {c['close']:g}", color="#7C3AED",
@@ -1146,6 +1157,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if exc:
         bt = (ex.get("backtest") or {}).get("all") or {}
         m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", f"{len(exc)} 檔")
+        m.line("✅ 進場條件：開高 < 3%（右欄價格以上不做）；09:00～10:00 拉高 ≥ 2%、最高在 +3～+9% 之後，"
+               "第一根 5 分 K 收盤跌破前一根低點 → 空（Telegram 即時推）；停損當天最高；13:25 前回補", bold=True)
         m.cols("昨收", "開高超過就不做")
         for c in exc:
             tag = "散戶擁擠" if c.get("tier") == "A" else "高週轉"
@@ -1161,6 +1174,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         lp = lu.get("params") or {}
         bt = lu.get("backtest") or {}
         m.section("漲停隔日黑K（一家主鎖，開盤才判斷）", f"{len(luc)} 檔")
+        m.line(f"✅ 進場條件：開盤在昨收 +{lp.get('gapMin', 2):g}～+{lp.get('gapMax', 9.5):g}%（右欄價格區間）→ 開盤空；開太低、開漲停附近不做；"
+               "停損＝漲停價（鎖回漲停就回補）；13:25 前回補（09:01 Telegram 推今日標的）", bold=True)
         m.cols("昨鎖漲停", f"開在這裡才空（+{lp.get('gapMin', 2):g}～{lp.get('gapMax', 9.5):g}%）")
         for c in luc:
             m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['openLo']:g}～{c['openHi']:g}", color="#16A34A",

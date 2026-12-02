@@ -97,7 +97,7 @@ def push(e, plan, sl, orh, orl, dry, vol=None, atr=None):
         ref = e["px"]
         m = Msg(("【測試】" if dry else "") + f"🎯 台指期 2:1：{side} 1 口", f"{hm(e['m'] + 1)} 進場（{hm(e['m'])} 收盤訊號）・{plan} 日",
                 accent="#DC2626" if e["dir"] > 0 else "#16A34A")
-        m.line(why)
+        m.line(f"✅ 進場條件：{why} → 下一分鐘開盤{side} 1 口；停損 {sl:,.0f} 點、停利 {RR * sl:,.0f} 點；12:30 後不進新單、13:30 平倉", bold=True)
         m.kv("參考價", f"{ref:,.0f}（下一分鐘開盤進）")
         vol_line(m, vol, atr)
         m.kv("停損", f"{sl:,.0f} 點（約 {ref - e['dir'] * sl:,.0f}）")
@@ -135,7 +135,8 @@ def momo_push(kind, m, info, atr, dry):
         rev = pos is not None and pos["d"] != d
         title = (f"🔄 台指期反手：平{side(pos['d'])} {len(pos['lots'])} 口 → 做{side(d)} 1 口" if rev else f"🚀 台指期{'向上' if d > 0 else '向下'} BO：做{side(d)} 1 口")
         m = Msg(t + title, f"{hm(m)} 收盤成立・{hm(m + 1)} 開盤動作", accent="#DC2626" if d > 0 else "#16A34A")
-        m.line(f"15 分鐘內{'拉' if d > 0 else '殺'} ≥ {P['k'] * atr:,.0f} 點（{P['k']} ATR）並創 30 分鐘新{'高' if d > 0 else '低'}", bold=True)
+        m.line(f"✅ 進場條件：15 分鐘內{'拉' if d > 0 else '殺'} ≥ {P['k'] * atr:,.0f} 點（{P['k']} ATR）並創 30 分鐘新{'高' if d > 0 else '低'}"
+               f" → 下一分鐘開盤做{side(d)}；移動停損 {trail:,.0f} 點、每再走 {step:,.0f} 點加碼（最多 {P['maxlots']} 口）；反向 BO 反手、13:30 平倉", bold=True)
         vol_line(m, info.get("vol"), atr)
         if rev:
             pts = sum((px - x) * pos["d"] for x in pos["lots"]) - 3 * len(pos["lots"])
