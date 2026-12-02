@@ -43,6 +43,9 @@ jobs:
         continue-on-error: true
         env:
           JSS_DATA_DIR: ./data
+      - name: Refresh investor conferences (MOPS; announcements after last night's fetch)
+        run: python3 scripts/fetch_fundamentals.py events --minutes 5
+        continue-on-error: true
       - name: Build data views
         run: TZ=Asia/Taipei python3 scripts/build_views.py > /dev/null
       - name: Market risk alert (held overnight)
@@ -86,7 +89,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/notify/ data/intel/us_themes.json data/futures/night_insti.json
+          git add data/notify/ data/intel/us_themes.json data/futures/night_insti.json data/fund/events.json
           git diff --staged --quiet && exit 0
           git commit -m "notify: morning brief sent"
           for i in 1 2 3 4 5; do
