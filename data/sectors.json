@@ -2,17 +2,32 @@
   "date": "2026-12-02",
   "data": [
     {
+      "name": "電機機械",
+      "count": 7,
+      "momentum": "strong"
+    },
+    {
       "name": "電子零組件",
+      "count": 6,
+      "momentum": "strong"
+    },
+    {
+      "name": "半導體",
       "count": 4,
       "momentum": "normal"
     },
     {
-      "name": "電機機械",
-      "count": 2,
-      "momentum": "weak"
+      "name": "數位雲端",
+      "count": 3,
+      "momentum": "normal"
     },
     {
       "name": "生技醫療",
+      "count": 3,
+      "momentum": "normal"
+    },
+    {
+      "name": "其他電子",
       "count": 2,
       "momentum": "weak"
     },
@@ -22,27 +37,17 @@
       "momentum": "weak"
     },
     {
-      "name": "其他電子",
+      "name": "鋼鐵",
+      "count": 1,
+      "momentum": "weak"
+    },
+    {
+      "name": "資訊服務",
       "count": 1,
       "momentum": "weak"
     },
     {
       "name": "綠能環保",
-      "count": 1,
-      "momentum": "weak"
-    },
-    {
-      "name": "半導體",
-      "count": 1,
-      "momentum": "weak"
-    },
-    {
-      "name": "電子通路",
-      "count": 1,
-      "momentum": "weak"
-    },
-    {
-      "name": "數位雲端",
       "count": 1,
       "momentum": "weak"
     }
