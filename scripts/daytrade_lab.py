@@ -6,8 +6,8 @@
   g85     85g 開高走低：前一天成交金額前 TOP 名、前一天漲停或前 5 日漲 ≥ RUN5%，隔天開高 GAP_LO～GAP_HI% 才做
   tvLimit 高週轉＋漲停：週轉率前 TOP 名（成交 ≥ MINVAL 億）且收漲停
   dtFade  高當沖比＋開高走低：成交 ≥ MINVAL 億、當沖比 ≥ DT_MIN%、收黑K、漲跌 ≥ MIN_RET%
-  luLock  漲停隔日黑K（一家主鎖，limitup_lock.py）：鎖漲停、合併同一人後主鎖佔買超 ≥ TOP1、非外資；隔天開高 gapMin～gapMax% 才空，
-          停損＝鎖回漲停價（不是 +7.5%）
+  luLock  漲停隔日黑K（一家主鎖，limitup_lock.py）：鎖漲停、合併同一人後主鎖佔買超 ≥ TOP1、非外資；隔天開高 gapMin～gapMax% 才空
+  （所有策略停損一律昨收 +DT_STOP%，2026/12 起使用者規定）
   （都排除隔天處置、暫停先賣後買；開盤跌停放不了空不算；gapMin／gapMax＝隔天開盤跳空要在這個範圍才做，−99／99＝不限）
 
 data/strategy/daytrade_params.json  目前參數＋調整紀錄（build_85g／build_turnover 讀這裡）
@@ -42,14 +42,14 @@ DEFAULT = {
     "g85": {"top": 100, "gapLo": 0.0, "gapHi": 4.0, "run5": 10.0},
     "tvLimit": {"top": 20, "minVal": 1.0, "gapMin": -99.0, "gapMax": 99.0},
     "dtFade": {"dtMin": 60.0, "minVal": 1.0, "minRet": 0.0, "gapMin": -99.0, "gapMax": 99.0},
-    "luLock": {"top1": 0.6, "gapMin": 2.0, "gapMax": 9.5},
+    "luLock": {"top1": 0.6, "gapMin": 2.0, "gapMax": 7.5},
     "gWeak": {"gapMin": 0.0, "gapMax": 99.0},   # 空族群弱勢（build_group_weak.py）：開平以上才做；不自動調參
 }
 GRID = {
     "g85": {"top": [50, 100], "gapLo": [0.0, 0.5, 1.0], "gapHi": [3.0, 4.0, 5.0, 6.0], "run5": [8.0, 10.0, 15.0]},
     "tvLimit": {"top": [10, 20, 30], "minVal": [1.0, 3.0, 5.0], "gapMin": [-99.0, 0.0], "gapMax": [3.0, 5.0, 99.0]},
     "dtFade": {"dtMin": [50.0, 55.0, 60.0, 65.0, 70.0], "minVal": [1.0, 3.0], "minRet": [-2.0, 0.0, 2.0], "gapMin": [-99.0, 0.0], "gapMax": [3.0, 5.0, 99.0]},
-    "luLock": {"top1": [0.5, 0.6, 0.7, 0.8], "gapMin": [1.0, 2.0, 3.0], "gapMax": [7.5, 9.5]},
+    "luLock": {"top1": [0.5, 0.6, 0.7, 0.8], "gapMin": [1.0, 2.0, 3.0], "gapMax": [5.0, 7.5]},
 }
 MIN_N = {"g85": 80, "tvLimit": 80, "dtFade": 80, "luLock": 40}  # 新參數至少要有這麼多筆，而且有訊號的天數不能少於原本的一半（避免名單變太稀）
 MIN_GAIN = 0.10  # 新參數的平均淨報酬至少要好 0.10 個百分點才換
@@ -86,14 +86,13 @@ def short_ret_lu(o: float, h: float, c: float, prev: float) -> tuple[float, bool
 
 
 def ret_of(strat: str, o: float, h: float, c: float, prev: float) -> tuple[float, bool]:
-    return (short_ret_lu if strat == "luLock" else short_ret)(o, h, c, prev)
+    """所有策略停損一律昨收 +DT_STOP%（使用者規定；short_ret_lu 漲停價停損留著做研究對照，不再使用）"""
+    return short_ret(o, h, c, prev)
 
 
 def triggered(strat: str, p: dict, gap: float) -> bool:
     """隔天開盤跳空 gap（%）時這筆會不會做：開跌停放不了空；開盤已經超過停損價（+DT_STOP%）不做；85g 要落在區間；其他看 gapMin"""
-    if strat == "luLock":   # 停損是漲停價，開高 7.5% 以上也能做；開漲停附近（≥ 9.5%）不做
-        gap = round(gap, 2)
-        return -9.5 < gap < 9.5 and p.get("gapMin", 2.0) <= gap < p.get("gapMax", 9.5)
+    gap = round(gap, 2)
     if gap <= -9.5 or gap >= DT_STOP:
         return False
     if strat == "g85":
@@ -294,7 +293,7 @@ def review_rows(k: str, picks: list, p: dict, q: dict) -> list:
         ret, stopped = ret_of(k, r[2], r[3], r[5], x["ref"])
         rows.append({**x, "open": r[2], "high": r[3], "low": r[4], "close": r[5], "gap": round(gap, 2), "trig": trig, "stopped": stopped,
                      "ret": round(ret, 2), "net": round(ret - COST, 2), "mae": round((r[3] / r[2] - 1) * 100, 2),
-                     "status": ("開跌停放不了空" if gap <= -9.5 else "未觸發（開盤條件不符）" if not trig else ("停損（鎖回漲停）" if k == "luLock" else f"停損（+{DT_STOP:g}%）") if stopped else "賺" if ret - COST > 0 else "賠")})
+                     "status": ("開跌停放不了空" if gap <= -9.5 else "未觸發（開盤條件不符）" if not trig else f"停損（+{DT_STOP:g}%）" if stopped else "賺" if ret - COST > 0 else "賠")})
     return rows
 
 

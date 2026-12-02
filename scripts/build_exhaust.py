@@ -8,7 +8,7 @@
 明天：
   開盤就空（原散戶擁擠做法）2025/6 起已經不賺（−0.1～+0.1%），所以一律等盤中訊號；開高 ≥ 3% 的不做（只 +0.15%）
   09:00～10:00：開盤後拉高 ≥ 2%（昨收的 2%）、最高漲幅 +3%～+9%（還沒漲停），之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空
-  停損：當天最高價上一檔（最多昨收 +DT_STOP%）；13:25 前回補
+  停損：昨收 +DT_STOP%（所有策略一律 +7.5%）；13:25 前回補
 回測：A ＋0.72%／筆（397 筆，勝 56%，t 3.3）；B ＋0.58%（909 筆，t 3.9）；合併、開高 ≥ 3% 不做 ＋0.63%（979 筆，勝 53%，t 3.9，每天約 3 筆）
       09:30 前出現的訊號較好（＋0.77%）；參數（拉高門檻、觀察到幾點、停損方式）前後微調都在 ＋0.5～＋0.6%，不是湊出來的
       只有 1 年半資料（2024 年 1 分 K 補完後做樣本外驗證）
@@ -58,9 +58,9 @@ def build(data_dir: Path, public_dir: Path):
     ok = [x for x in cand if not x["noShort"] and not x["disposed"]]
     out = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "asof": tv.get("asof"), "next": tv.get("next"),
            "rule": {"crowdTop": CROWD_TOP, "crowdDt": CROWD_DT, "top": TOP, "topDt": TOP_DT, "minValYi": MIN_VAL, "gapMax": GAP_MAX, "stop": DT_STOP},
-           "backtest": {"A": {"avg": 0.72, "n": 397, "win": 56, "t": 3.3}, "B": {"avg": 0.58, "n": 909, "win": 52, "t": 3.9},
-                        "all": {"avg": 0.63, "n": 979, "win": 53, "t": 3.9},
-                        "period": "2025-06～2026-11", "note": "1 分 K 回測、扣成本 0.23%；樣本外（2024）待驗證"},
+           "backtest": {"A": {"avg": 0.54, "n": 981, "win": 58}, "B": {"avg": 0.67, "n": 334, "win": 59},
+                        "all": {"avg": 0.57, "n": 1315, "win": 58},
+                        "period": "2025-06～2026-11", "note": "1 分 K 回測、停損昨收 +7.5%、扣成本 0.23%（停損用當天最高是 +0.56%、勝率 54%）；樣本外（2024）待驗證"},
            "cand": ok, "excluded": [x for x in cand if x["noShort"] or x["disposed"]]}
     (public_dir / "exhaust.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"散戶擁擠＋力竭反轉：{out['asof']} 收盤，明天 {out['next']} 候選 {len(ok)} 檔（散戶擁擠 {sum(x['tier'] == 'A' for x in ok)} 檔）")

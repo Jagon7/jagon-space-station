@@ -2,9 +2,9 @@
 漲停隔日黑K（一家主鎖）開盤即時通知 → Telegram（由 flow_live.py 的逐筆成交餵資料，不另外連線）
 
 候選：data/strategy/limitup_lock.json（limitup_lock.py，前一天收盤後產生；next＝今天、ready 才用）
-09:01：推「今日標的」——每檔開盤價、跳空；開在 gapMin～gapMax%（參數同 daytrade_lab luLock）→ 放空，停損＝漲停價，13:25 回補；
-       開太低、開太高（≥ 9.5% 接近漲停）、還沒成交 → 列在不做
-盤中：做的那幾檔成交到漲停價 → 推停損（每檔一次）
+09:01：推「今日標的」——每檔開盤價、跳空；開在 gapMin～gapMax%（參數同 daytrade_lab luLock）→ 放空，停損＝昨收 +7.5%
+       （所有策略一律 +7.5%），13:25 回補；開太低、開太高（≥ 7.5% 已超過停損價）、還沒成交 → 列在不做
+盤中：做的那幾檔成交到停損價 → 推停損（每檔一次）
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ class LimitupLive:
             self._push_stop(hits)
 
     def _push_open(self):
-        lo, hi = self.p.get("gapMin", 2.0), self.p.get("gapMax", 9.5)
+        lo, hi = self.p.get("gapMin", 2.0), min(self.p.get("gapMax", 7.5), 7.5)
         go, skip = [], []
         for code, x in self.c.items():
             o = self.open.get(code)
@@ -74,11 +74,12 @@ class LimitupLive:
                 skip.append((x, None, "還沒成交"))
                 continue
             gap = round((o / x["close"] - 1) * 100, 2)   # 四捨五入：219／200 不要算成 9.4999%
-            if -9.5 < gap < 9.5 and lo <= gap < hi:
-                self.go[code] = {"open": o, "gap": gap, "stop": x["limitNext"]}
+            stop = x.get("stop") or round(x["close"] * 1.075, 2)
+            if lo <= gap < hi and o < stop:
+                self.go[code] = {"open": o, "gap": gap, "stop": stop}
                 go.append((x, o, gap))
             else:
-                skip.append((x, gap, "開太低" if gap < lo else "開漲停附近" if gap >= 9.5 else "開太高"))
+                skip.append((x, gap, "開太低" if gap < lo else "開太高（已過停損價）"))
         self.log("漲停隔日黑K 今日標的：" + ("、".join(f"{x['name']} 開 {g:+.1f}%" for x, o, g in go) or "沒有") +
                  "｜不做：" + "、".join(f"{x['name']}（{why}）" for x, g, why in skip))
         if not self.send:
@@ -88,9 +89,10 @@ class LimitupLive:
             m = Msg(f"🔻 漲停隔日黑K：今日標的 {len(go)} 檔", f"{datetime.now():%m/%d} 09:01・一家主鎖＋開高 {lo:g}～{hi:g}%", accent="#16A34A")
             if go:
                 m.section("放空（開盤價附近空）", f"{len(go)} 檔")
-                m.cols("開盤", "停損（漲停價）")
+                m.line(f"✅ 進場條件：已符合（開在昨收 +{lo:g}～+{hi:g}%）→ 開盤價附近放空；停損昨收 +7.5%（右欄）；13:25 前回補", bold=True)
+                m.cols("開盤", "停損（昨收 +7.5%）")
                 for x, o, gap in go:
-                    m.stock(x["name"], x["code"], f"{o:g}（{gap:+.1f}%）", f"{x['limitNext']:g}", color="#16A34A",
+                    m.stock(x["name"], x["code"], f"{o:g}（{gap:+.1f}%）", f"{self.go[x['code']]['stop']:g}", color="#16A34A",
                             sub=f"主鎖 {x['main']} 佔買超 {x['top1'] * 100:.0f}%" + ("・偏黑K分點" if x.get("weak") else "") +
                                 f"・昨鎖漲停 {x['close']:g}・成交 {x['valueYi']:g} 億")
             else:
@@ -99,8 +101,7 @@ class LimitupLive:
                 m.section("不做", f"{len(skip)} 檔")
                 for x, gap, why in skip:
                     m.stock(x["name"], x["code"], "—" if gap is None else f"開 {gap:+.1f}%", why, color="#64748B")
-            m.note(f"做法：開盤價附近放空、鎖回漲停價就回補、13:25 前回補。回測 2022 起每筆淨 {self.bt.get('net', 1.78):+.2f}%、"
-                   f"勝率約 {self.bt.get('win', 62)}%（扣成本）；收盤後自動覆盤、每週六自動調參。只查行情，不會下單")
+            m.note(f"回測 2022 起每筆淨 {self.bt.get('net', 1.06):+.2f}%、勝率約 {self.bt.get('win', 48)}%（扣成本）；收盤後自動覆盤、每週六自動調參。只查行情，不會下單")
             self.send(m)
         except Exception as e:  # noqa: BLE001
             self.log(f"漲停隔日黑K 推播失敗：{e}")
@@ -111,7 +112,7 @@ class LimitupLive:
             return
         try:
             from line_flex import Msg
-            m = Msg("❌ 漲停隔日黑K：停損（鎖回漲停）", f"{hits[0][3]}・{len(hits)} 檔", accent="#64748B")
+            m = Msg("❌ 漲停隔日黑K：停損（昨收 +7.5%）", f"{hits[0][3]}・{len(hits)} 檔", accent="#64748B")
             for code, g, px, t in hits:
                 x = self.c[code]
                 loss = (g["stop"] / g["open"] - 1) * 100
