@@ -252,8 +252,18 @@ def build_sector_map() -> dict[str, str]:
     return result
 
 # ── 全市場報價 ──────────────────────────────────────────────
+STALE_MARKETS: list[str] = []   # 全市場報價回來的資料日期不是今天的市場（交易所還沒更新）→ 不寫漲停／族群檔
+
+
+def _roc_ymd(s: str) -> str:
+    """'1151202' → '2026-12-02'"""
+    s = str(s or "").strip()
+    return f"{int(s[:-4]) + 1911}-{s[-4:-2]}-{s[-2:]}" if s.isdigit() and len(s) >= 6 else ""
+
+
 def fetch_all_stocks(sector_map: dict, insti_map: dict = None) -> list[dict]:
-    """全市場（上市+上櫃）當日報價，含族群、漲跌幅 — 漲停清單跟族群個股排行共用同一份，避免重複打 API"""
+    """全市場（上市+上櫃）當日報價，含族群、漲跌幅 — 漲停清單跟族群個股排行共用同一份，避免重複打 API
+    兩個來源都附資料日期：不是今天（收盤後交易所還沒更新，2026/12/2 16:23 拿到 12/1 的資料卻標成 12/2）就整批不用"""
     log("抓取全市場報價...")
     stocks = []
 
@@ -263,6 +273,11 @@ def fetch_all_stocks(sector_map: dict, insti_map: dict = None) -> list[dict]:
     # 舊版用 fetch()/r.json() 每次都會解析失敗、整個上市股票（含台積電這種量體）
     # 從沒進過族群/漲停清單，一直只有上櫃資料
     twse = fetch_csv("https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL?response=json")
+    d_twse = {_roc_ymd(r.get("日期")) for r in twse if r.get("日期")}
+    if twse and d_twse != {TODAY_AD}:
+        log(f"⚠ 上市全市場報價的資料日期是 {sorted(d_twse)}，不是今天 {TODAY_AD}（交易所還沒更新）→ 這次不用")
+        STALE_MARKETS.append("上市")
+        twse = []
     for row in twse:
         code = (row.get("證券代號") or "").strip()
         if not code.isdigit():
@@ -294,6 +309,11 @@ def fetch_all_stocks(sector_map: dict, insti_map: dict = None) -> list[dict]:
 
     # ── 上櫃 (TPEx) ──
     tpex = fetch("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes")
+    d_tpex = {_roc_ymd(r.get("Date")) for r in (tpex or []) if r.get("Date")}
+    if tpex and d_tpex != {TODAY_AD}:
+        log(f"⚠ 上櫃全市場報價的資料日期是 {sorted(d_tpex)}，不是今天 {TODAY_AD}（櫃買還沒更新）→ 這次不用")
+        STALE_MARKETS.append("上櫃")
+        tpex = []
     if tpex:
         for row in tpex:
             code  = row.get("SecuritiesCompanyCode", "").strip()
@@ -1232,12 +1252,19 @@ def main():
     market["noticeCount"]       = len(notice)
     market["dispositionCount"]  = len(disposition)
     market["announcementCount"] = len(announcements)
-    market_history = update_market_history(market, sectors)
+    stale = bool(STALE_MARKETS)
+    if stale:
+        # 交易所全市場報價還是前一天的：漲停股、漲停族群、族群成分股、漲停家數都會是錯的 → 這幾個檔這次不寫，等下一次排程
+        log(f"⚠ {'、'.join(STALE_MARKETS)}報價不是今天的資料：漲停／族群／大盤摘要這次不更新（保留上一次）")
+        market_history = []
+    else:
+        market_history = update_market_history(market, sectors)
 
     # ── 寫檔 ──
-    save("limit-up.json",      {"date": TODAY_AD, "data": limit_stocks})
-    save("sectors.json",       {"date": TODAY_AD, "data": sectors})
-    save("market-summary.json", market)
+    if not stale:
+        save("limit-up.json",      {"date": TODAY_AD, "data": limit_stocks})
+        save("sectors.json",       {"date": TODAY_AD, "data": sectors})
+        save("market-summary.json", market)
     save("notice.json",        {"date": TODAY_AD, "data": notice})
     save("disposition.json",   {"date": TODAY_AD, "data": disposition})
     cb_issuances = save_guarded("cb-watch.json", cb_issuances)
@@ -1246,7 +1273,8 @@ def main():
     save("announcements.json", {"date": TODAY_AD, "data": announcements})
     # 類股指數抓不到（證交所連線失敗）時保留上一次的資料，不要用空的蓋掉（網站族群強弱會變成 0 個族群）
     sector_perf  = save_guarded("sector-performance.json", sector_perf, critical=False)
-    save("sector-stocks.json", {"date": TODAY_AD, "data": sector_stocks})
+    if not stale:
+        save("sector-stocks.json", {"date": TODAY_AD, "data": sector_stocks})
     save("last-updated.json",  {"updatedAt": datetime.datetime.utcnow().isoformat() + "Z", "date": TODAY_AD})
 
     log(f"=== 完成 ===")

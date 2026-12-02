@@ -37,6 +37,11 @@ jobs:
       - run: pip install requests
       - name: Build data views
         run: TZ=Asia/Taipei python3 scripts/build_views.py > /dev/null
+      - name: Limit-up lock candidates (brokers of today's locked limit-ups → tomorrow's short list)
+        run: |
+          TZ=Asia/Taipei python3 -u scripts/limitup_lock.py build
+          TZ=Asia/Taipei python3 scripts/daytrade_lab.py record
+        continue-on-error: true
       - name: Day-trade lists for tomorrow
         run: TZ=Asia/Taipei python3 scripts/notify.py --dt-eve ${{ inputs.preview && '--preview' || '' }}
         env:   # 當沖字卡（85g、高當沖比）直接發 Telegram；族群點火排入批次、最後一次推 LINE
@@ -56,7 +61,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/notify/
+          git add data/notify/ data/strategy/limitup_lock.json data/strategy/daytrade_journal.json data/research/limitup_brokers
           git diff --staged --quiet && exit 0
           git commit -m "notify: day-trade evening preview sent"
           for i in 1 2 3 4 5; do

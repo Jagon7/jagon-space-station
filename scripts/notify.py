@@ -1155,6 +1155,19 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:00～10:00 開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
                "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 Telegram）；停損當天最高、13:25 前回補。"
                + (f"1 分 K 回測（2025/6 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
+    lu = load_data("strategy/limitup_lock.json", {}) or {}
+    luc = (lu.get("cand") or []) if lu.get("next") == today.isoformat() and lu.get("ready") else []
+    if luc:
+        lp = lu.get("params") or {}
+        bt = lu.get("backtest") or {}
+        m.section("漲停隔日黑K（一家主鎖，開盤才判斷）", f"{len(luc)} 檔")
+        m.cols("昨鎖漲停", f"開在這裡才空（+{lp.get('gapMin', 2):g}～{lp.get('gapMax', 9.5):g}%）")
+        for c in luc:
+            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['openLo']:g}～{c['openHi']:g}", color="#16A34A",
+                    sub=f"主鎖 {c['main']} 佔買超 {c['top1'] * 100:.0f}%" + ("・偏黑K分點" if c.get("weak") else "") +
+                        f"・停損＝漲停價 {c['limitNext']:g}・成交 {c['valueYi']:g} 億")
+        m.note("鎖漲停的買盤集中在一個買方（凱基台北、統一總等 9 個隔日沖分點視為同一人），隔天常開高出貨。09:01 依實際開盤推「今日標的」（Telegram）；"
+               f"開盤空、鎖回漲停就回補、13:25 前回補。回測 2022 起每筆淨 {bt.get('net', 1.78):+.2f}%、勝率約 {bt.get('win', 62)}%；主鎖是外資的不列（多半續強）")
     m.section("打法")
     m.line(f"① 08:30～09:00 在區間下緣（開高 {lo:g}%，上面左邊的價格）掛限價賣：開低於它不會成交；開更高會以開盤價成交", color=INK)
     m.line(f"   開在 +{hi:g}% 以上回測約打平（每筆 −0.2～0%），可以接受；試撮價接近漲停就刪單（開漲停 3/4 收盤鎖死，回補不到）", color=INK)
@@ -2416,7 +2429,7 @@ def daytrade_review_alert(dry: bool, force: bool = False) -> int:
     m = Msg(("【預覽】" if force else "") + "📋 當沖復盤", f"{md(d)}（週{WEEK[date.fromisoformat(d).weekday()]}）・開盤空、收盤補・扣成本 {lab.COST}%",
             accent="#0F766E", url=f"{SITE}/daytrade-review/", button="開啟當沖復盤")
     tot = []
-    for k in ("g85", "tvLimit", "dtFade", "gWeak"):
+    for k in ("g85", "tvLimit", "dtFade", "gWeak", "luLock"):
         rows = res.get(k)
         if rows is None:
             continue
