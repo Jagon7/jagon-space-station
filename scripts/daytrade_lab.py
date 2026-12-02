@@ -39,14 +39,14 @@ COST = 0.23  # 當沖：證交稅 0.15% ＋ 手續費 2.8 折來回
 TUNE_DAYS = 120
 NAMES = {"g85": "85g 開高走低", "tvLimit": "高週轉＋漲停", "dtFade": "高當沖比＋開高走低", "gWeak": "空族群弱勢", "luLock": "漲停隔日黑K（一家主鎖）"}
 DEFAULT = {
-    "g85": {"top": 100, "gapLo": 0.0, "gapHi": 4.0, "run5": 10.0},
+    "g85": {"top": 100, "gapLo": 0.0, "gapHi": 4.0, "run5": 10.0, "noLimit": 1, "extMax": 20.0},
     "tvLimit": {"top": 20, "minVal": 1.0, "gapMin": -99.0, "gapMax": 99.0},
     "dtFade": {"dtMin": 60.0, "minVal": 1.0, "minRet": 0.0, "gapMin": -99.0, "gapMax": 99.0},
     "luLock": {"top1": 0.6, "gapMin": 2.0, "gapMax": 7.5},
     "gWeak": {"gapMin": 0.0, "gapMax": 99.0},   # 空族群弱勢（build_group_weak.py）：開平以上才做；不自動調參
 }
 GRID = {
-    "g85": {"top": [50, 100], "gapLo": [0.0, 0.5, 1.0], "gapHi": [3.0, 4.0, 5.0, 6.0], "run5": [8.0, 10.0, 15.0]},
+    "g85": {"top": [50, 100], "gapLo": [0.0, 0.5, 1.0], "gapHi": [3.0, 4.0, 5.0, 6.0], "run5": [8.0, 10.0, 15.0], "noLimit": [0, 1], "extMax": [20.0, 99.0]},
     "tvLimit": {"top": [10, 20, 30], "minVal": [1.0, 3.0, 5.0], "gapMin": [-99.0, 0.0], "gapMax": [3.0, 5.0, 99.0]},
     "dtFade": {"dtMin": [50.0, 55.0, 60.0, 65.0, 70.0], "minVal": [1.0, 3.0], "minRet": [-2.0, 0.0, 2.0], "gapMin": [-99.0, 0.0], "gapMax": [3.0, 5.0, 99.0]},
     "luLock": {"top1": [0.5, 0.6, 0.7, 0.8], "gapMin": [1.0, 2.0, 3.0], "gapMax": [5.0, 7.5]},
@@ -141,8 +141,17 @@ class Market:
                 cl, b1, b5 = q[c][5], (q1.get(c) or [0] * 6)[5], (q5.get(c) or [0] * 6)[5]
                 if not b1 or not b5:
                     continue
-                if ((cl / b1 - 1) * 100 >= 9.5 or (cl / b5 - 1) * 100 >= p["run5"]) and c not in nx:
-                    out.append(c)
+                prev = (cl / b1 - 1) * 100
+                if not ((prev >= 9.5 or (cl / b5 - 1) * 100 >= p["run5"]) and c not in nx):
+                    continue
+                # 進一步篩選（research_85g_pick.py）：排除昨天漲停、離 20 日均線太遠
+                if p.get("noLimit", 0) and prev >= 9.5:
+                    continue
+                if p.get("extMax", 99.0) < 99 and i >= 19:
+                    cl20 = [(self.days[k][1].get(c) or [0] * 6)[5] for k in range(i - 19, i + 1)]
+                    if all(cl20) and (cl / st.mean(cl20) - 1) * 100 >= p["extMax"]:
+                        continue
+                out.append(c)
             return out
         dt = self.dtr(d)
         rows = []
@@ -266,8 +275,9 @@ def record():
     if gw.get("next"):
         add.setdefault(gw["next"], {})["gWeak"] = [{"code": c["code"], "name": c["name"], "ref": c["close"]} for c in gw.get("cand", [])]
     if g.get("next"):
-        add.setdefault(g["next"], {})["g85"] = [{"code": c["code"], "name": c["name"], "ref": c["close"]}
-                                               for c in sorted((c for c in g.get("cand", []) if not c.get("noShort")), key=lambda c: c.get("rank") or 999)[:10]]
+        add.setdefault(g["next"], {})["g85"] = [{"code": c["code"], "name": c["name"], "ref": c["close"], **({"star": True} if c.get("star") else {})}
+                                               for c in sorted((c for c in g.get("cand", []) if not c.get("noShort") and not c.get("disposed") and not c.get("skip")),
+                                                               key=lambda c: (not c.get("star"), c.get("rank") or 999))[:10]]
     for d, v in add.items():
         if d < now.date().isoformat() or (d == now.date().isoformat() and now.hour >= 9):
             continue  # 已經開盤：推薦定案，不改

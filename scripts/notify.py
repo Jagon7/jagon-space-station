@@ -1124,17 +1124,30 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         m.line("前一晚預覽：大小型股過濾要等今晚美股收盤，明早 08:30 正式版會更新；暫停先賣後買、處置以今晚公告為準", color=FLAT)
     else:
         size_section(m, today.isoformat(), "g85")
-    m.section("開高走低候選", f"{len(cand)} 檔")
+    skipped = [c for c in cand if c.get("skip")]
+    cand = sorted((c for c in cand if not c.get("skip")), key=lambda c: (not c.get("star"), c.get("rank") or 999))
+    nstar = sum(1 for c in cand if c.get("star"))
+    m.section("開高走低候選", f"{len(cand)} 檔（★ {nstar}）")
     m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}%（右欄價格）→ 開盤賣；開低於下緣不做、接近漲停刪單；停損昨收 +{DT_STOP:g}%；12:00 後到收盤回補", bold=True)
+    m.line("★ 精選＝昨天量縮（量 < 20 日均量）或昨天漲 7～9.5%：回測每筆 +0.7%（其他 +0.3%）；照 85g 本人一天 1～2 檔的打法，先做 ★", color=INK)
+    NORMAL_MAX = 5   # 一般候選只列成交金額前 5 名（85g 本人一天 1～2 檔）；其餘收成一行
+    rest = [c for c in cand if not c.get("star")][NORMAL_MAX:]
+    cand = [c for c in cand if c.get("star")] + [c for c in cand if not c.get("star")][:NORMAL_MAX]
     if cand:
         m.cols("昨收", f"開在這裡＝開高 {lo:g}～{hi:g}%")
         for c in cand:
             lim = "漲停" if (c.get("chg") or 0) >= 9.5 else f"{c['chg']:+.1f}%"
-            sub = "・".join(x for x in (c.get("sector") or "", f"昨 {lim}", f"5 日 {c['p5']:+.1f}%", f"成交第 {c['rank']} 名 {c['valYi']:g} 億",
-                                        f"漲到 {_tick_floor(c['close'] * (1 + DT_STOP / 100)):g} 回補") if x)
-            m.stock(c["name"], c["code"], f"{c['close']:g}", f"掛 {c['lo']:g}（～{c['hi']:g}）", color="#D97706", sub=sub)
+            sub = "・".join(x for x in ((f"★ {c['starWhy']}" if c.get("star") else ""), c.get("sector") or "", f"昨 {lim}", f"5 日 {c['p5']:+.1f}%",
+                                        f"成交第 {c['rank']} 名 {c['valYi']:g} 億", f"漲到 {_tick_floor(c['close'] * (1 + DT_STOP / 100)):g} 回補") if x)
+            m.stock(c["name"], c["code"], f"{c['close']:g}", f"掛 {c['lo']:g}（～{c['hi']:g}）", color="#D97706", sub=sub, star=bool(c.get("star")))
     else:
-        m.line("昨天的熱門股沒有漲停或近 5 日大漲的，今天沒有候選", color=FLAT)
+        m.line("昨天的熱門股篩完沒有候選，今天不做", color=FLAT)
+    if rest:
+        m.note(f"其他符合條件 {len(rest)} 檔（成交排名較後，優先度低）：" + "、".join(f"{c['name']}" for c in rest[:15]) + ("…" if len(rest) > 15 else ""))
+    if skipped:
+        n_lim = sum(1 for c in skipped if "漲停" in c["skip"])
+        m.note(f"已排除 {len(skipped)} 檔（回測較差）：昨漲停 {n_lim} 檔（隔天開高常續強）、離月線 ≥ 20% {len(skipped) - n_lim} 檔："
+               + "、".join(c["name"] for c in skipped[:12]) + ("…" if len(skipped) > 12 else ""))
     if blocked:
         m.note("暫停先賣後買（不能現股當沖放空）：" + "、".join(f"{c['name']}" for c in blocked[:6]))
     if disposed:
