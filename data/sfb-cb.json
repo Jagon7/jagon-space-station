@@ -2275,6 +2275,19 @@
       "effectiveDate": "2026-12-16",
       "withdrawDate": null,
       "underwriter": "永豐金證券"
+    },
+    {
+      "code": "6290",
+      "name": "良維科技",
+      "market": "上櫃",
+      "status": "審查中",
+      "cbType": "轉換公司債(無擔保)",
+      "amount": 12.0,
+      "currency": "台幣",
+      "filingDate": "2026-12-01",
+      "effectiveDate": "2026-12-17",
+      "withdrawDate": null,
+      "underwriter": "富邦證券"
     }
   ]
 }
