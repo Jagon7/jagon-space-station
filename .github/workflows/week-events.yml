@@ -35,6 +35,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install requests
+      - name: Refresh investor conferences (MOPS; announcements after last night's fetch)
+        run: python3 scripts/fetch_fundamentals.py events --minutes 5
+        continue-on-error: true
       - name: Build data views
         run: TZ=Asia/Taipei python3 scripts/build_views.py > /dev/null
       - name: Send week events
@@ -49,7 +52,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/notify/
+          git add data/notify/ data/fund/events.json
           git diff --staged --quiet && exit 0
           git commit -m "notify: week events sent"
           for i in 1 2 3 4 5; do
