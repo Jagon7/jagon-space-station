@@ -1190,9 +1190,12 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         m.line(f"✅ 進場條件：開盤在昨收 +{lp.get('gapMin', 2):g}～+{min(lp.get('gapMax', 7.5), 7.5):g}%（右欄價格區間）→ 開盤空；開太低、開太高不做；"
                "停損昨收 +7.5%；13:25 前回補（09:01 Telegram 推今日標的）", bold=True)
         m.cols("昨鎖漲停", f"開在這裡才空（+{lp.get('gapMin', 2):g}～{min(lp.get('gapMax', 7.5), 7.5):g}%）")
+        m.line("★＝籌碼集中分數（前 5 大佔買超 ≥ 90%、主要買超 ≤ 5 家、週轉 < 5%、成交 < 10 億，各 1 分）≥ 3：樣本外每筆 +2.2%、勝率 57%"
+               "（4 分 ★★ +2.7%、62%；其他 +0.8%、45%）。籌碼越集中越容易被開高倒貨，不是越亂越黑K", color=INK)
         for c in luc:
-            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['openLo']:g}～{c['openHi']:g}", color="#16A34A",
-                    sub=f"主鎖 {c['main']} 佔買超 {c['top1'] * 100:.0f}%" + ("・偏黑K分點" if c.get("weak") else "") +
+            sc = c.get("score") or 0
+            m.stock(("★★ " if sc >= 4 else "★ " if sc >= 3 else "") + c["name"], c["code"], f"{c['close']:g}", f"{c['openLo']:g}～{c['openHi']:g}", color="#16A34A",
+                    sub=f"集中分 {sc}（{c.get('scoreWhy') or '—'}）・主鎖 {c['main']} 佔買超 {c['top1'] * 100:.0f}%" + ("・偏黑K分點" if c.get("weak") else "") +
                         f"・漲到 {c.get('stop', c['limitNext']):g} 回補（昨收 +7.5%）・成交 {c['valueYi']:g} 億")
         m.note("鎖漲停的買盤集中在一個買方（凱基台北、統一總等 9 個隔日沖分點視為同一人），隔天常開高出貨。09:01 依實際開盤推「今日標的」（Telegram）；"
                f"回測 2022 起每筆淨 {bt.get('net', 1.06):+.2f}%、勝率約 {bt.get('win', 48)}%；主鎖是外資的不列（多半續強）")
