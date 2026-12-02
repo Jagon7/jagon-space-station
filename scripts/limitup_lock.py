@@ -42,6 +42,10 @@ FOREIGN = {"美商高盛", "台灣摩根士丹利", "摩根大通", "新加坡�
 # 研究：這些分點當主鎖時隔天也偏黑K（兩段期間同向）→ 名單上標註
 WEAK = {"凱基", "凱基-松山", "凱基-站前", "台新-台北", "富邦-南屯", "永豐金證券", "元大證券"}
 DEFAULT = {"top1": 0.6, "gapMin": 2.0, "gapMax": 7.5}
+# 籌碼「集中」分數（research_limitup_chaos.py：2022-23 挑因子、2024-26 樣本外驗證）——不是越亂越黑K，反而越集中越容易被開高倒貨
+#   前 5 大佔買超 ≥ 90%、主要買超（≥ 當天量 1% 且 ≥ 20 張）≤ 5 家、週轉率 < 5%、成交 < 10 億，各 1 分
+#   候選全部樣本外每筆 +0.79%／勝率 45%；≥ 3 分 +2.21%／57%；4 分 +2.71%／62%
+SCORE_STAR = 3
 
 
 def log(*a):
@@ -136,6 +140,7 @@ def build():
     holidays = set((_load(DATA / "calendar.json", {}) or {}).get("holidays", []))
     nxt = next_trading_day(d0, holidays)
     p = params()
+    shares = (_load(DATA / "strategy" / "shares.json", {}) or {}).get("shares", {})
     st = Store()
     codes = locked(q)
     log(f"{d0} 鎖漲停（成交 ≥ 1 億）{len(codes)} 檔，抓分點")
@@ -147,12 +152,20 @@ def build():
             missing.append(c)
             continue
         v = q[c]
+        buys = sorted((x[4] for x in rec.get("b", []) if x[4] > 0), reverse=True)
+        vol = v[7] or 0
+        n_major = sum(1 for x in buys if x >= max(vol * 0.01, 20))
+        top5 = sum(buys[:5]) / sum(buys) if buys else 0
+        turn = vol * 1000 / shares[c] * 100 if shares.get(c) else None
+        sc = {"前5大≥90%": top5 >= 0.9, "主要買超≤5家": n_major <= 5, "週轉<5%": turn is not None and turn < 5, "成交<10億": (v[8] or 0) < 1e9}
+        f = {**f, "top5": round(top5, 3), "nMajor": n_major, "turn": round(turn, 2) if turn is not None else None,
+             "score": sum(sc.values()), "scoreWhy": "、".join(k for k, ok in sc.items() if ok)}
         raw = v[5] * (1 + DT_STOP / 100)
         stop = round(int(raw / tick(raw) + 1e-6) * tick(raw), 2)   # 昨收 +7.5% 往下取到檔位（同 85g 的「漲到 X 回補」）
         rows.append({"code": c, "name": v[0], "close": v[5], "valueYi": round((v[8] or 0) / 1e8, 1), "limitNext": limit_up(v[5]), "stop": stop, **f})
     st.save()
     cand = [r for r in rows if r["top1"] >= p["top1"] and not r["foreign"]]
-    cand.sort(key=lambda r: -r["top1"])
+    cand.sort(key=lambda r: (-r["score"], -r["top1"]))
     for r in cand:
         r["openLo"] = round(r["close"] * (1 + p["gapMin"] / 100), 2)
         r["openHi"] = round(r["close"] * (1 + p["gapMax"] / 100), 2)

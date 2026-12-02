@@ -91,9 +91,11 @@ class LimitupLive:
                 m.section("放空（開盤價附近空）", f"{len(go)} 檔")
                 m.line(f"✅ 進場條件：已符合（開在昨收 +{lo:g}～+{hi:g}%）→ 開盤價附近放空；停損昨收 +7.5%（右欄）；13:25 前回補", bold=True)
                 m.cols("開盤", "停損（昨收 +7.5%）")
+                go.sort(key=lambda t: -(t[0].get("score") or 0))
                 for x, o, gap in go:
-                    m.stock(x["name"], x["code"], f"{o:g}（{gap:+.1f}%）", f"{self.go[x['code']]['stop']:g}", color="#16A34A",
-                            sub=f"主鎖 {x['main']} 佔買超 {x['top1'] * 100:.0f}%" + ("・偏黑K分點" if x.get("weak") else "") +
+                    sc = x.get("score") or 0
+                    m.stock(("★★ " if sc >= 4 else "★ " if sc >= 3 else "") + x["name"], x["code"], f"{o:g}（{gap:+.1f}%）", f"{self.go[x['code']]['stop']:g}", color="#16A34A",
+                            sub=f"集中分 {sc}（{x.get('scoreWhy') or '—'}）・主鎖 {x['main']} 佔買超 {x['top1'] * 100:.0f}%" + ("・偏黑K分點" if x.get("weak") else "") +
                                 f"・昨鎖漲停 {x['close']:g}・成交 {x['valueYi']:g} 億")
             else:
                 m.line("候選都沒開在進場區間，今天不做", color="#64748B")
