@@ -5,7 +5,7 @@
 規則（同 research_intraday2.py ①，09:00 起的 5 分 K）：
   前 12 根（09:00～10:00）內：盤中最高比開盤高 ≥ 2%（昨收的 2%）、最高漲幅 +3%～+9%（還沒漲停）、
   最後一段連續創高的 5 分 K ≥ 2 根；之後第一根收盤跌破前一根 5 分 K 最低 → 訊號（下一分鐘放空）
-  停損：當天最高價上一檔（最多昨收 +7.5%）；13:25 前回補
+  停損：昨收 +7.5%（所有策略一律 +7.5%，使用者規定；1 分 K 回測跟「當天最高」停損差不多：每筆 +0.57% vs +0.56%，勝率 58% vs 54%）；13:25 前回補
 每檔每天只推一次；同一分鐘多檔合併一則
 """
 from __future__ import annotations
@@ -97,8 +97,7 @@ class Exhaust:
             if ext - op < RISE or not (LO <= ext < min(HI, lim - 10)) or len(best) < 2:
                 continue
             hi = max(x[1] for k, x in bars.items() if k <= i)
-            t = _tick(hi)
-            stop = min(round(hi + t, 2), self.c[code].get("stopCap") or 1e9)
+            stop = self.c[code].get("stopCap") or round(pc * 1.075, 2)   # 昨收 +7.5%（build_exhaust.py 已往下取到檔位）
             return {"bar": i, "px": b[3], "high": hi, "highPct": round(ext / 100, 2), "stop": stop, "openPct": round(op / 100, 2)}
         return None
 
@@ -137,13 +136,13 @@ class Exhaust:
             first = hits[0][1]["time"]
             m = Msg("⚡ 散戶擁擠力竭反轉：放空訊號", f"{first} 5 分 K 收盤確認・{len(hits)} 檔", accent="#0891B2")
             m.line("✅ 進場條件：已符合（開高 < 3%、拉高 ≥ 2%、最高 +3～+9%、5 分 K 收破前一根低點）→ 下一分鐘放空；"
-                   "停損＝當天最高上一檔（最多昨收 +7.5%）；13:25 前回補", bold=True)
+                   "停損昨收 +7.5%（右欄）；13:25 前回補", bold=True)
             m.cols("訊號價", "停損")
             for code, s in hits:
                 x = self.c[code]
                 m.stock(x["name"], code, f"{s['px']:g}", f"{s['stop']:g}", color="#0891B2",
                         sub=f"今高 {s['high']:g}（{s['highPct']:+.1f}%）・開 {s['openPct']:+.1f}%・週轉第 {x.get('rank')} 名・當沖比 {x.get('dt')}%")
-            m.note("回測（2025/6 起）每筆 +0.63%、勝率 53%")
+            m.note("1 分 K 回測（2025/6 起、名單 A＋B 組、停損昨收 +7.5%、扣成本）每筆 +0.57%、勝率 58%")
             self.send(m)
         except Exception as e:  # noqa: BLE001
             self.log(f"力竭反轉推播失敗：{e}")
