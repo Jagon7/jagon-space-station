@@ -1786,7 +1786,7 @@ REBAL_NAMES = {"00919": "群益台灣精選高息", "0050": "元大台灣50", "0
 
 
 def rebalance_alert(dry: bool, force: bool = False) -> int:
-    """ETF 換股預估（00919、0050、0051、0056、00929），週一到五 19:00；同一個資料日只發一次。"""
+    """（發 Telegram，不佔 LINE 額度）ETF 換股預估（00919、0050、0051、0056、00929），週一到五 19:00；同一個資料日只發一次。"""
     pred_dir = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data")) / "rebalance" / "pred"
     docs = []
     for code in REBAL_NAMES:
@@ -1831,7 +1831,7 @@ def rebalance_alert(dry: bool, force: bool = False) -> int:
     print(m.text())
     if dry:
         return 0
-    if not send(m):
+    if not send_telegram(m):
         print("（沒有設定任何推播管道，只印出內容）")
     if not force:
         state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
