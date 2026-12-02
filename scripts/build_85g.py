@@ -20,13 +20,18 @@ import math
 from build_strategy import TPE, _load, next_trading_day, tick
 
 TOP, GAP_LO, GAP_HI, RUN5, LIMIT, COST = 100, 0.0, 4.0, 10.0, 9.5, 0.24
+# 進一步篩選（scripts/research_85g_pick.py，2022～2026/11 日線、停損 +7.5%、扣 0.23%）：
+#   全部照做每筆 +0.24%；排除「昨天漲停」（隔天開高反而續強，−0.18%）與「離 20 日均線 ≥ 20%」→ +0.37%、每年都賺、每天約 2.5 檔
+#   ★ 精選：再符合「昨天量縮（量 < 20 日均量）」+0.73% 或「昨天漲 7～9.5%（差一點漲停）」+0.71%
+NO_LIMIT, EXT_MAX = 1, 20.0
 
 
 def build(data_dir: Path, public_dir: Path):
     # 參數由 daytrade_lab.py 每週用近 120 個交易日回測調整（data/strategy/daytrade_params.json）
-    global TOP, GAP_LO, GAP_HI, RUN5
+    global TOP, GAP_LO, GAP_HI, RUN5, NO_LIMIT, EXT_MAX
     pp = ((_load(data_dir / "strategy" / "daytrade_params.json", {}) or {}).get("current") or {}).get("g85") or {}
     TOP, GAP_LO, GAP_HI, RUN5 = int(pp.get("top", TOP)), float(pp.get("gapLo", GAP_LO)), float(pp.get("gapHi", GAP_HI)), float(pp.get("run5", RUN5))
+    NO_LIMIT, EXT_MAX = int(pp.get("noLimit", NO_LIMIT)), float(pp.get("extMax", EXT_MAX))
     days = []
     for f in sorted((data_dir / "daily").glob("20*.json"))[-66:]:
         doc = _load(f, {})
@@ -67,7 +72,20 @@ def build(data_dir: Path, public_dir: Path):
             # 掛單價要符合升降單位：下緣無條件進位（確保至少開高 GAP_LO%）、上緣無條件捨去
             lo_px = round(math.ceil(lo_raw / tick(lo_raw) - 1e-6) * tick(lo_raw), 2)
             hi_px = round(math.floor(hi_raw / tick(hi_raw) + 1e-6) * tick(hi_raw), 2)
-            cand.append({**row, "lo": lo_px, "hi": hi_px})
+            cl20 = [(dq.get(c) or [0] * 9)[5] for _, dq in days[-20:]]
+            v20 = [(dq.get(c) or [0] * 9)[7] for _, dq in days[-21:-1]]
+            ext = (r[5] / st.mean(cl20) - 1) * 100 if all(cl20) else None
+            volr = r[7] / st.mean(v20) if all(v20) and st.mean(v20) else None
+            why = []
+            if NO_LIMIT and (row["chg"] or 0) >= LIMIT:
+                why.append("昨漲停（隔天開高常續強）")
+            if ext is not None and ext >= EXT_MAX:
+                why.append(f"離月線 +{ext:.0f}%（太遠）")
+            star = not why and ((volr is not None and volr < 1) or 7 <= (row["chg"] or 0) < LIMIT)
+            cand.append({**row, "lo": lo_px, "hi": hi_px, "ext": round(ext, 1) if ext is not None else None,
+                         "volr": round(volr, 2) if volr is not None else None, "skip": "、".join(why), "star": star,
+                         "starWhy": "、".join(x for x in (("昨量縮" if volr is not None and volr < 1 else ""),
+                                                          ("差一點漲停" if 7 <= (row["chg"] or 0) < LIMIT else "")) if x) if star else ""})
     recent = []
     for i in range(6, len(days)):
         d, qq = days[i]
