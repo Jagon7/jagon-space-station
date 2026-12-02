@@ -73,6 +73,18 @@ def features(rec: dict) -> dict | None:
             "top3": [[n, round(v)] for n, v in sorted(buys, key=lambda x: -x[1])[:3]], "buyTot": round(tot)}
 
 
+def score(rec: dict, v: list, shares: dict, code: str) -> dict:
+    """籌碼集中分數（各 1 分）：前 5 大佔買超 ≥ 90%、主要買超（≥ 當天量 1% 且 ≥ 20 張）≤ 5 家、週轉 < 5%、成交 < 10 億"""
+    buys = sorted((x[4] for x in rec.get("b", []) if x[4] > 0), reverse=True)
+    vol = v[7] or 0
+    n_major = sum(1 for x in buys if x >= max(vol * 0.01, 20))
+    top5 = sum(buys[:5]) / sum(buys) if buys else 0
+    turn = vol * 1000 / shares[code] * 100 if shares.get(code) else None
+    sc = {"前5大≥90%": top5 >= 0.9, "主要買超≤5家": n_major <= 5, "週轉<5%": turn is not None and turn < 5, "成交<10億": (v[8] or 0) < 1e9}
+    return {"top5": round(top5, 3), "nMajor": n_major, "turn": round(turn, 2) if turn is not None else None,
+            "score": sum(sc.values()), "scoreWhy": "、".join(k for k, ok in sc.items() if ok)}
+
+
 def locked(q: dict) -> list[str]:
     """當天收盤鎖漲停（收＝最高＝漲停價）、成交 ≥ 1 億的股票"""
     out = []
@@ -152,14 +164,12 @@ def build():
             missing.append(c)
             continue
         v = q[c]
-        buys = sorted((x[4] for x in rec.get("b", []) if x[4] > 0), reverse=True)
-        vol = v[7] or 0
-        n_major = sum(1 for x in buys if x >= max(vol * 0.01, 20))
-        top5 = sum(buys[:5]) / sum(buys) if buys else 0
-        turn = vol * 1000 / shares[c] * 100 if shares.get(c) else None
-        sc = {"前5大≥90%": top5 >= 0.9, "主要買超≤5家": n_major <= 5, "週轉<5%": turn is not None and turn < 5, "成交<10億": (v[8] or 0) < 1e9}
-        f = {**f, "top5": round(top5, 3), "nMajor": n_major, "turn": round(turn, 2) if turn is not None else None,
-             "score": sum(sc.values()), "scoreWhy": "、".join(k for k, ok in sc.items() if ok)}
+        f = {**f, **score(rec, v, shares, c)}
+        # 軋空風險（2026/5 起融資融券，樣本 823 筆）：融券餘額 ≥ 當天量 10% → 隔天放空每筆 −1.03%、勝率 22% → 一律降成 C
+        mg = (doc.get("m") or {}).get(c)
+        sb = mg[2] / (v[7] or 1) * 100 if mg and v[7] else None
+        f["shortBal"] = round(sb, 1) if sb is not None else None
+        f["squeeze"] = bool(sb is not None and sb >= 10)
         raw = v[5] * (1 + DT_STOP / 100)
         stop = round(int(raw / tick(raw) + 1e-6) * tick(raw), 2)   # 昨收 +7.5% 往下取到檔位（同 85g 的「漲到 X 回補」）
         rows.append({"code": c, "name": v[0], "close": v[5], "valueYi": round((v[8] or 0) / 1e8, 1), "limitNext": limit_up(v[5]), "stop": stop, **f})

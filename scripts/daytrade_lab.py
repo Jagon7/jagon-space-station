@@ -269,7 +269,7 @@ def record():
         add[tv["next"]]["dtFade"] = [{"code": r["code"], "name": r["name"], "ref": r["close"]} for r in tv.get("dtAlert") or []]
     lu = _load(DATA / "strategy" / "limitup_lock.json", {}) or {}
     if lu.get("next") and lu.get("ready"):
-        add.setdefault(lu["next"], {})["luLock"] = [{"code": r["code"], "name": r["name"], "ref": r["close"], "main": r["main"], "top1": r["top1"]}
+        add.setdefault(lu["next"], {})["luLock"] = [{"code": r["code"], "name": r["name"], "ref": r["close"], "main": r["main"], "top1": r["top1"], "score": r.get("score", 0), "squeeze": bool(r.get("squeeze"))}
                                                    for r in lu.get("cand", [])]
     gw = _load(PUB / "group_weak.json", {}) or {}
     if gw.get("next"):
@@ -301,6 +301,9 @@ def review_rows(k: str, picks: list, p: dict, q: dict) -> list:
         gap = (r[2] / x["ref"] - 1) * 100
         trig = triggered(k, p, gap)
         ret, stopped = ret_of(k, r[2], r[3], r[5], x["ref"])
+        if k == "luLock" and "score" in x:   # 綜合分級（limitup_live.tier）：A＝集中分 ≥3＋開 2～4%
+            sc = x["score"]
+            x = {**x, "tier": "C" if x.get("squeeze") else "A" if sc >= 3 and gap < 4 else "B" if sc >= 3 or (sc >= 2 and gap < 4) else "C"}
         rows.append({**x, "open": r[2], "high": r[3], "low": r[4], "close": r[5], "gap": round(gap, 2), "trig": trig, "stopped": stopped,
                      "ret": round(ret, 2), "net": round(ret - COST, 2), "mae": round((r[3] / r[2] - 1) * 100, 2),
                      "status": ("開跌停放不了空" if gap <= -9.5 else "未觸發（開盤條件不符）" if not trig else f"停損（+{DT_STOP:g}%）" if stopped else "賺" if ret - COST > 0 else "賠")})
@@ -330,10 +333,10 @@ def review() -> list[str]:
     return done
 
 
-def live_stats(j: dict, k: str, last: int = 20) -> dict:
-    """實盤紀錄（推播過的標的）最近 last 個交易日的結果"""
+def live_stats(j: dict, k: str, last: int = 20, tier: str | None = None) -> dict:
+    """實盤紀錄（推播過的標的）最近 last 個交易日的結果；tier＝只看漲停隔日黑K 某一級（A／B／C）"""
     days = [d for d in sorted(j) if (j[d].get("result") or {}).get(k) is not None][-last:]
-    xs = [r["net"] for d in days for r in j[d]["result"][k] if r.get("trig") and r.get("net") is not None]
+    xs = [r["net"] for d in days for r in j[d]["result"][k] if r.get("trig") and r.get("net") is not None and (tier is None or r.get("tier") == tier)]
     return {"days": len(days), "n": len(xs), "avg": round(st.mean(xs), 2) if xs else None,
             "win": round(sum(x > 0 for x in xs) / len(xs) * 100, 1) if xs else None, "sum": round(sum(xs), 2) if xs else None}
 
@@ -375,6 +378,14 @@ def seed(k: str, n: int = 20):
         i = idx[d1] - 1
         q0, q1 = m.days[i][1], m.days[i + 1][1]
         picks = [{"code": c, "name": q0[c][0], "ref": q0[c][5]} for c in m.signals(k, P, i)]
+        if k == "luLock":   # 補集中分（09:01 分級用）
+            import limitup_lock as LL
+            sh = (_load(DATA / "strategy" / "shares.json", {}) or {}).get("shares", {})
+            st_ = LL.Store()
+            for x in picks:
+                rec = st_.get(m.days[i][0], x["code"], fetch=False)
+                if rec:
+                    x["score"] = LL.score(rec, q0[x["code"]], sh, x["code"])["score"]
         j[d1]["picks"][k], j[d1]["params"][k] = picks, P
         j[d1]["result"][k] = review_rows(k, picks, P, q1)
         j[d1]["simKeys"] = sorted(set(j[d1].get("simKeys", [])) | {k})

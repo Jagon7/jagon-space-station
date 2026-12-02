@@ -16,6 +16,26 @@ from pathlib import Path
 OPEN_PUSH_AT = (9, 1)   # 09:01 推今日標的（開盤集合競價 09:00 撮合後）
 
 
+# 綜合分級（research_limitup_model.py：2022～2026/11，2024 起樣本外；集中分＝前 5 大 ≥90%、主要買超 ≤5 家、週轉 <5%、成交 <10 億）
+#   A 最推薦：集中分 ≥ 3 且開高 2～4% → 每筆 +1.9%、勝率 63%、停損率 30%、最多連虧 4（開 2～3% 勝率 74%）
+#   B 可做：集中分 ≥ 3 開 4～7.5%，或集中分 2 開 2～4% → 約 +1.3～2.3%、勝率 52～60%
+#   C 觀察：其他（候選整體 +1.06%、勝率 48%、停損率 47%）
+#   夜盤、費半、鎖漲停時間、打開次數、連板、當沖比、主鎖分點戰績都測過，兩段期間不穩定，沒採用
+TIER_NOTE = {"A": "A 最推薦：回測勝率 63%、停損率 30%", "B": "B 可做：勝率 52～60%", "C": "C 觀察：勝率約 48%，不建議"}
+#   融券餘額 ≥ 當天量 10%（軋空風險）一律 C
+
+
+def tier(x: dict, gap: float) -> str:
+    if x.get("squeeze"):   # 融券餘額 ≥ 當天量 10%：軋空風險（2026/5 起樣本：每筆 −1.03%、勝率 22%）
+        return "C"
+    sc = x.get("score") or 0
+    if sc >= 3 and gap < 4:
+        return "A"
+    if (sc >= 3) or (sc >= 2 and gap < 4):
+        return "B"
+    return "C"
+
+
 class LimitupLive:
     def __init__(self, doc: dict, send=None, log=print):
         self.c = {x["code"]: x for x in doc.get("cand") or []}
@@ -86,16 +106,20 @@ class LimitupLive:
             return
         try:
             from line_flex import Msg
-            m = Msg(f"🔻 漲停隔日黑K：今日標的 {len(go)} 檔", f"{datetime.now():%m/%d} 09:01・一家主鎖＋開高 {lo:g}～{hi:g}%", accent="#16A34A")
+            na = sum(1 for x, o, g in go if tier(x, g) == "A")
+            m = Msg(f"🔻 漲停隔日黑K：今日標的 {len(go)} 檔" + (f"（A {na}）" if na else ""), f"{datetime.now():%m/%d} 09:01・一家主鎖＋開高 {lo:g}～{hi:g}%", accent="#16A34A")
             if go:
-                m.section("放空（開盤價附近空）", f"{len(go)} 檔")
+                cnt = {t: sum(1 for x, o, g in go if tier(x, g) == t) for t in "ABC"}
+                m.section("放空（開盤價附近空）", f"A {cnt['A']}・B {cnt['B']}・C {cnt['C']}")
+                m.line("分級：🅰 A 最推薦（集中分 ≥3＋開 2～4%：勝率 63%、停損率 30%、最多連虧 4）；🅱 B 可做（勝率 52～60%）；C 觀察、不建議", color="#0F172A")
                 m.line(f"✅ 進場條件：已符合（開在昨收 +{lo:g}～+{hi:g}%）→ 開盤價附近放空；停損昨收 +7.5%（右欄）；13:25 前回補", bold=True)
                 m.cols("開盤", "停損（昨收 +7.5%）")
-                go.sort(key=lambda t: -(t[0].get("score") or 0))
+                go.sort(key=lambda t: ("ABC".index(tier(t[0], t[2])), t[2]))
                 for x, o, gap in go:
                     sc = x.get("score") or 0
-                    m.stock(("★★ " if sc >= 4 else "★ " if sc >= 3 else "") + x["name"], x["code"], f"{o:g}（{gap:+.1f}%）", f"{self.go[x['code']]['stop']:g}", color="#16A34A",
-                            sub=f"集中分 {sc}（{x.get('scoreWhy') or '—'}）・主鎖 {x['main']} 佔買超 {x['top1'] * 100:.0f}%" + ("・偏黑K分點" if x.get("weak") else "") +
+                    tg = tier(x, gap)
+                    m.stock({"A": "🅰 ", "B": "🅱 ", "C": "（觀察）"}[tg] + x["name"], x["code"], f"{o:g}（{gap:+.1f}%）", f"{self.go[x['code']]['stop']:g}", color="#16A34A",
+                            sub=f"{TIER_NOTE[tg]}" + (f"・⚠️ 融券 {x.get('shortBal'):g}% 量，軋空風險" if x.get("squeeze") else "") + f"・集中分 {sc}（{x.get('scoreWhy') or '—'}）・主鎖 {x['main']} 佔買超 {x['top1'] * 100:.0f}%" + ("・偏黑K分點" if x.get("weak") else "") +
                                 f"・昨鎖漲停 {x['close']:g}・成交 {x['valueYi']:g} 億")
             else:
                 m.line("候選都沒開在進場區間，今天不做", color="#64748B")
