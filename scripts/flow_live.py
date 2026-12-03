@@ -205,6 +205,11 @@ def main():
     if today.weekday() >= 5 or today.isoformat() in hol:
         log("今天休市")
         return 0
+    if datetime.now(TPE).hour < 8:
+        # GitHub 備援排程有時延遲一整天（2026/12/3 06:02 才跑前一天 08:41 的排程）：太早啟動會撞到 6 小時上限、
+        # 而且同組排隊會擋住 08:40 的正規觸發 → 直接結束，交給 08:40 那次
+        log("08:00 前啟動（延遲的排程），不跑，交給 08:40 的正規觸發")
+        return 0
     hh, mm = map(int, a.until.split(":"))
     if datetime.now(TPE) >= datetime.now(TPE).replace(hour=hh, minute=mm, second=0, microsecond=0):
         log("已經收盤，不啟動（避免排隊中的重複執行覆蓋今天的結果）")
