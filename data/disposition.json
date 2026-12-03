@@ -1,46 +1,6 @@
 {
-  "date": "2026-12-02",
+  "date": "2026-12-03",
   "data": [
-    {
-      "code": "3532",
-      "name": "台勝科",
-      "count": 1,
-      "condition": "連續三次",
-      "period": "115/11/26～115/12/02",
-      "endDate": "2026-12-02",
-      "announceDate": "115/11/25",
-      "market": "上市"
-    },
-    {
-      "code": "3593",
-      "name": "力銘",
-      "count": 1,
-      "condition": "連續三次",
-      "period": "115/11/26～115/12/02",
-      "endDate": "2026-12-02",
-      "announceDate": "115/11/25",
-      "market": "上市"
-    },
-    {
-      "code": "4577",
-      "name": "達航科技",
-      "count": 2,
-      "condition": "連續3個營業日",
-      "period": "115/11/26~115/12/02",
-      "endDate": "2026-12-02",
-      "announceDate": "115/11/25",
-      "market": "上櫃"
-    },
-    {
-      "code": "6697",
-      "name": "東捷資訊",
-      "count": 2,
-      "condition": "連續3個營業日",
-      "period": "115/11/26~115/12/02",
-      "endDate": "2026-12-02",
-      "announceDate": "115/11/25",
-      "market": "上櫃"
-    },
     {
       "code": "7827",
       "name": "漢康-KY創",
@@ -98,7 +58,7 @@
       "condition": "連續三次",
       "period": "115/12/03～115/12/09",
       "endDate": "2026-12-09",
-      "announceDate": "*115/12/02",
+      "announceDate": "115/12/02",
       "market": "上市"
     },
     {
@@ -108,7 +68,7 @@
       "condition": "最近十個營業日已有六次",
       "period": "115/12/03～115/12/09",
       "endDate": "2026-12-09",
-      "announceDate": "*115/12/02",
+      "announceDate": "115/12/02",
       "market": "上市"
     },
     {
