@@ -2,36 +2,6 @@
   "date": "2026-12-03",
   "data": [
     {
-      "code": "7827",
-      "name": "漢康-KY創",
-      "count": 1,
-      "condition": "連續三次",
-      "period": "115/11/27～115/12/03",
-      "endDate": "2026-12-03",
-      "announceDate": "115/11/26",
-      "market": "上市"
-    },
-    {
-      "code": "3259",
-      "name": "鑫創",
-      "count": 3,
-      "condition": "連續3個營業日",
-      "period": "115/11/27~115/12/03",
-      "endDate": "2026-12-03",
-      "announceDate": "115/11/26",
-      "market": "上櫃"
-    },
-    {
-      "code": "7856",
-      "name": "漢測",
-      "count": 3,
-      "condition": "連續3個營業日",
-      "period": "115/11/27~115/12/03",
-      "endDate": "2026-12-03",
-      "announceDate": "115/11/26",
-      "market": "上櫃"
-    },
-    {
       "code": "5013",
       "name": "強新",
       "count": 2,
@@ -88,7 +58,7 @@
       "condition": "連續三次",
       "period": "115/12/04～115/12/10",
       "endDate": "2026-12-10",
-      "announceDate": "*115/12/03",
+      "announceDate": "115/12/03",
       "market": "上市"
     },
     {
@@ -98,7 +68,7 @@
       "condition": "連續三次",
       "period": "115/12/04～115/12/10",
       "endDate": "2026-12-10",
-      "announceDate": "*115/12/03",
+      "announceDate": "115/12/03",
       "market": "上市"
     },
     {
@@ -118,7 +88,7 @@
       "condition": "連續三次及當日沖銷標準",
       "period": "115/12/04～115/12/14",
       "endDate": "2026-12-14",
-      "announceDate": "*115/12/03",
+      "announceDate": "115/12/03",
       "market": "上市"
     }
   ]
