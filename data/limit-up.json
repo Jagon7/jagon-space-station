@@ -13,10 +13,10 @@
       "openPrice": 4265.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -427,
+      "instiTrust": 733,
+      "instiDealer": -30,
+      "instiTotal": 277,
       "reason": "AI 題材、PCB 題材"
     },
     {
@@ -31,10 +31,10 @@
       "openPrice": 1155.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 2545,
+      "instiTrust": 640,
+      "instiDealer": 39,
+      "instiTotal": 3225,
       "reason": "法人調升看法、AI 題材"
     },
     {
@@ -67,10 +67,10 @@
       "openPrice": 520.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 875,
+      "instiTrust": 235,
+      "instiDealer": 107,
+      "instiTotal": 1218,
       "reason": "接單／打入供應鏈、低軌衛星題材"
     },
     {
@@ -103,10 +103,10 @@
       "openPrice": 1195.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 809,
+      "instiTrust": 152,
+      "instiDealer": 49,
+      "instiTotal": 1010,
       "reason": "散熱題材"
     },
     {
@@ -159,8 +159,8 @@
       "market": "上櫃",
       "instiForeign": -480,
       "instiTrust": 21,
-      "instiDealer": 138,
-      "instiTotal": -319,
+      "instiDealer": 29,
+      "instiTotal": -428,
       "reason": "低軌衛星題材"
     },
     {
@@ -175,10 +175,10 @@
       "openPrice": 213.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 3307,
+      "instiTrust": 789,
+      "instiDealer": 22,
+      "instiTotal": 4120,
       "reason": "接單／打入供應鏈"
     },
     {
@@ -193,10 +193,10 @@
       "openPrice": 71.1,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -5449,
+      "instiTrust": -2,
+      "instiDealer": 1069,
+      "instiTotal": -4381,
       "reason": "財報亮眼"
     },
     {
@@ -247,10 +247,10 @@
       "openPrice": 682.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 339,
+      "instiTrust": 33,
+      "instiDealer": -13,
+      "instiTotal": 360,
       "reason": "AI 題材、PCB 題材"
     },
     {
@@ -265,10 +265,10 @@
       "openPrice": 249.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -1316,
+      "instiTrust": 0,
+      "instiDealer": 88,
+      "instiTotal": -1228,
       "reason": "電子零組件族群同步漲停（32 檔）"
     },
     {
@@ -283,10 +283,10 @@
       "openPrice": 114.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -3578,
+      "instiTrust": 696,
+      "instiDealer": -64,
+      "instiTotal": -2946,
       "reason": "接單／打入供應鏈"
     },
     {
@@ -301,10 +301,10 @@
       "openPrice": 71.6,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 686,
+      "instiTrust": 0,
+      "instiDealer": 0,
+      "instiTotal": 686,
       "reason": "AI 題材"
     },
     {
@@ -319,10 +319,10 @@
       "openPrice": 1105.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -191,
+      "instiTrust": 0,
+      "instiDealer": 66,
+      "instiTotal": -125,
       "reason": "接單／打入供應鏈"
     },
     {
@@ -337,10 +337,10 @@
       "openPrice": 3710.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 50,
+      "instiTrust": 0,
+      "instiDealer": 12,
+      "instiTotal": 62,
       "reason": "先進封裝題材"
     },
     {
@@ -391,10 +391,10 @@
       "openPrice": 418.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -168,
+      "instiTrust": 247,
+      "instiDealer": 73,
+      "instiTotal": 153,
       "reason": "接單／打入供應鏈"
     },
     {
@@ -409,10 +409,10 @@
       "openPrice": 301.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 416,
+      "instiTrust": -4,
+      "instiDealer": 2,
+      "instiTotal": 415,
       "reason": "高階鑽針成長題材"
     },
     {
@@ -445,10 +445,10 @@
       "openPrice": 75.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -342,
+      "instiTrust": 0,
+      "instiDealer": 26,
+      "instiTotal": -316,
       "reason": "AI 題材"
     },
     {
@@ -481,10 +481,10 @@
       "openPrice": 338.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 128,
+      "instiTrust": 0,
+      "instiDealer": 26,
+      "instiTotal": 154,
       "reason": "資安題材"
     },
     {
@@ -499,10 +499,10 @@
       "openPrice": 61.7,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 897,
+      "instiTrust": 0,
+      "instiDealer": 117,
+      "instiTotal": 1015,
       "reason": "電腦週邊族群同步漲停（6 檔）"
     },
     {
@@ -517,10 +517,10 @@
       "openPrice": 121.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -414,
+      "instiTrust": 0,
+      "instiDealer": 34,
+      "instiTotal": -379,
       "reason": "電腦週邊族群同步漲停（6 檔）"
     },
     {
@@ -553,10 +553,10 @@
       "openPrice": 124.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 369,
+      "instiTrust": 519,
+      "instiDealer": 77,
+      "instiTotal": 965,
       "reason": "AI 題材"
     },
     {
@@ -607,10 +607,10 @@
       "openPrice": 45.7,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 789,
+      "instiTrust": 0,
+      "instiDealer": 1,
+      "instiTotal": 790,
       "reason": "營收成長、轉機題材"
     },
     {
@@ -625,10 +625,10 @@
       "openPrice": 325.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -182,
+      "instiTrust": -2,
+      "instiDealer": 9,
+      "instiTotal": -175,
       "reason": "電子零組件族群同步漲停（32 檔）"
     },
     {
@@ -679,10 +679,10 @@
       "openPrice": 560.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 30,
+      "instiTrust": 35,
+      "instiDealer": 42,
+      "instiTotal": 107,
       "reason": "AI 題材"
     },
     {
@@ -733,10 +733,10 @@
       "openPrice": 375.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 90,
+      "instiTrust": 0,
+      "instiDealer": 30,
+      "instiTotal": 121,
       "reason": "營收成長、AI 題材"
     },
     {
@@ -751,10 +751,10 @@
       "openPrice": 231.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -156,
+      "instiTrust": 0,
+      "instiDealer": 22,
+      "instiTotal": -134,
       "reason": "矽光子題材、AI 題材"
     },
     {
@@ -787,10 +787,10 @@
       "openPrice": 35.75,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -228,
+      "instiTrust": 0,
+      "instiDealer": -1,
+      "instiTotal": -229,
       "reason": "營收成長、PCB 題材"
     },
     {
@@ -805,10 +805,10 @@
       "openPrice": 97.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 332,
+      "instiTrust": 0,
+      "instiDealer": 32,
+      "instiTotal": 364,
       "reason": "被動元件族群走強"
     },
     {
@@ -877,10 +877,10 @@
       "openPrice": 50.3,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 668,
+      "instiTrust": 0,
+      "instiDealer": 10,
+      "instiTotal": 678,
       "reason": "AI 題材"
     },
     {
@@ -895,10 +895,10 @@
       "openPrice": 40.2,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 615,
+      "instiTrust": -187,
+      "instiDealer": 255,
+      "instiTotal": 684,
       "reason": "AI 題材"
     },
     {
@@ -931,10 +931,10 @@
       "openPrice": 70.4,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -191,
+      "instiTrust": 0,
+      "instiDealer": 64,
+      "instiTotal": -127,
       "reason": "AI 題材"
     },
     {
@@ -1003,10 +1003,10 @@
       "openPrice": 50.6,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 416,
+      "instiTrust": -124,
+      "instiDealer": -38,
+      "instiTotal": 254,
       "reason": "電源族群走強"
     },
     {
@@ -1057,10 +1057,10 @@
       "openPrice": 14.95,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -230,
+      "instiTrust": 0,
+      "instiDealer": -1,
+      "instiTotal": -230,
       "reason": "營收成長"
     },
     {
@@ -1075,10 +1075,10 @@
       "openPrice": 116.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 36,
+      "instiTrust": 0,
+      "instiDealer": 7,
+      "instiTotal": 44,
       "reason": ""
     },
     {
@@ -1129,10 +1129,10 @@
       "openPrice": 53.7,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 426,
+      "instiTrust": 0,
+      "instiDealer": 25,
+      "instiTotal": 451,
       "reason": ""
     },
     {
@@ -1147,10 +1147,10 @@
       "openPrice": 73.9,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 197,
+      "instiTrust": 0,
+      "instiDealer": 4,
+      "instiTotal": 201,
       "reason": "低本益比題材"
     },
     {
@@ -1183,10 +1183,10 @@
       "openPrice": 95.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 121,
+      "instiTrust": 0,
+      "instiDealer": 2,
+      "instiTotal": 123,
       "reason": ""
     },
     {
@@ -1219,10 +1219,10 @@
       "openPrice": 15.95,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 67,
+      "instiTrust": 0,
+      "instiDealer": 69,
+      "instiTotal": 137,
       "reason": "電子零組件族群同步漲停（32 檔）"
     },
     {
@@ -1237,10 +1237,10 @@
       "openPrice": 23.95,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -56,
+      "instiTrust": 0,
+      "instiDealer": -16,
+      "instiTotal": -72,
       "reason": "AI 題材"
     },
     {
@@ -1291,10 +1291,10 @@
       "openPrice": 153.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 23,
+      "instiTrust": 0,
+      "instiDealer": -29,
+      "instiTotal": -6,
       "reason": "半導體族群同步漲停（8 檔）"
     },
     {
@@ -1309,10 +1309,10 @@
       "openPrice": 89.7,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 10,
+      "instiTrust": 0,
+      "instiDealer": 0,
+      "instiTotal": 10,
       "reason": "光電族群同步漲停（4 檔）"
     },
     {
@@ -1327,10 +1327,10 @@
       "openPrice": 152.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -4,
+      "instiTrust": 0,
+      "instiDealer": 1,
+      "instiTotal": -3,
       "reason": ""
     },
     {
@@ -1363,10 +1363,10 @@
       "openPrice": 83.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 43,
+      "instiTrust": 0,
+      "instiDealer": 1,
+      "instiTotal": 44,
       "reason": ""
     },
     {
@@ -1507,10 +1507,10 @@
       "openPrice": 63.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 101,
+      "instiTrust": 0,
+      "instiDealer": -3,
+      "instiTotal": 99,
       "reason": "綠能環保族群同步漲停（2 檔）"
     },
     {
@@ -1579,10 +1579,10 @@
       "openPrice": 69.9,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 9,
+      "instiTrust": 0,
+      "instiDealer": 5,
+      "instiTotal": 14,
       "reason": "新主流族群走強"
     },
     {
@@ -1615,10 +1615,10 @@
       "openPrice": 64.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 6,
+      "instiTrust": 0,
+      "instiDealer": 0,
+      "instiTotal": 6,
       "reason": "數位雲端族群同步漲停（11 檔）"
     },
     {
@@ -1651,10 +1651,10 @@
       "openPrice": 43.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -4,
+      "instiTrust": 0,
+      "instiDealer": 0,
+      "instiTotal": -4,
       "reason": "矽光子題材"
     },
     {
@@ -1741,10 +1741,10 @@
       "openPrice": 8.86,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 50,
+      "instiTrust": 0,
+      "instiDealer": 2,
+      "instiTotal": 52,
       "reason": "通信網路族群同步漲停（11 檔）"
     },
     {
@@ -1795,10 +1795,10 @@
       "openPrice": 17.6,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 0,
+      "instiTrust": 0,
+      "instiDealer": -17,
+      "instiTotal": -17,
       "reason": "低軌衛星題材"
     },
     {
