@@ -88,18 +88,8 @@
       "condition": "連續三次",
       "period": "115/12/07～115/12/11",
       "endDate": "2026-12-11",
-      "announceDate": "*115/12/04",
-      "market": "上市"
-    },
-    {
-      "code": "6870",
-      "name": "騰雲",
-      "count": 6,
-      "condition": "連續3個營業日",
-      "period": "115/12/07~115/12/11",
-      "endDate": "2026-12-11",
       "announceDate": "115/12/04",
-      "market": "上櫃"
+      "market": "上市"
     },
     {
       "code": "2485",
@@ -110,16 +100,6 @@
       "endDate": "2026-12-14",
       "announceDate": "115/12/03",
       "market": "上市"
-    },
-    {
-      "code": "3441",
-      "name": "聯一光",
-      "count": 6,
-      "condition": "連續5個營業日及沖銷標準",
-      "period": "115/12/07~115/12/15",
-      "endDate": "2026-12-15",
-      "announceDate": "115/12/04",
-      "market": "上櫃"
     }
   ]
 }
