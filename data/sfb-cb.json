@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-03",
+  "date": "2026-12-04",
   "data": [
     {
       "code": "2344",
@@ -2163,7 +2163,7 @@
       "code": "6574",
       "name": "霈方",
       "market": "上櫃",
-      "status": "審查中",
+      "status": "生效",
       "cbType": "轉換公司債(無擔保)",
       "amount": 1.0,
       "currency": "台幣",
@@ -2176,7 +2176,7 @@
       "code": "6574",
       "name": "霈方",
       "market": "上櫃",
-      "status": "審查中",
+      "status": "生效",
       "cbType": "轉換公司債(無擔保)",
       "amount": 1.0,
       "currency": "台幣",
