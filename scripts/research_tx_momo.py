@@ -72,40 +72,48 @@ def sigs(bars: dict, atr, start: int, W: int, k: float, L, upto: int = EXIT) -> 
     return out
 
 
-def agg5(bars: dict, upto: int = EXIT) -> dict:
-    """1 分 K → 5 分 K（key＝第幾根 5 分 K；只收已完整收完的，最後一根到 upto 為止）"""
+def aggn(bars: dict, n: int, upto: int = EXIT) -> dict:
+    """1 分 K → n 分 K（key＝第幾根 n 分 K；只收已完整收完的）"""
     out = {}
     for m in sorted(bars):
         if m > upto:
             break
-        k = m // 5
+        k = m // n
         o, h, lo, c, v = bars[m][:5]
         if k not in out:
             out[k] = [o, h, lo, c, v, m]
         else:
             x = out[k]
             x[1], x[2], x[3], x[4], x[5] = max(x[1], h), min(x[2], lo), c, x[4] + v, m
-    # 最後一根如果還沒收完（upto 不是 5 的倍數－1）就不算
-    return {k: x for k, x in out.items() if k * 5 + 4 <= upto}
+    return {k: x for k, x in out.items() if k * n + n - 1 <= upto}
 
 
-def sigs5(bars: dict, atr: float, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
-    """5 分 K 版本：W、L 是 5 分 K 根數；訊號掛在該 5 分 K 最後一分鐘（下一分鐘開盤動作）"""
-    b5 = agg5(bars, min(upto, LAST_ENTRY + 4))
-    s5 = sigs({kk: v[:5] for kk, v in b5.items()}, atr, start // 5, W, k, L, 10 ** 9) if b5 else {}
+def agg5(bars: dict, upto: int = EXIT) -> dict:
+    return aggn(bars, 5, upto)
+
+
+def sigs_tf(bars: dict, atr, n: int, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
+    """n 分 K 版本：W、L 是 n 分 K 根數；訊號掛在該 n 分 K 最後一分鐘（下一分鐘開盤動作）"""
+    bn = aggn(bars, n, min(upto, LAST_ENTRY + n - 1))
+    sn = sigs({kk: v[:5] for kk, v in bn.items()}, atr, start // n, W, k, L, 10 ** 9) if bn else {}
     out = {}
-    for kk, d in s5.items():
-        m = kk * 5 + 4
+    for kk, d in sn.items():
+        m = kk * n + n - 1
         if m <= LAST_ENTRY and m <= upto:
             out[m] = d
     return out
+
+
+def sigs5(bars: dict, atr, start: int, W: int, k: float, L, upto: int = EXIT) -> dict:
+    return sigs_tf(bars, atr, 5, start, W, k, L, upto)
 
 
 def sim(bars: dict, atr: float, P: dict, upto: int = EXIT, sig: dict | None = None, out: dict | None = None) -> list[dict]:
     """事件 [{kind: entry/add/exit, m, dir, px, lots, why?, pts?, stop?}]；只用到第 upto 分鐘。
     out（即時用）：回填 {"pend": 最後一根收盤決定、下一根開盤要做的動作 (act, dir, m) 或 None, "pos": 目前部位}"""
     if sig is None:
-        sig = (sigs5 if P.get("tf") == 5 else sigs)(bars, atr, P["start"], P["W"], P["k"], P["L"], upto)
+        tf = P.get("tf") or 1
+        sig = sigs(bars, atr, P["start"], P["W"], P["k"], P["L"], upto) if tf == 1 else sigs_tf(bars, atr, tf, P["start"], P["W"], P["k"], P["L"], upto)
     stop5 = P.get("stop5", False)   # True：移動停損只看 5 分 K 收盤（盤中刺破不算），收盤破了下一分鐘開盤出
     T, maxlots, flip = P.get("T"), P.get("maxlots", 3), P.get("flip", True)
     s = a = 0.0   # 停損、加碼距離：進場時用訊號那根的波動單位鎖定
@@ -234,8 +242,10 @@ def _init():
 
 def _sig_cache(key):
     start, W, k, L = key[:4]
-    f = sigs5 if len(key) > 4 and key[4] == 5 else sigs
-    return key, {d: f(DAY[d], ATR[d], start, W, k, L) for d in DATES}
+    tf = key[4] if len(key) > 4 else 1
+    if tf == 1:
+        return key, {d: sigs(DAY[d], ATR[d], start, W, k, L) for d in DATES}
+    return key, {d: sigs_tf(DAY[d], ATR[d], tf, start, W, k, L) for d in DATES}
 
 
 def _run(args):
