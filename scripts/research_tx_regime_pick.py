@@ -58,7 +58,8 @@ def build():
             sig = rs.signals(b, "REGIME_BO" if plan == "BO" else "REGIME_MR", atr, plan, 0, None) if plan in ("BO", "MR") else {}
             s21 = pm.sim_day(b, sig, atr, 0.4, "RR2", 0, False, 0, 3.0)[0] if sig else 0.0
             momo = sum(e["pts"] for e in M.sim(b, atr, M.LIVE) if e["kind"] == "exit")
-            x = {"d": d, "atr": atr, "BO": r["bo"], "MR": r["mr"], "S21": s21, "MOMO": momo, "FLAT": 0.0, "plan": plan,
+            m30 = sum(e["pts"] for e in M.sim(b, atr, {**M.LIVE, "start": 30}) if e["kind"] == "exit")
+            x = {"d": d, "atr": atr, "BO": r["bo"], "MR": r["mr"], "S21": s21, "MOMO": momo, "M30": m30, "FLAT": 0.0, "plan": plan,
                  "volRatio": atr / st.mean(ranges[-120:]), "trend20": (closes[-1] - closes[-21]) / atr if len(closes) > 21 else 0.0}
             for f in FEATS:
                 if f in r:
@@ -90,6 +91,60 @@ def summary(rows, pick):
 
 def fmt(o):
     return "｜".join(f"{p} {a:+.1f}點/天（{b:+.2f}%ATR）" for p, (a, b) in o.items())
+
+
+POS_MID = (0.30, 0.73)   # 09:15 價格在開盤區間的位置落在中間 → 方向不明（tx_scalp_live 試行規則同一組）
+
+
+def dd(seq):
+    """seq＝[(日期, 點數)] → 最大回撤（點）、回撤期間、最長回撤天數、最長連虧天數、最差一天、最差月、虧損月比例"""
+    eq = peak = 0.0
+    mdd, mdd_from, mdd_to, pk_d = 0.0, None, None, seq[0][0]
+    long_uw, uw_start = 0, None
+    streak = worst_streak = 0
+    months = defaultdict(float)
+    for i, (d, p) in enumerate(seq):
+        eq += p
+        months[d[:7]] += p
+        if eq >= peak:
+            peak, pk_d = eq, d
+            if uw_start is not None:
+                long_uw = max(long_uw, i - uw_start)
+            uw_start = None
+        else:
+            uw_start = i if uw_start is None else uw_start
+            if peak - eq > mdd:
+                mdd, mdd_from, mdd_to = peak - eq, pk_d, d
+        streak = streak + 1 if p < 0 else 0
+        worst_streak = max(worst_streak, streak)
+    if uw_start is not None:
+        long_uw = max(long_uw, len(seq) - uw_start)
+    wm = min(months, key=months.get)
+    return {"total": round(eq), "mdd": round(mdd), "mddFrom": mdd_from, "mddTo": mdd_to, "longestUnderwaterDays": long_uw,
+            "lossStreak": worst_streak, "worstDay": round(min(p for _, p in seq)), "worstMonth": [wm, round(months[wm])],
+            "lossMonths": f"{sum(v < 0 for v in months.values())}/{len(months)}"}
+
+
+def risk(rows):
+    """試行規則（09:15 起才做順勢；pos915 在中間改做 2:1）跟其他做法的回撤比較，大台點數、已扣成本"""
+    mid = lambda x: POS_MID[0] <= x["pos915"] < POS_MID[1]  # noqa: E731
+    ways = {"現行順勢（09:00 起）": lambda x: x["MOMO"], "順勢 09:15 起": lambda x: x["M30"],
+            "試行規則（中間改做 2:1）": lambda x: x["S21"] if mid(x) else x["M30"], "現行 2:1": lambda x: x["S21"],
+            "順勢＋2:1 兩口": lambda x: x["MOMO"] + x["S21"], "試行規則＋2:1 兩口": lambda x: x["S21"] + (0 if mid(x) else x["M30"])}
+    out = {}
+    print(f"■ ④ 回撤（大台點數、扣成本；{rows[0]['d']}～{rows[-1]['d']}，ATR 從 2020 約 200 點到現在約 1,700 點，點數越後面越大）")
+    for name, f in ways.items():
+        seq = [(x["d"], f(x)) for x in rows]
+        # 另算 %ATR 版（每天點數 ÷ 當天 ATR20 × 100，不同年代可比）
+        r = dd(seq)
+        r["pctATR"] = dd([(x["d"], f(x) / x["atr"] * 100) for x in rows])
+        r["byYear"] = {y: round(sum(f(x) for x in rows if x["d"][:4] == y)) for y in sorted({x["d"][:4] for x in rows})}
+        out[name] = r
+        print(f"  {name}：總計 {r['total']:+,} 點｜最大回撤 {r['mdd']:,} 點（{r['mddFrom']}→{r['mddTo']}）｜最長破底 {r['longestUnderwaterDays']} 個交易日"
+              f"｜最長連虧 {r['lossStreak']} 天｜最差一天 {r['worstDay']:+,}｜最差月 {r['worstMonth'][0]} {r['worstMonth'][1]:+,}｜虧損月 {r['lossMonths']}"
+              f"｜%ATR 版最大回撤 {r['pctATR']['mdd']}%ATR（{r['pctATR']['mddFrom']}→{r['pctATR']['mddTo']}）")
+        print("    每年：" + "、".join(f"{y} {v:+,}" for y, v in r["byYear"].items()))
+    return out
 
 
 def main():
@@ -170,6 +225,7 @@ def main():
     o = summary(oos, lambda x: pick2[x["d"]])
     out["walk"]["vol3"] = o
     print(f"  只看波動狀態（低／中／高各挑過去最好的）：{fmt(o)}")
+    out["risk"] = risk(rows)
     (DATA / "research" / "tx_regime_pick.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
 
 
