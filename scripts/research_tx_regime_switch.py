@@ -1,134 +1,176 @@
 #!/usr/bin/env python3
 """
-分盤勢換打法：盤整盤用逆勢、突破盤用順勢，有沒有用？要怎麼事先分辨？
+台指期 regime 切換：先判斷今天是哪種盤，再挑對應的策略，會不會比固定用一種好？
 
-每天四種打法的損益（大台點數，已扣成本）：
-  BO／MR   現行 09:15 開盤區間突破／回歸各一筆（research_tx_regime）
-  A／B     逆勢加碼／順勢加碼（research_tx_scale，格 0.3 ATR、1 口）
-理論上限：事後知道當天哪個好（oracle），代表「分辨得出盤勢」最多值多少
-實際分辨方法（只用前一天以前、或 09:15 以前就知道的資訊）：
-  打法延續：最近 N 天（5／10／20／60）哪個打法賺比較多，今天就用它
-  近期盤勢：前 5／20 天平均效率（單邊程度）、ADX14、20 日效率比、ATR5÷ATR20（波動擴張）
-  大環境：加權在 60 日均線上／下、VIX 高低
-  當天：開盤區間寬窄、大振幅預測（樣本外）、現行 09:15 規則
-  門檻都用 2020-24 的中位數決定（不偷看 2025 後）
-比較：2020-24／2025 後每天平均，兩段都比「只用一種」好才算有效
+策略池（每天、1 口大台、扣成本；資料：data/futures/day 日盤 1 分 K、regime_rows.json）：
+  BO   開盤區間突破（regime_rows 的 bo：09:15 後先突破哪邊做哪邊，停損在另一側，13:30 出場）
+  MR   開盤區間均值回歸（regime_rows 的 mr）
+  S21  現行 2:1（09:15 型態判斷挑 BO／MR 訊號，停損 0.4 ATR、停利 2 倍，research_tx_pm.sim_day，不反手）
+  MOMO 日內順勢 BO 狀態機（research_tx_momo LIVE）
+  FLAT 不做（0）
+特徵（09:15 前就知道）：regime_rows 的 gapATR absGapATR openOutside prevRangeATR nr7 prevEff atrPct nightRangeATR nightDir
+  usEvent settle orATR gapFilled30 vwapCross30 rvol30 pos915；另加 波動狀態 volRatio＝ATR20÷ATR120、趨勢 trend20＝近 20 天漲跌÷ATR20
+單位：點，以及 %ATR（當天點數 ÷ ATR20 × 100，跨年代可比）
+① 上限：每天事後挑最好的（不可能做到，只看值不值得研究）
+② 各特徵分組：每個策略的平均 %ATR，看哪種盤適合哪個策略
+③ 逐年滾動：只用之前年份訓練（每個分組挑過去最好的策略／樹模型），預測下一年，跟固定策略比
 輸出 data/research/tx_regime_switch.json；用法：python scripts/research_tx_regime_switch.py
 """
 from __future__ import annotations
 
-import bisect
 import json
-import os
 import statistics as st
 import sys
+from collections import defaultdict
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import research_tx_regime as rr  # noqa: E402
-import research_tx_scale as sc  # noqa: E402
-import research_tx_structure as rs  # noqa: E402
+import research_tx_momo as M  # noqa: E402
+import research_tx_pm as pm  # noqa: E402
+import research_tx_scalp as rs  # noqa: E402
 import tx_regime_review as trv  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent.parent
-DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
-SPLIT = "2025-01-01"
+DATA = M.DATA
+STRATS = ["BO", "MR", "S21", "MOMO", "FLAT"]
+FEATS = ["gapATR", "absGapATR", "openOutside", "prevRangeATR", "nr7", "prevEff", "atrPct", "nightRangeATR", "nightDir", "usEvent",
+         "settle", "orATR", "gapFilled30", "vwapCross30", "rvol30", "pos915", "volRatio", "trend20"]
+
+
+def build():
+    M._init()
+    reg = {r["date"]: r for r in json.loads((DATA / "futures" / "regime_rows.json").read_text(encoding="utf-8"))}
+    P = trv.params()["current"]
+    ranges, closes = [], []
+    rows = []
+    for d in sorted(M.DAY):
+        b = M.DAY[d]
+        if len(b) < 250:
+            continue
+        rng = max(x[1] for x in b.values()) - min(x[2] for x in b.values())
+        cl = b[max(b)][3]
+        if d in M.ATR and d in reg and len(ranges) >= 120:
+            atr = M.ATR[d]
+            r = reg[d]
+            plan = trv.decide(r, P)[1]
+            sig = rs.signals(b, "REGIME_BO" if plan == "BO" else "REGIME_MR", atr, plan, 0, None) if plan in ("BO", "MR") else {}
+            s21 = pm.sim_day(b, sig, atr, 0.4, "RR2", 0, False, 0, 3.0)[0] if sig else 0.0
+            momo = sum(e["pts"] for e in M.sim(b, atr, M.LIVE) if e["kind"] == "exit")
+            x = {"d": d, "atr": atr, "BO": r["bo"], "MR": r["mr"], "S21": s21, "MOMO": momo, "FLAT": 0.0, "plan": plan,
+                 "volRatio": atr / st.mean(ranges[-120:]), "trend20": (closes[-1] - closes[-21]) / atr if len(closes) > 21 else 0.0}
+            for f in FEATS:
+                if f in r:
+                    v = r[f]
+                    x[f] = float(v) if isinstance(v, (int, float, bool)) and v is not None else 0.0
+            rows.append(x)
+        ranges.append(rng)
+        closes.append(cl)
+    return rows
+
+
+def pct(x, s):
+    return x[s] / x["atr"] * 100
+
+
+def part(d):
+    return "2020-22" if d < "2023" else "2023-24" if d < "2025" else "2025+"
+
+
+def summary(rows, pick):
+    """pick(row) → 策略名；回傳各段每天平均點數、%ATR"""
+    out = {}
+    for p in ("2020-22", "2023-24", "2025+"):
+        xs = [x for x in rows if part(x["d"]) == p]
+        if xs:
+            out[p] = (round(st.mean(x[pick(x)] for x in xs), 1), round(st.mean(pct(x, pick(x)) for x in xs), 2))
+    return out
+
+
+def fmt(o):
+    return "｜".join(f"{p} {a:+.1f}點/天（{b:+.2f}%ATR）" for p, (a, b) in o.items())
 
 
 def main():
-    day = rr.load_dir(DATA / "futures" / "day")
-    ds = sorted(d for d, b in day.items() if len(b) >= 250 and sc.START in b)
-    TR = {}
-    for i in range(1, len(ds)):
-        b, pb = day[ds[i]], day[ds[i - 1]]
-        pc = pb[max(pb)][3]
-        TR[ds[i]] = max(max(x[1] for x in b.values()), pc) - min(min(x[2] for x in b.values()), pc)
-    reg = {r["date"]: r for r in json.loads((DATA / "futures" / "regime_rows.json").read_text(encoding="utf-8"))}
-    struct = {r["date"]: r for r in rs.build_rows()}
-    P = trv.params()["current"]
-    tw = json.loads((DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"]
-    twd = [r[0] for r in tw]
-    vix = {r[0]: r[4] for r in json.loads((DATA / "research" / "yahoo" / "_VIX.json").read_text(encoding="utf-8"))["d"]}
-    vk = sorted(vix)
-    pred = {}
-    try:
-        import research_tx_range as rg
-        pred = rg.walk(rg.rows_all(), rg.STRUCT + rg.PRE + rg.AT915)
-    except Exception as e:  # noqa: BLE001
-        print("大振幅預測失敗", e)
-    rows = []
-    for i in range(21, len(ds)):
-        d = ds[i]
-        if d not in reg or d not in struct:
+    rows = build()
+    print(f"樣本 {rows[0]['d']}～{rows[-1]['d']}，{len(rows)} 天（需要前 120 天算波動狀態）")
+    out = {"fixed": {}, "bins": {}, "walk": {}}
+    print("■ 固定用一種策略")
+    for s in STRATS[:-1]:
+        o = summary(rows, lambda x, s=s: s)
+        out["fixed"][s] = o
+        print(f"  {s:5s} {fmt(o)}")
+    o = summary(rows, lambda x: max(STRATS, key=lambda s: x[s]))
+    out["oracle"] = o
+    print(f"  ① 上限（每天事後挑最好的）{fmt(o)}")
+    o2 = summary(rows, lambda x: max(("BO", "MR"), key=lambda s: x[s]))
+    print(f"  　上限（只在 BO／MR 之間挑）{fmt(o2)}")
+    # 策略之間的相關
+    for a, b in (("BO", "MR"), ("S21", "MOMO"), ("BO", "MOMO"), ("MR", "MOMO")):
+        print(f"  相關 {a}×{b}：{np.corrcoef([pct(x, a) for x in rows], [pct(x, b) for x in rows])[0, 1]:+.2f}")
+    # ② 各特徵分三組（用全樣本分位數，只看方向）
+    print("■ ② 各特徵分三組：每個策略平均 %ATR（BO／MR／S21／MOMO）；→ 該組最好的策略")
+    for f in FEATS:
+        vals = sorted(x[f] for x in rows if f in x)
+        if len(set(vals)) < 3:
             continue
-        b = day[d]
-        px = [b[m][3] for m in range(sc.START, sc.EXIT + 1) if m in b]
-        if len(px) < 200:
-            continue
-        atr = st.mean(TR[k] for k in ds[i - 20:i])
-        A = sc.fade(px, 0.3 * atr, 1)[0]
-        B = sc.trend(px, 0.3 * atr, 1)[0]
-        j = bisect.bisect_left(twd, d)
-        c60 = [r[4] for r in tw[j - 60:j]]
-        k = bisect.bisect_left(vk, d)
-        g, s = reg[d], struct[d]
-        rows.append({"date": d, "BO": g["bo"], "MR": g["mr"], "A": A, "B": B, "rule": trv.pnl(g, trv.decide(g, P)[1]), "plan": trv.decide(g, P)[1],
-                     "effToday": s["eff"], "prevEff": s["prevEff"], "adx": s["adx"], "er20": s["er20"], "atr5_20": s["atr5_20"], "orATR": s["orATR"],
-                     "bull": c60[-1] > st.mean(c60) if len(c60) == 60 else None, "vix": vix[vk[k - 1]] if k else None,
-                     "pred": pred.get(d, (None, None))[1]})
-    for i, r in enumerate(rows):
-        r["prev5Eff"] = st.mean(x["effToday"] for x in rows[max(0, i - 5):i]) if i >= 5 else None
-        r["prev20Eff"] = st.mean(x["effToday"] for x in rows[max(0, i - 20):i]) if i >= 20 else None
-    tr = [r for r in rows if r["date"] < SPLIT]
-    med = lambda k: st.median(r[k] for r in tr if r.get(k) is not None)  # noqa: E731
-    parts = (("2020-24", lambda r: r["date"] < SPLIT), ("2025 後", lambda r: r["date"] >= SPLIT))
-    out = {"from": rows[0]["date"], "to": rows[-1]["date"], "pairs": {}}
-    print(f"{rows[0]['date']}～{rows[-1]['date']}：{len(rows)} 天；每天平均點數（2020-24／2025 後）")
-    for pair, (T, M), tl, ml in (("BO／MR（09:15 一筆）", ("BO", "MR"), "BO", "MR"), ("順勢加碼／逆勢加碼", ("B", "A"), "順勢", "逆勢")):
-        res = {}
-
-        def ev(name, pick, rows_=rows):
-            v = []
-            for _, pf in parts:
-                xs = [r[T] if pick(r, i_) == "T" else r[M] if pick(r, i_) == "M" else 0.0 for i_, r in enumerate(rows_) if pf(r)]
-                v.append(round(st.mean(xs), 1))
-            tot = round(sum(r[T] if pick(r, i_) == "T" else r[M] if pick(r, i_) == "M" else 0.0 for i_, r in enumerate(rows_)))
-            res[name] = {"h1": v[0], "h2": v[1], "total": tot}
-            return v
-
-        idx = {r["date"]: i for i, r in enumerate(rows)}
-        cands = [
-            (f"只做{tl}", lambda r, i: "T"), (f"只做{ml}", lambda r, i: "M"),
-            ("理論上限：事後挑當天較好的", lambda r, i: "T" if r[T] > r[M] else "M"),
-            ("理論上限：事後知道當天單邊（效率≥0.6）→順勢，否則逆勢", lambda r, i: "T" if r["effToday"] >= 0.6 else "M"),
-        ]
-        for n in (5, 10, 20, 60):
-            def trail(r, i, n=n):
-                if i < n:
-                    return None
-                w = rows[i - n:i]
-                return "T" if sum(x[T] for x in w) > sum(x[M] for x in w) else "M"
-            cands.append((f"打法延續：最近 {n} 天誰賺多就用誰", trail))
-        for k, lab, hiT in (("prevEff", "前一天效率高→順勢", True), ("prev5Eff", "前 5 天平均效率高→順勢", True), ("prev20Eff", "前 20 天平均效率高→順勢", True),
-                            ("adx", "ADX 高→順勢", True), ("er20", "20 日效率比高→順勢", True), ("atr5_20", "波動擴張（ATR5÷ATR20 高）→順勢", True),
-                            ("vix", "VIX 高→順勢", True), ("orATR", "開盤區間寬→順勢", True)):
-            m = med(k)
-            cands.append((f"{lab}（門檻 {m:.2f}）", lambda r, i, k=k, m=m: None if r.get(k) is None else ("T" if r[k] > m else "M")))
-        cands.append(("空頭（60 日均線下）→順勢，多頭→逆勢", lambda r, i: None if r["bull"] is None else ("M" if r["bull"] else "T")))
-        cands.append(("大振幅預測高 2/5→順勢、低 2/5→逆勢（2022 起樣本外）", lambda r, i: None if r["pred"] is None else ("T" if r["pred"] >= 3 else "M" if r["pred"] <= 1 else "0")))
-        if T == "BO":
-            cands.append(("現行 09:15 規則", lambda r, i: "T" if r["plan"] == "BO" else "M" if r["plan"] == "MR" else "0"))
-        print(f"\n■ {pair}")
-        for name, f in cands:
-            def pick(r, i, f=f):
-                v = f(r, idx[r["date"]])
-                return v if v in ("T", "M", "0") else "0"
-            v = ev(name, pick)
-            print(f"  {name:44s} {v[0]:+7.1f}／{v[1]:+7.1f}")
-        out["pairs"][pair] = res
-    (DATA / "research" / "tx_regime_switch.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    return 0
+        q1, q2 = vals[len(vals) // 3], vals[2 * len(vals) // 3]
+        grp = {"低": [x for x in rows if x.get(f, 0) < q1], "中": [x for x in rows if q1 <= x.get(f, 0) < q2], "高": [x for x in rows if x.get(f, 0) >= q2]}
+        if q1 == q2:
+            grp = {"否": [x for x in rows if x.get(f, 0) < q2], "是": [x for x in rows if x.get(f, 0) >= q2]}
+        line = []
+        out["bins"][f] = {}
+        for g, xs in grp.items():
+            if len(xs) < 50:
+                continue
+            m = {s: st.mean(pct(x, s) for x in xs) for s in STRATS[:-1]}
+            best = max(m, key=m.get)
+            out["bins"][f][g] = {"n": len(xs), **{s: round(v, 2) for s, v in m.items()}}
+            line.append(f"{g}(n{len(xs)}) " + "/".join(f"{m[s]:+.1f}" for s in STRATS[:-1]) + f"→{best}")
+        print(f"  {f:14s} " + "｜".join(line))
+    # ③ 逐年滾動：樹模型預測每個策略的 %ATR，挑預測最高的（含不做）
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    years = sorted({x["d"][:4] for x in rows})
+    feats = [f for f in FEATS if all(f in x for x in rows)]
+    pickd = {}
+    for y in years[1:]:
+        tr = [x for x in rows if x["d"][:4] < y]
+        te = [x for x in rows if x["d"][:4] == y]
+        X = np.array([[x[f] for f in feats] for x in tr])
+        Xt = np.array([[x[f] for f in feats] for x in te])
+        pred = {}
+        for s in STRATS[:-1]:
+            m = HistGradientBoostingRegressor(max_depth=3, learning_rate=0.05, max_iter=150, min_samples_leaf=40, l2_regularization=1.0)
+            m.fit(X, np.array([pct(x, s) for x in tr]))
+            pred[s] = m.predict(Xt)
+        for i, x in enumerate(te):
+            cand = {s: pred[s][i] for s in pred}
+            best = max(cand, key=cand.get)
+            pickd[x["d"]] = best if cand[best] > 0 else "FLAT"
+    oos = [x for x in rows if x["d"] in pickd]
+    o = summary(oos, lambda x: pickd[x["d"]])
+    out["walk"]["gbm"] = o
+    print(f"■ ③ 逐年滾動（{years[1]} 起樣本外）")
+    print(f"  樹模型挑策略：{fmt(o)}")
+    print("  　挑選次數：" + "、".join(f"{s} {sum(1 for d in pickd.values() if d == s)}" for s in STRATS))
+    for s in STRATS[:-1]:
+        print(f"  固定 {s:5s}（同期間）：{fmt(summary(oos, lambda x, s=s: s))}")
+    # 簡單版：只看波動狀態三組，每組用過去最好的策略
+    pick2 = {}
+    for y in years[1:]:
+        tr = [x for x in rows if x["d"][:4] < y]
+        vals = sorted(x["volRatio"] for x in tr)
+        q1, q2 = vals[len(vals) // 3], vals[2 * len(vals) // 3]
+        g = lambda x: 0 if x["volRatio"] < q1 else 1 if x["volRatio"] < q2 else 2  # noqa: E731
+        best = {k: max(STRATS, key=lambda s: st.mean(pct(x, s) for x in tr if g(x) == k)) for k in range(3)}
+        for x in rows:
+            if x["d"][:4] == y:
+                pick2[x["d"]] = best[g(x)]
+    o = summary(oos, lambda x: pick2[x["d"]])
+    out["walk"]["vol3"] = o
+    print(f"  只看波動狀態（低／中／高各挑過去最好的）：{fmt(o)}")
+    (DATA / "research" / "tx_regime_switch.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
