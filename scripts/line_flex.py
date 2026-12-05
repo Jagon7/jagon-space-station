@@ -88,29 +88,32 @@ class Msg:
     DOT = {UP: "🔴", DOWN: "🟢", FLAT: "⚪", "#D97706": "🟠", "#7C3AED": "🟣", "#0891B2": "🔵", "#64748B": "⚪", "#F59E0B": "🟡", "#0F766E": "🟢"}
 
     def _tg_items(self) -> list[tuple[str, str]]:
-        """每個項目轉成 (種類, HTML)；cols 併到下一檔股票前當欄位提示"""
+        """每個項目轉成 (種類, HTML)。個股三行：名稱＋代號／「欄位：值」（欄位名稱來自 cols）／細節"""
         from html import escape as e
         out, cols = [], None
         for it in self.items:
             k = it[0]
             if k == "section":
-                out.append(("section", f"\n<b>▍{e(it[1])}</b>" + (f"  <i>{e(it[2])}</i>" if it[2] else "")))
+                out.append(("section", f"<b>▍{e(it[1])}</b>" + (f"  <i>{e(it[2])}</i>" if it[2] else "")))
                 cols = None
             elif k == "cols":
-                cols = (it[1], it[2])
-                if any(cols):
-                    out.append(("cols", "<i>" + e("　／　".join(x for x in cols if x)) + "</i>"))
+                cols = (it[1], it[2])   # 不單獨輸出，改成每檔第二行的欄位名稱
             elif k == "kv":
                 out.append(("kv", f"{e(it[1])}：<b>{e(it[2])}</b>"))
             elif k == "stock":
                 _, name, code, mid, right, color, sub, star = it
                 dot = "⭐" if star else self.DOT.get(color, "▫️")
                 head = f"{dot} <b>{e(name)}</b> <code>{e(code)}</code>"
-                tail = "　".join(x for x in (e(mid) if mid else "", f"<b>{e(right)}</b>" if right else "") if x)
-                if tail:
-                    head += f"　{tail}"
+                ml, rl = (cols or ("", ""))
+                vals = []
+                if mid:
+                    vals.append(f"{e(ml)} {e(mid)}" if ml else e(mid))
+                if right:
+                    vals.append(f"{e(rl)}：<b>{e(right)}</b>" if rl else f"<b>{e(right)}</b>")
+                if vals:
+                    head += "\n　" + "　→　".join(vals)
                 if sub:
-                    head += "\n" + "\n".join(f"　　<i>{e(x)}</i>" for x in sub.split("\n"))
+                    head += "\n" + "\n".join(f"　<i>{e(x)}</i>" for x in sub.split("\n"))
                 out.append(("stock", head))
             elif k == "line":
                 out.append(("line", f"<b>{e(it[1])}</b>" if it[3] else e(it[1])))
@@ -118,26 +121,33 @@ class Msg:
                 out.append(("note", f"<blockquote expandable>{e(it[1])}</blockquote>"))
         return out
 
-    def telegram(self, limit: int = 3800) -> list[str]:
-        """Telegram HTML 訊息（可能多則）：只在段落／個股之間切，不會切斷標籤；續頁標題加（續）"""
+    def telegram(self, limit: int = 3800, split_sections: bool = False) -> list[str]:
+        """Telegram HTML 訊息（可能多則）：只在段落／個股之間切，不會切斷標籤；續頁標題加（續）。
+        split_sections＝每個段落各自一則（當沖名單：一個策略一則，比較好看），每則開頭都有標題"""
         from html import escape as e
         head = f"<b>{e(self.title)}</b>" + (f"\n<i>{e(self.subtitle)}</i>" if self.subtitle else "")
+        short = f"<b>{e(self.title)}</b>" + (f"・<i>{e(self.subtitle.split('・')[0])}</i>" if self.subtitle else "")
         foot = f'\n\n<a href="{e(self.url)}">👉 {e(self.button)}</a>' if self.url else ""
         parts, cur, sec = [], [head], None
         size = lambda xs: sum(len(x) + 1 for x in xs)  # noqa: E731
+        sec_seen = False   # 第一個段落跟標題同一則（不要只有標題的一則）
         for kind, h in self._tg_items():
             if kind == "section":
                 sec = h
-                # 新段落：放不下這段標題＋幾行就換一則
-                if size(cur) + len(h) + 400 > limit and len(cur) > 1:
+                if split_sections and sec_seen:
+                    parts.append(cur)
+                    cur = [short]
+                elif size(cur) + len(h) + 400 > limit and len(cur) > 1:
                     parts.append(cur)
                     cur = [f"<b>{e(self.title)}</b>（續）"]
+                cur.append("")   # 段落前空一行
+                sec_seen = True
             elif size(cur) + len(h) > limit and len(cur) > 1:
                 parts.append(cur)
-                cur = [f"<b>{e(self.title)}</b>（續）"] + ([sec.replace("</b>", "（續）</b>", 1)] if sec and kind in ("stock", "cols") else [])
+                cur = [f"<b>{e(self.title)}</b>（續）"] + ([sec.replace("</b>", "（續）</b>", 1)] if sec and kind == "stock" else [])
             cur.append(h)
         parts.append(cur)
-        msgs = ["\n".join(p) for p in parts]
+        msgs = ["\n".join(p).replace("\n\n\n", "\n\n") for p in parts if len(p) > 1 or p[0] != short]
         msgs[-1] += foot
         return msgs
 

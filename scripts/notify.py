@@ -281,6 +281,28 @@ def split_flex(msg):
 UNDELIVERED = ROOT / "data" / "notify" / "undelivered.json"
 
 
+def _tg_post(tok: str, payload: dict) -> bool:
+    """送一則；連線錯誤、429（依 retry_after）、5xx 最多重試 3 次（12/3 晚上第 3 段遇到 Connection reset，整則被退回 LINE）"""
+    import time as _t
+    for attempt in range(4):
+        try:
+            r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json=payload, timeout=30)
+            print("Telegram", r.status_code, r.text[:120])
+            if r.status_code == 200:
+                return True
+            if r.status_code == 400 and payload.get("parse_mode"):
+                return False   # HTML 格式被拒：交給呼叫端改送純文字
+            if r.status_code == 429:
+                _t.sleep(min(30, ((r.json().get("parameters") or {}).get("retry_after") or 3) + 1))
+                continue
+            if r.status_code < 500:
+                return False
+        except (requests.RequestException, ValueError) as e:
+            print(f"Telegram 連線錯誤（第 {attempt + 1} 次）", e)
+        _t.sleep(3 * (attempt + 1))
+    return False
+
+
 def _telegram(text: str, html: list[str] | None = None) -> bool:
     """純文字每 3800 字切一則；有 html（Msg.telegram()）就用 HTML 排版逐則送，某則格式被拒（400）就改送那一則的純文字"""
     tok, chat = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip(), (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
@@ -290,30 +312,15 @@ def _telegram(text: str, html: list[str] | None = None) -> bool:
         return False
     ok = True
     if html:
-        import re as _re
         for h in html:
-            try:
-                r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", timeout=30,
-                                  json={"chat_id": chat, "text": h, "parse_mode": "HTML", "disable_web_page_preview": True})
-                print("Telegram", r.status_code, r.text[:200])
-                if r.status_code == 400:
-                    plain = _re.sub(r"<[^>]+>", "", h).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&amp;", "&")
-                    r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", timeout=30,
-                                      json={"chat_id": chat, "text": plain[:4000], "disable_web_page_preview": True})
-                    print("Telegram（純文字）", r.status_code, r.text[:200])
-                ok = ok and r.status_code == 200
-            except requests.RequestException as e:
-                print("Telegram 連線錯誤", e)
-                ok = False
+            sent = _tg_post(tok, {"chat_id": chat, "text": h, "parse_mode": "HTML", "disable_web_page_preview": True})
+            if not sent:
+                plain = re.sub(r"<[^>]+>", "", h).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&amp;", "&")
+                sent = _tg_post(tok, {"chat_id": chat, "text": plain[:4000], "disable_web_page_preview": True})
+            ok = ok and sent
         return ok
     for i in range(0, len(text), 3800):
-        try:
-            r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json={"chat_id": chat, "text": text[i:i + 3800], "disable_web_page_preview": True}, timeout=30)
-            print("Telegram", r.status_code, r.text[:200])
-            ok = ok and r.status_code == 200
-        except requests.RequestException as e:
-            print("Telegram 連線錯誤", e)
-            ok = False
+        ok = _tg_post(tok, {"chat_id": chat, "text": text[i:i + 3800], "disable_web_page_preview": True}) and ok
     return ok
 
 
@@ -449,14 +456,28 @@ def send(msg) -> int:
     return sent
 
 
-def send_telegram(msg) -> int:
-    """只發 Telegram（LINE 免費額度留給每日固定推播）：盤中即時訊號（力竭反轉、台指期 2:1），以及當沖標的字卡（85g、高當沖比、當沖復盤，
-    檔數多、LINE 卡片會爆）。不進 NOTIFY_BATCH（批次最後是合併推 LINE）。Msg 用 HTML 排版；Telegram 沒設定或失敗才退回 send()"""
+def send_telegram(msg, split: bool = False) -> int:
+    """只發 Telegram（LINE 免費額度留給每日固定推播）：盤中即時訊號、當沖名單（85g、高當沖比、漲停隔日黑K…）、當沖復盤、ETF 換股。
+    不進 NOTIFY_BATCH（批次最後是合併推 LINE）。Msg 用 HTML 排版；split＝一個段落（策略）一則。
+    Telegram 有設定就不會退回 LINE（使用者要求當沖名單一律不發 LINE；12/3 曾因第 3 段斷線整則退回 LINE）：
+    重試後還是送不出去就記在 data/notify/undelivered.json；只有完全沒設定 Telegram 才退回 send()"""
     text = msg if isinstance(msg, str) else msg.text()
-    if _telegram(text, None if isinstance(msg, str) else msg.telegram()):
+    configured = bool((os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip() and (os.environ.get("TELEGRAM_CHAT_ID") or "").strip())
+    if _telegram(text, None if isinstance(msg, str) else msg.telegram(split_sections=split)):
         return 1
-    print("Telegram 沒設定或送不出去，改用一般推播")
-    return send(msg)
+    if not configured:
+        print("Telegram 沒設定，改用一般推播")
+        return send(msg)
+    print("Telegram 重試後仍送不出去（不退回 LINE），記為未送達")
+    try:
+        title = msg.split("\n", 1)[0] if isinstance(msg, str) else msg.title
+        u = json.loads(UNDELIVERED.read_text(encoding="utf-8")) if UNDELIVERED.exists() else []
+        u = (u + [{"at": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes"), "title": "[Telegram] " + title[:80]}])[-200:]
+        UNDELIVERED.parent.mkdir(parents=True, exist_ok=True)
+        UNDELIVERED.write_text(json.dumps(u, ensure_ascii=False, indent=0), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+    return 0
 
 
 def flush(batch: str | None = None) -> int:
@@ -1134,12 +1155,12 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     rest = [c for c in cand if not c.get("star")][NORMAL_MAX:]
     cand = [c for c in cand if c.get("star")] + [c for c in cand if not c.get("star")][:NORMAL_MAX]
     if cand:
-        m.cols("昨收", f"開在這裡＝開高 {lo:g}～{hi:g}%")
+        m.cols("昨收", f"掛賣區間（開高 {lo:g}～{hi:g}%）")
         for c in cand:
             lim = "漲停" if (c.get("chg") or 0) >= 9.5 else f"{c['chg']:+.1f}%"
             sub = "・".join(x for x in ((f"★ {c['starWhy']}" if c.get("star") else ""), c.get("sector") or "", f"昨 {lim}", f"5 日 {c['p5']:+.1f}%",
                                         f"成交第 {c['rank']} 名 {c['valYi']:g} 億", f"漲到 {_tick_floor(c['close'] * (1 + DT_STOP / 100)):g} 回補") if x)
-            m.stock(c["name"], c["code"], f"{c['close']:g}", f"掛 {c['lo']:g}（～{c['hi']:g}）", color="#D97706", sub=sub, star=bool(c.get("star")))
+            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['lo']:g}～{c['hi']:g}", color="#D97706", sub=sub, star=bool(c.get("star")))
     else:
         m.line("昨天的熱門股篩完沒有候選，今天不做", color=FLAT)
     if rest:
@@ -1160,9 +1181,9 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         gmin, gmax = gp.get("gapMin", 0.0), gp.get("gapMax", 99.0)
         m.line(f"✅ 進場條件：開盤 ≥ 昨收{'' if not gmin else f' {gmin:+g}%'}（開平以上）" + ("" if gmax >= 99 else f"、< {gmax:+g}%") +
                f" → 開盤空；不要昨天收盤先空；停損昨收 +{DT_STOP:g}%（右下「漲到 X 回補」）；收盤回補", bold=True)
-        m.cols("昨收", "掛單（開平以上成交）")
+        m.cols("昨收", "開平以上空")
         for c in gwc:
-            m.stock(c["name"], c["code"], f"{c['close']:g}", f"掛 {c['close']:g}", color="#7C3AED",
+            m.stock(c["name"], c["code"], f"{c['close']:g}", f"≥ {c['close']:g}", color="#7C3AED",
                     sub=f"{c['group']}：{c['leaderName']} 漲停帶動、昨 +{c['ret']:.1f}%・相關 {c['corr']:.2f}・漲到 {c['stop']:g} 回補")
         m.note("回測 2012 起：隔天開平～+3% 放空、收盤補，每筆 +0.44／+0.19／+0.26%（三段），勝率約 6 成；昨天收盤就空會被今天開盤軋，要等開盤")
     ex = load("exhaust.json", {}) or {}
@@ -1172,12 +1193,16 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", f"{len(exc)} 檔")
         m.line("✅ 進場條件：開高 < 3%（右欄價格以上不做）；09:00～10:00 拉高 ≥ 2%、最高在 +3～+9% 之後，"
                "第一根 5 分 K 收盤跌破前一根低點 → 空（Telegram 即時推）；停損昨收 +7.5%；13:25 前回補", bold=True)
-        m.cols("昨收", "開高超過就不做")
-        for c in exc:
+        m.cols("昨收", "開在這價以上不做")
+        EX_MAX = 12   # 盤中才觸發的監看名單：只列週轉排名前 12（系統會自動盯全部）
+        ex_rest = exc[EX_MAX:]
+        for c in exc[:EX_MAX]:
             tag = "散戶擁擠" if c.get("tier") == "A" else "高週轉"
             m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c.get('gapMax', c['hiLo']):g}", color="#0891B2" if c.get("tier") == "A" else "#64748B",
                     sub=f"{tag}・週轉第 {c['rank']} 名 {c['turnover']:g}%・當沖比 {c['dt'] if c['dt'] is not None else '—'}%・"
                         f"最高要到 {c['hiLo']:g}～{c['hiHi']:g}・漲到 {c['stopCap']:g} 回補（昨收 +7.5%）")
+        if ex_rest:
+            m.note(f"其他 {len(ex_rest)} 檔（系統一樣會盤中偵測、有訊號才推）：" + "、".join(c["name"] for c in ex_rest[:20]) + ("…" if len(ex_rest) > 20 else ""))
         m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:00～10:00 開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
                "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 Telegram）；停損昨收 +7.5%、13:25 前回補。"
                + (f"1 分 K 回測（2025/6 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
@@ -1199,8 +1224,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
                         f"・漲到 {c.get('stop', c['limitNext']):g} 回補（昨收 +7.5%）・成交 {c['valueYi']:g} 億")
         m.note("鎖漲停的買盤集中在一個買方（凱基台北、統一總等 9 個隔日沖分點視為同一人），隔天常開高出貨。09:01 依實際開盤推「今日標的」（Telegram）；"
                f"回測 2022 起每筆淨 {bt.get('net', 1.06):+.2f}%、勝率約 {bt.get('win', 48)}%；主鎖是外資的不列（多半續強）")
-    m.section("打法")
-    m.line(f"① 08:30～09:00 在區間下緣（開高 {lo:g}%，上面左邊的價格）掛限價賣：開低於它不會成交；開更高會以開盤價成交", color=INK)
+    m.section("85g 打法")
+    m.line(f"① 08:30～09:00 在區間下緣（開高 {lo:g}%，上面「掛賣區間」左邊的價格）掛限價賣：開低於它不會成交；開更高會以開盤價成交", color=INK)
     m.line(f"   開在 +{hi:g}% 以上回測約打平（每筆 −0.2～0%），可以接受；試撮價接近漲停就刪單（開漲停 3/4 收盤鎖死，回補不到）", color=INK)
     m.line("② 開盤沒成交、但 09:00～10:00 衝進區間的，也可以分批賣；不追價、不加碼", color=INK)
     m.line("③ 12:00 後到收盤前在低檔分批買回", color=INK)
@@ -1214,11 +1239,23 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         if sm.get("n"):
             parts.append(f"近期每天最熱 3 檔 {sm['n']} 筆平均 {sm['avg']:+.2f}%、勝率 {sm['win']:.0f}%")
         m.note("；".join(parts) + "（開盤賣、收盤買回，未扣成本）")
+    # 總覽（放最前面）：今天有哪些當沖策略、各幾檔、什麼時候進場
+    summ = [("85g 開高走低", f"{len(cand) + len(rest)} 檔（★ {nstar}）", "08:30～09:00 掛單，開在區間才成交")]
+    if gwc:
+        summ.append(("空族群弱勢", f"{len(gwc)} 檔", "開平以上開盤空"))
+    if exc:
+        summ.append(("散戶擁擠力竭反轉", f"監看 {len(exc)} 檔", "盤中有訊號才推 Telegram"))
+    if luc:
+        summ.append(("漲停隔日黑K", f"{len(luc)} 檔", "09:01 依開盤推 A／B／C"))
+    head_n = next((k for k, it in enumerate(m.items) if it[0] == "section"), len(m.items))
+    block = [("section", "今日總覽", ""), *[("kv", a_, f"{b_}・{c_}", INK) for a_, b_, c_ in summ],
+             ("line", "停損一律昨收 +7.5%；高當沖比開高走低另一則", FLAT, False)]
+    m.items[head_n:head_n] = block
     print(m.text())
     if dry:
         return 0
     if eve:
-        if not send_telegram(m):
+        if not send_telegram(m, split=True):
             print("（沒有設定任何推播管道，只印出內容）")
         return 0
     if not force:
@@ -1227,7 +1264,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
             import time
             print(f"等到 08:30 再發（{(target - now).total_seconds() / 60:.0f} 分鐘）")
             time.sleep((target - now).total_seconds())
-    if not send_telegram(m):
+    if not send_telegram(m, split=True):
         print("（沒有設定任何推播管道，只印出內容）")
     if not force:
         state["sent"] = sorted(set(state["sent"]) | {today.isoformat()})[-60:]
@@ -1292,7 +1329,7 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
         m.note(f"回測（{bt['n']} 次，{bt['group']}）：放空 4 天平均 {bt['avg']:+.2f}%、勝率 {bt['win']:.0f}%，扣個股期成本 {bt['netFut']:+.2f}%")
     print(m.text())
     if not dry:
-        if not send(m):
+        if not send_telegram(m):
             print("（沒有設定任何推播管道，只印出內容）")
         if not force:
             state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
