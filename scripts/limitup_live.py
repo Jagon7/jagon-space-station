@@ -74,7 +74,11 @@ class LimitupLive:
         with self.lock:
             if not self.pushed_open and (now.hour, now.minute) >= OPEN_PUSH_AT:
                 self.pushed_open = True
-                self._push_open()
+                if (now.hour, now.minute) >= (9, 10) and not self.open:
+                    # 盤中才啟動（例：12/3 11:34 接手的第二次執行）：沒有開盤價，不推「今日標的」，避免推出全部「還沒成交」的誤導訊息
+                    self.log("漲停隔日黑K：盤中才啟動、沒有開盤價，不推今日標的")
+                else:
+                    self._push_open()
             for code, g in self.go.items():
                 if code in self.stopped:
                     continue
