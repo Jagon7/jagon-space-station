@@ -328,12 +328,18 @@ def fetch_day(d: date):
         return None
     q = {**(tw or {}), **(tp or {})}
     m, s = {}, {}
-    for fn, dst in ((twse_margin, m), (tpex_margin, m), (twse_sbl, s), (tpex_sbl, s)):
+    missing = []
+    for fn, dst, has in ((twse_margin, m, tw), (tpex_margin, m, tp), (twse_sbl, s, tw), (tpex_sbl, s, tp)):
         time.sleep(1.5)
         try:
-            dst.update(fn(d))
+            got = fn(d)
+            dst.update(got)
+            if has and not got:
+                missing.append(fn.__name__)
         except RuntimeError as e:
             log(f"  ✗ {d} {fn.__name__}：{e}")
+            if has:
+                missing.append(fn.__name__)
     time.sleep(1.5)
     try:
         off = official(d)
@@ -341,7 +347,9 @@ def fetch_day(d: date):
         log(f"  ✗ {d} 官方統計：{e}")
         off = {}
     return {"date": d.isoformat(), "q": q, "m": m, "s": s, "off": off, **(TWSE_EXTRA if tw else {}),
-            "partial": [k for k, v in (("twse", tw), ("tpex", tp)) if v is None] or None}
+            "partial": [k for k, v in (("twse", tw), ("tpex", tp)) if v is None] or None,
+            # 融資融券／借券某一邊抓不到（2026/12/3 上市融資空白、因為 m 有上櫃就被當成已齊、一直沒補）→ 記下來，下次只補這幾塊
+            "missing": missing or None}
 
 
 def main():
@@ -367,6 +375,25 @@ def main():
             continue
         if path.exists():
             old = json.loads(path.read_text(encoding="utf-8"))
+            if not old.get("partial") and old.get("m") and old.get("missing") and time.time() < deadline:
+                fns = {"twse_margin": (twse_margin, "m"), "tpex_margin": (tpex_margin, "m"), "twse_sbl": (twse_sbl, "s"), "tpex_sbl": (tpex_sbl, "s")}
+                still = []
+                for name in old["missing"]:
+                    fn, key = fns[name]
+                    time.sleep(1.5)
+                    try:
+                        got = fn(d)
+                    except RuntimeError as e:
+                        log(f"  ✗ {d} 補 {name}：{e}")
+                        got = {}
+                    if got:
+                        old.setdefault(key, {}).update(got)
+                    else:
+                        still.append(name)
+                old["missing"] = still or None
+                path.write_text(json.dumps(old, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                log(f"  {d}：補融資融券／借券，" + (f"還缺 {still}" if still else "已補齊"))
+                continue
             if not old.get("partial") and old.get("m"):
                 # 個股資料已齊；官方大盤統計沒抓過或不完整（缺一邊或缺融資）就補
                 off = old.get("off") or {}
