@@ -3,7 +3,7 @@
 訂單流觀察名單（試行）：每天收盤後用 1 分 K 推估主動買賣（Bulk Volume Classification，同 research_of_swing.py），
 近 5 天主動買超比例最高的一組列成波段觀察名單 → Telegram
 
-研究（research_of_swing.py，2025 起、每天成交金額前 120 名）：近 5 天 OI 最高的 1/5，之後 10 天比最低的 1/5 多 +1.51%（t 3.1、勝 68%）；
+研究（research_of_swing.py，2025 起、每天成交金額前 120 名）：近 5 天 OI 最高的 1/5，之後 10 天比最低的 1/5 多 +1.51%（每 10 天取一次、共 44 期，68% 的期間最高組贏最低組，t 3.1）；
   只看大單（量 ≥ 當天分鐘量中位數 3 倍）+1.35%（t 3.0）。只有約 1 年半資料、還沒樣本外驗證 → 先當觀察名單，不當進場訊號
 流程（flow-live.yml 盤中程式 13:35 結束後跑；永豐只查行情、不下單）：
   universe＝前一天為止 20 個交易日平均成交金額前 120 名；抓這些股票最近 5 個交易日裡還沒算過的 1 分 K（第一次會補 5 天）
@@ -128,14 +128,14 @@ def build(push: bool):
     for r in watch:
         r["star"] = r["big5"] >= big_cut
     doc = {"asof": days[-1], "updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "universe": len(rows), "watch": watch,
-           "research": "2025 起：近 5 天 OI 最高 1/5 之後 10 天比最低 1/5 多 +1.51%（t 3.1、勝 68%）；大單 +1.35%（t 3.0）；尚未樣本外驗證"}
+           "research": "2025 起：近 5 天 OI 最高 1/5 之後 10 天比最低 1/5 多 +1.51%（44 期、68% 的期間贏、t 3.1）；大單 +1.35%（t 3.0）；未扣成本、尚未樣本外驗證"}
     OUT.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     log(f"{days[-1]} 訂單流觀察名單 {len(watch)} 檔（universe {len(rows)}）：" + "、".join(r["name"] for r in watch[:10]))
     if push:
         from line_flex import Msg
         import notify
         m = Msg("📈 訂單流觀察名單（試行）", f"{days[-1][5:].replace('-', '/')} 收盤・近 5 天主動買超比例最高的 1/5", accent="#2563EB")
-        m.line("✅ 用法：波段觀察，不是進場訊號。研究：這一組之後 10 天比最低 1/5 平均多 +1.5%（2025 起，t 3.1）；★＝大單也在前 1/5", bold=True)
+        m.line("✅ 用法：波段觀察，不是進場訊號。研究：這一組之後 10 天比最低 1/5 平均多 +1.5%（2025 起 44 期、68% 的期間贏、未扣成本）；★＝大單也在前 1/5", bold=True)
         m.cols("近 5 天主動買超", "大單")
         for r in watch[:15]:
             m.stock(r["name"], r["code"], f"{r['oi5'] * 100:+.1f}%", f"{r['big5'] * 100:+.1f}%", color="#2563EB", star=bool(r.get("star")),
