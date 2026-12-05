@@ -40,6 +40,44 @@ OR_M, LAST_ENTRY, EXIT = rs.OR_M, rs.LAST_ENTRY, rs.EXIT
 JOURNAL = DATA / "futures" / "scalp_journal.json"
 STATE = DATA / "notify" / "tx-scalp-sent.json"
 REGIME = DATA / "futures" / "regime_journal.json"
+# 試行（research_tx_regime_pick.py）：09:15 價格在開盤區間的位置 pos915 落在中間 → 方向不明，順勢單不做、改看 2:1；
+#   靠近上下緣 → 順勢單照做（從 09:15 起算）。只推提醒＋記帳，不改現行訊號
+POS_MID = (0.30, 0.73)
+TRIAL_START = 30   # 09:15
+
+
+def trial_pos(reg: dict):
+    try:
+        w = reg["orh"] - reg["orl"]
+        return (reg["p915"] - reg["orl"]) / w if w > 0 else 0.5
+    except (KeyError, TypeError):
+        return None
+
+
+def trial_mid(pos) -> bool:
+    return pos is not None and POS_MID[0] <= pos < POS_MID[1]
+
+
+def trial_push(reg: dict, pos, dry):
+    """09:15 後推一次：今天試行規則怎麼做"""
+    from line_flex import Msg
+    import notify
+    plan = reg.get("plan")
+    mid = trial_mid(pos)
+    s21 = {"BO": "2:1（BO 日）", "MR": "2:1（MR 日）"}.get(plan)
+    if mid:
+        title, acc = "方向不明 → 順勢單暫停" + (f"，改看 {s21}" if s21 else "，2:1 今天也不做 → 空手"), "#64748B"
+    else:
+        title, acc = f"靠近開盤區間{'上' if pos >= POS_MID[1] else '下'}緣、方向明確 → 順勢單照做（多空訊號都做）", "#2563EB"
+    m = Msg(("【測試】" if dry else "") + f"🧪 盤勢判斷（試行）：{title}", f"09:15 價格在開盤區間 {pos * 100:.0f}% 的位置（0＝最低、100＝最高）", accent=acc)
+    m.line(f"✅ 判斷條件：09:15 價格落在開盤區間（08:45～09:15）{POS_MID[0] * 100:.0f}%～{POS_MID[1] * 100:.0f}% 之間＝方向不明，"
+           "順勢 BO（🚀／🔄 推播）今天不做、改做 2:1；落在兩側＝順勢單照做（09:15 後的訊號）", bold=True)
+    m.kv("開盤區間", f"{reg['orl']:,.0f}～{reg['orh']:,.0f}・09:15 價 {reg['p915']:,.0f}")
+    m.note("回測 2020/8～2026/12（大台、扣成本）：方向不明的日子順勢單在 7 年裡有 5 年虧；這條規則每年都比「09:15 起照做順勢」好，"
+           "但切點是看過全部資料才挑的，可能高估 → 先試行：現行推播照舊，這張只是提醒，每天記帳累積樣本外結果。只查行情，不會下單")
+    print(m.text())
+    if not dry:
+        notify.send_telegram(m)
 
 
 def log(*a):
@@ -139,6 +177,10 @@ def momo_push(kind, m, info, atr, dry):
         m.line(f"✅ 進場條件：15 分鐘內{'拉' if d > 0 else '殺'} ≥ {P['k'] * atr:,.0f} 點（{P['k']} ATR）並創 30 分鐘新{'高' if d > 0 else '低'}"
                f" → 下一分鐘開盤做{side(d)}；移動停損 {trail:,.0f} 點、每再走 {step:,.0f} 點加碼（最多 {P['maxlots']} 口）；反向 BO 反手、13:30 平倉", bold=True)
         vol_line(m, info.get("vol"), atr)
+        if info.get("trial") == "mid":
+            m.line("🧪 試行規則：今天 09:15 方向不明 → 這筆建議不做（記帳追蹤中）", color="#D97706")
+        elif info.get("trial") == "pre":
+            m.line("🧪 試行規則：09:15 前的訊號不算（試行版從 09:15 起）", color="#D97706")
         if rev:
             pts = sum((px - x) * pos["d"] for x in pos["lots"]) - 3 * len(pos["lots"])
             m.kv(f"平{side(pos['d'])}單（約）", f"{len(pos['lots'])} 口・{pts:+,.0f} 點")
@@ -214,6 +256,10 @@ def run_live(dry: bool):
     except (OSError, ValueError):
         state = {}
     done = set(state.get(today, []))
+    pos915 = trial_pos(reg)
+    if pos915 is not None and "trial:card" not in done:
+        done.add("trial:card")
+        trial_push(reg, pos915, dry)
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     for _ in range(120):
@@ -281,7 +327,8 @@ def run_live(dry: bool):
         pend = info.get("pend")
         if pend and pend[0] == "sig" and f"momo:signal:{pend[2]}" not in done:
             done.add(f"momo:signal:{pend[2]}")
-            momo_push("signal", pend[2], {"dir": pend[1], "pos": info.get("pos"), "px": bars[pend[2]][3], "vol": vol}, reg["atr"], dry)
+            momo_push("signal", pend[2], {"dir": pend[1], "pos": info.get("pos"), "px": bars[pend[2]][3], "vol": vol,
+                                          "trial": "mid" if trial_mid(pos915) else "pre" if pend[2] < TRIAL_START else None}, reg["atr"], dry)
         for e in ev:
             key = f"{e['kind']}:{e['m']}"
             if key in done or e["kind"] == "entry":
@@ -306,6 +353,11 @@ def run_live(dry: bool):
         j[today] = {"plan": plan, "sl": sl, "events": ev, "pts": round(sum(e["pts"] for e in trades), 1)}
         mev = mo.sim(bars, reg["atr"], mo.LIVE, EXIT)
         j[today]["momo"] = {"events": mev, "pts": round(sum(e["pts"] for e in mev if e["kind"] == "exit"), 1)}
+        m30 = mo.sim(bars, reg["atr"], {**mo.LIVE, "start": TRIAL_START}, EXIT)
+        m30p = round(sum(e["pts"] for e in m30 if e["kind"] == "exit"), 1)
+        mid = trial_mid(pos915)
+        j[today]["trial"] = {"pos915": None if pos915 is None else round(pos915, 3), "mid": mid, "momo915": m30p,
+                             "pts": j[today]["pts"] if mid else m30p, "rule": "pos915 中間做 2:1、兩側做順勢（09:15 起）"}
         if iv:
             rev = rbl.live_events(bars, iv, reg["atr"], EXIT)
             j[today]["rebound"] = {"events": rev, "pts": round(sum(e["pts"] for e in rev if e["kind"] == "exit"), 1)}
