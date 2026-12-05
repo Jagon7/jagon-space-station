@@ -38,6 +38,9 @@
 第四輪（--v4，大盤濾網用哪個指數；夏普＝每日報酬年化）：
   只用櫃買指數比只用加權差（季線、只擋新倉：4 組平均夏普 0.95 vs 1.11）；「加權且櫃買都在季線上」最好（1.20，4 組基準都比只看加權好）；
   兩個都要＋跌破全出清：夏普 1.14、平均最大回撤 −42%（只看加權 −52%～−56%）
+⚠ 檢查日相位（cfg "off"）：以上各輪都用相位 0（第 0 天起每 5 天檢查），事後發現剛好是運氣好的一天；
+  換成其他相位（不同的週檢查日），加權＋櫃買都在季線上：年化 +29%～+52%（中位約 +37%）、夏普中位約 1.04、最大回撤 −38%～−57%（中位約 −46%）
+  → 實際期望值看中位數；試行版（momo_rotation_live.py）用週二收盤檢查：年化 +44%、回撤 −54%、夏普 1.19
 資料：data/research/yahoo_adj（fetch_yahoo_adj.py）、data/research/yahoo/_TWII.json、otc_index.json（fetch_otc_index.py）、size_etf.json（0050）
 輸出 data/research/momo_rotation.json；用法：python scripts/research_momo_rotation.py
 """
@@ -217,7 +220,7 @@ def is_check(cfg, t, t0):
     """這天收盤要不要做每週檢查（排名換股／限定日進出）"""
     wd = cfg.get("wd")
     if wd is None:
-        return (t - t0) % cfg.get("chk", 1) == 0
+        return (t - t0 + cfg.get("off", 0)) % cfg.get("chk", 1) == 0   # off：起點相位（每 5 個交易日檢查，起點不同結果差很多）
     if wd == "last":
         return bool(G["lastwd"][t])
     return G["wday"][t] == wd
