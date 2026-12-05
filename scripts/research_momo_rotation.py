@@ -35,7 +35,10 @@
         每天報酬週三最強（三段都是），但換股檢查日選週幾，在 4 組設定裡結果互相矛盾 → 不採用
   隔夜／盤中：動能股隔夜平均 +41bp、盤中 −5～−36bp（每個星期都一樣）→ 收盤買、隔天開盤賣，8 組比較有 6 組變好、平均年化 +3 個百分點
   不追過熱（離 20 日線 > 30% 不買）明顯變差；同產業上限沒幫助
-資料：data/research/yahoo_adj（fetch_yahoo_adj.py）、data/research/yahoo/_TWII.json、0050.TW.json
+第四輪（--v4，大盤濾網用哪個指數；夏普＝每日報酬年化）：
+  只用櫃買指數比只用加權差（季線、只擋新倉：4 組平均夏普 0.95 vs 1.11）；「加權且櫃買都在季線上」最好（1.20，4 組基準都比只看加權好）；
+  兩個都要＋跌破全出清：夏普 1.14、平均最大回撤 −42%（只看加權 −52%～−56%）
+資料：data/research/yahoo_adj（fetch_yahoo_adj.py）、data/research/yahoo/_TWII.json、otc_index.json（fetch_otc_index.py）、size_etf.json（0050）
 輸出 data/research/momo_rotation.json；用法：python scripts/research_momo_rotation.py
 """
 from __future__ import annotations
@@ -151,9 +154,27 @@ def feats():
     for i in range(60, len(tws)):
         ma60[i] = tws[i - 59:i + 1].mean()
     G["mkt"] = tws > ma60
+    # 櫃買指數（fetch_otc_index.py）、全股池等權指數（還原、乾淨價格）
+    try:
+        otc = {r[0]: r[4] for r in json.loads((DATA / "research" / "otc_index.json").read_text(encoding="utf-8"))}
+        ots = pd.Series([otc.get(d) for d in G["days"]], dtype=float).ffill().to_numpy()
+    except OSError:
+        ots = np.full(len(G["days"]), np.nan)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rr = C / np.roll(C, 1, axis=0) - 1
+    rr[0] = np.nan
+    rr[G["bad"]] = np.nan
+    ewr = np.nan_to_num(np.nanmean(np.where(G["val20"] >= 2e7, rr, np.nan), axis=1))   # 20 日均成交 ≥ 2 千萬的普通股等權
+    ew = np.cumprod(1 + ewr)
+    G["otc"], G["ew"] = ots, ew
+    for src, ser in (("tw", tws), ("otc", ots), ("ew", ew)):
+        for n in (20, 60, 120):
+            m = pd.Series(ser).rolling(n).mean().to_numpy()
+            G[f"bull_{src}{n}"] = ser > m
     for n in (20, 60, 120):
-        m = pd.Series(tws).rolling(n).mean().to_numpy()
-        G[f"bull{n}"] = tws > m
+        G[f"bull{n}"] = G[f"bull_tw{n}"]
+        G[f"bull_both{n}"] = G[f"bull_tw{n}"] & G[f"bull_otc{n}"]
+        G[f"bull_either{n}"] = G[f"bull_tw{n}"] | G[f"bull_otc{n}"]
     import datetime as _dt
     G["wday"] = np.array([_dt.date.fromisoformat(d).weekday() for d in G["days"]])
     wk = [tuple(_dt.date.fromisoformat(d).isocalendar()[:2]) for d in G["days"]]
@@ -206,7 +227,7 @@ def bull(cfg, t):
     m = cfg.get("mkt")
     if not m:
         return True
-    return bool(G[f"bull{cfg.get('mma', 60)}"][t])
+    return bool(G[f"bull_{cfg.get('msrc', 'tw')}{cfg.get('mma', 60)}"][t])
 
 
 def sim(cfg, seed=None):
@@ -312,7 +333,9 @@ def stats(eq, trades=None):
         yrs = len(ix) / 245
         cagr = (seg[-1] / seg[0]) ** (1 / yrs) - 1
         pk = np.maximum.accumulate(seg)
-        out[name] = {"cagr": round(cagr * 100, 1), "mdd": round(((seg / pk) - 1).min() * 100, 1)}
+        dr = seg[1:] / seg[:-1] - 1
+        sh = dr.mean() / dr.std() * np.sqrt(245) if dr.std() > 0 else 0.0
+        out[name] = {"cagr": round(cagr * 100, 1), "mdd": round(((seg / pk) - 1).min() * 100, 1), "sharpe": round(float(sh), 2)}
     yr = {}
     for y in sorted({d[:4] for d in ds}):
         ix = [i for i, d in enumerate(ds) if d[:4] == y]
@@ -517,6 +540,47 @@ def v3():
     return out
 
 
+def v4():
+    """第四輪：大盤濾網改用櫃買指數？（加權／櫃買／兩個都在均線上／任一個／全股池等權指數）× MA20／60／120"""
+    bases = [{"elig": "nh", "score": "r20", "N": 5, "H": 20, "K": 20, "ma": 0, "chk": 5},
+             {"elig": "nh", "score": "r20", "N": 5, "H": 10, "K": 20, "ma": 0, "chk": 5},
+             {"elig": "nh", "score": "r20", "N": 3, "H": 10, "K": 12, "ma": 0, "chk": 5},
+             {"elig": "nh", "score": "rs", "N": 3, "H": 20, "K": 12, "ma": 0, "chk": 5}]
+    t0 = next(i for i, d in enumerate(G["days"]) if d >= START)
+    sl = slice(t0, None)
+    tw, ot = G["bull_tw60"][sl], G["bull_otc60"][sl]
+    print(f"■ 季線多頭的天數比例（{START} 起）：加權 {tw.mean() * 100:.0f}%、櫃買 {ot.mean() * 100:.0f}%、全股池等權 {G['bull_ew60'][sl].mean() * 100:.0f}%；"
+          f"加權多頭但櫃買空頭 {(tw & ~ot).mean() * 100:.0f}%、櫃買多頭但加權空頭 {(~tw & ot).mean() * 100:.0f}%")
+    cfgs = []
+    for i, b in enumerate(bases):
+        cfgs.append({**b, "base": i, "mkt": False, "mma": 60, "msrc": "tw", "px": "open"})
+        for mkt, src, n, px in itertools.product((True, "exit"), ("tw", "otc", "both", "either", "ew"), (20, 60, 120), ("open", "mix")):
+            if px == "mix" and (mkt is True or n != 60):
+                continue
+            cfgs.append({**b, "base": i, "mkt": mkt, "mma": n, "msrc": src, "px": px})
+    with Pool(os.cpu_count() or 2) as pool:
+        res = pool.map(_job, cfgs, chunksize=2)
+    rows = [{**c, **s} for c, s in res]
+    SRC = {"tw": "加權", "otc": "櫃買", "both": "加權且櫃買", "either": "加權或櫃買", "ew": "全股池等權"}
+    print("■ 每組：三段 年化%／最大回撤%／夏普｜全期；最後是 4 組基準的平均")
+    keyf = lambda r: (r["mkt"], r["msrc"], r["mma"], r["px"])  # noqa: E731
+    groups = {}
+    for r in rows:
+        groups.setdefault(keyf(r), []).append(r)
+    summ = []
+    for k, rs in groups.items():
+        mkt, src, n, px = k
+        tag = "不濾" if not mkt else f"{SRC[src]} MA{n} {'只擋新倉' if mkt is True else '跌破全出清'}{'、收盤買開盤賣' if px == 'mix' else ''}"
+        avg = lambda f: st.mean(f(r) for r in rs)  # noqa: E731
+        line = (f"  {tag}：平均全期年化 {avg(lambda r: r['all']['cagr']):+.0f}%、回撤 {avg(lambda r: r['all']['mdd']):.0f}%、夏普 {avg(lambda r: r['all']['sharpe']):.2f}"
+                f"｜三段夏普 " + "/".join(f"{avg(lambda r, p=p: r[p]['sharpe']):.2f}" for p, _, _ in PARTS)
+                + "｜各基準夏普 " + "/".join(f"{r['all']['sharpe']:.2f}" for r in sorted(rs, key=lambda r: r["base"])))
+        summ.append((avg(lambda r: r["all"]["sharpe"]), line))
+    for _, line in sorted(summ, key=lambda x: -x[0]):
+        print(line)
+    return rows
+
+
 def _clean(o):
     if isinstance(o, dict):
         return {k: _clean(v) for k, v in o.items()}
@@ -528,7 +592,11 @@ def _clean(o):
 
 
 if __name__ == "__main__":
-    if "--v3" in sys.argv:   # 第三輪（星期效應、大盤、產業上限）；結果另存
+    if "--v4" in sys.argv:
+        load()
+        r4 = v4()
+        (DATA / "research" / "momo_rotation_v4.json").write_text(json.dumps(_clean({"v4": r4}), ensure_ascii=False), encoding="utf-8")
+    elif "--v3" in sys.argv:   # 第三輪（星期效應、大盤、產業上限）；結果另存
         load()
         wk = weekday_study()
         r3 = v3()
