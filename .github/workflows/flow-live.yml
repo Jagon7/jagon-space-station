@@ -45,13 +45,25 @@ jobs:
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Order-flow watch list (1-min BVC of top-120 stocks → Telegram, trial)
+        if: always()
+        run: |
+          set -o pipefail
+          TZ=Asia/Taipei python3 -u scripts/build_of_watch.py 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+        continue-on-error: true
+        env:
+          SHIOAJI_API_KEY: ${{ secrets.SHIOAJI_API_KEY }}
+          SHIOAJI_SECRET_KEY: ${{ secrets.SHIOAJI_SECRET_KEY }}
+          JSS_DATA_DIR: ./data
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Save day result
         if: always()
         run: |
           rm -f shioaji.log
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/flow/ 2>/dev/null || exit 0
+          git add data/flow/ data/strategy/of_daily.json data/strategy/of_watch.json 2>/dev/null; git add data/flow/ 2>/dev/null || exit 0
           git diff --staged --quiet && exit 0
           git commit -m "data: flow $(TZ=Asia/Taipei date +%Y-%m-%d)"
           for i in 1 2 3 4 5; do
