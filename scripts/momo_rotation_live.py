@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""
+動能輪動（試行）：每天收盤後更新紙上投組，每週二收盤做換股檢查 → Telegram
+
+規則（回測 scripts/research_momo_rotation.py；買高賣更高、換到動能更強的）：
+  股池：普通股（4 碼、不含 0 開頭 ETF）、收盤 ≥ 10 元、20 日平均成交金額 ≥ 1 億
+  資格：最近 5 個交易日內收盤創 250 日新高，而且收盤在 50 日線上
+  排名：近 20 個交易日漲幅（還原權息）
+  持股 5 檔等權；收盤決定 → 隔天開盤成交（開盤漲停買不到 → 換下一檔）
+  賣出：持有滿 20 個交易日；或每週二收盤檢查時掉出前 20 名（週二休市就用那週下一個交易日）
+  補進：有空位、而且加權指數和櫃買指數都在 60 日線（季線）上才買新股；跌破不強制出清，持股照上面規則出場
+  成本：手續費 0.1425% × 6 折（買賣各一次）＋證交稅 0.3%
+回測（2012/1～2026/12，大台股、還原權息；Yahoo 只有現在還掛牌的股票 → 有存活者偏差）：
+  週二檢查：年化 +44%、最大回撤 −54%、夏普 1.19；但檢查日不同（10 種起點）年化 +29～+52%、中位 +37%，夏普中位 1.04，
+  最大回撤 −38～−57%（中位 −46%）；同一批合格股票隨機挑約 +16% → 先試行、記帳，累積實際結果
+資料：價格用 data/research/yahoo_adj（本機）或 data/research/momo_px.json.gz（精簡快取，Actions 用 actions/cache 保存）打底，
+      之後用 data/daily 官方漲跌接上（除權息不會跳）；加權＝data/research/yahoo/_TWII.json＋每日行情的指數；櫃買＝otc_index.json
+狀態：data/strategy/momo_rotation_live.json（紙上投組、待成交單、成交紀錄、淨值）
+用法：python scripts/momo_rotation_live.py [--dry-run] [--no-push] [--start 2026-09-01]（--start：從那天開始重播，用來檢查）
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import os
+import statistics as st
+import sys
+from datetime import date, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
+STATE = DATA / "strategy" / "momo_rotation_live.json"
+CACHE = DATA / "research" / "momo_px.json.gz"
+TPE = timezone(timedelta(hours=8))
+N, H, K, LIQ, PMIN, NHW, NHR, MA_LEN, R_LEN, MKT_MA = 5, 20, 20, 1e8, 10.0, 250, 5, 50, 20, 60
+CHECK_WD = 1   # 週二
+FEE, TAX = 0.001425 * 0.6, 0.003
+KEEP = NHW + NHR + 60   # 快取保留天數
+
+
+def _load(p: Path, default=None):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def dailies() -> list[tuple[str, dict]]:
+    out = []
+    for f in sorted((DATA / "daily").glob("20*.json")):
+        j = _load(f, {}) or {}
+        if j.get("q") and not j.get("partial"):
+            out.append((f.stem, j))
+    return out
+
+
+def series(days: list[tuple[str, dict]]) -> dict:
+    """{代號: [(日期, 還原收盤, 成交金額)]}，打底＋官方漲跌接上"""
+    codes = {c for c in days[-1][1]["q"] if len(c) == 4 and c.isdigit() and c[0] != "0"}
+    ydir = DATA / "research" / "yahoo_adj"
+    use_y = ydir.exists() and any(ydir.glob("*.json"))
+    cache = {}
+    if not use_y and CACHE.exists():
+        try:
+            cache = json.loads(gzip.decompress(CACHE.read_bytes()))
+        except (OSError, ValueError):
+            cache = {}
+    d0 = days[max(0, len(days) - 20)][0]   # 這天之後一律用官方行情接（Yahoo 最近幾天常缺或不準）
+    out = {}
+    for c in codes:
+        base = []
+        if use_y:
+            j = _load(ydir / f"{c}.json", {}) or {}
+            base = [(r[0], r[6], r[4] * (r[5] or 0)) for r in j.get("d", []) if all(r[1:5]) and r[6] and r[0] < d0][-KEEP:]
+        elif c in cache:
+            base = [tuple(r) for r in cache[c] if r[0] < d0]
+        if not base:
+            continue
+        last, lvl = base[-1][0], base[-1][1]
+        s = list(base)
+        for d, j in days:
+            if d <= last:
+                continue
+            v = j["q"].get(c)
+            if not v or not v[5]:
+                continue
+            close, chg = v[5], v[6] or 0
+            prev = close - chg
+            if prev > 0 and abs(close / prev - 1) < 0.105:
+                lvl = lvl * close / prev
+            s.append((d, lvl, v[8] or 0))
+        out[c] = s[-KEEP:]
+    try:
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        CACHE.write_bytes(gzip.compress(json.dumps({c: [[d, round(a, 4), round(v)] for d, a, v in s] for c, s in out.items()},
+                                                   separators=(",", ":")).encode()))
+    except OSError:
+        pass
+    return out
+
+
+def market(days: list[tuple[str, dict]]) -> dict:
+    """{日期: (加權, 加權 MA60, 櫃買, 櫃買 MA60)}"""
+    tw = {r[0]: r[4] for r in (_load(DATA / "research" / "yahoo" / "_TWII.json", {}) or {}).get("d", []) if r[4]}
+    for d, j in days:
+        ix = j.get("ix")
+        if isinstance(ix, list) and ix and ix[0]:
+            tw[d] = ix[0]
+    otc = {r[0]: r[4] for r in (_load(DATA / "research" / "otc_index.json", []) or [])}
+    out = {}
+    for name, ser in (("tw", tw), ("otc", otc)):
+        ks = sorted(ser)
+        for i, d in enumerate(ks):
+            if i >= MKT_MA - 1:
+                out.setdefault(d, {})[name] = (ser[d], st.mean(ser[x] for x in ks[i - MKT_MA + 1:i + 1]))
+    return out
+
+
+def rank(px: dict, q: dict, d: str) -> list[dict]:
+    """第 d 天收盤：資格內依 20 日漲幅排序"""
+    rows = []
+    for c, s in px.items():
+        if not s or s[-1][0] < d:
+            continue
+        i = next((k for k in range(len(s) - 1, -1, -1) if s[k][0] == d), None)
+        if i is None or i < NHW + NHR or i < R_LEN:
+            continue
+        v = q.get(c)
+        if not v or not v[5] or v[5] < PMIN:
+            continue
+        cl = [x[1] for x in s[:i + 1]]
+        val20 = st.mean(x[2] for x in s[i - 19:i + 1])
+        if val20 < LIQ or cl[-1] <= st.mean(cl[-MA_LEN:]):
+            continue
+        nh = any(cl[-1 - k] > max(cl[-1 - k - NHW:-1 - k]) for k in range(NHR))
+        if not nh:
+            continue
+        rows.append({"code": c, "name": v[0], "r20": cl[-1] / cl[-1 - R_LEN] - 1, "close": v[5], "val20": val20,
+                     "newHighToday": cl[-1] > max(cl[-1 - NHW:-1])})
+    rows.sort(key=lambda r: -r["r20"])
+    for k, r in enumerate(rows, 1):
+        r["rank"] = k
+    return rows
+
+
+def step(state: dict, d: str, q: dict, ti: int, px: dict, mk: dict) -> dict:
+    """處理第 d 天：開盤成交前一天的單 → 收盤估值 → 收盤決定明天的單；回傳這天發生的事"""
+    ev = {"date": d, "filled": [], "sold": [], "skipped": []}
+    pend = state.get("pending") or {}
+    # 1 開盤：先賣後買
+    for o in pend.get("sell", []):
+        p = state["pos"].pop(o["code"], None)
+        v = q.get(o["code"])
+        if not p:
+            continue
+        if v and v[2] and v[5]:
+            prev = v[5] - (v[6] or 0)
+            val = p["val"] * (v[2] / prev if prev > 0 else 1)
+        else:
+            val = p["val"]   # 停牌：用昨收估
+        cash_in = val * (1 - FEE - TAX)
+        state["cash"] += cash_in
+        ret = cash_in / p["cost"] - 1
+        t = {"code": o["code"], "name": p["name"], "in": p["date"], "out": d, "days": ti - p["ti"], "ret": round(ret * 100, 2), "why": o["why"]}
+        state["trades"].append(t)
+        ev["sold"].append(t)
+    total = state["cash"] + sum(p["val"] for p in state["pos"].values())
+    slots = N - len(state["pos"])
+    for o in pend.get("buy", []):
+        if slots <= 0:
+            break
+        c = o["code"]
+        v = q.get(c)
+        if c in state["pos"] or not v or not v[2] or not v[5]:
+            continue
+        prev = v[5] - (v[6] or 0)
+        if prev > 0 and v[2] >= prev * 1.095:
+            ev["skipped"].append({"code": c, "name": v[0], "why": "開盤漲停"})
+            continue
+        amt = min(state["cash"], total / N)
+        if amt <= total * 0.01:
+            break
+        state["cash"] -= amt
+        state["pos"][c] = {"name": v[0], "date": d, "ti": ti, "open": v[2], "cost": amt, "val": amt * (1 - FEE) * v[5] / v[2]}
+        ev["filled"].append({"code": c, "name": v[0], "open": v[2]})
+        slots -= 1
+    # 2 收盤估值（買進當天已用收盤估過）
+    new = {x["code"] for x in ev["filled"]}
+    for c, p in state["pos"].items():
+        v = q.get(c)
+        if c in new or not v or not v[5]:
+            continue
+        prev = v[5] - (v[6] or 0)
+        if prev > 0:
+            p["val"] *= v[5] / prev
+    nav = state["cash"] + sum(p["val"] for p in state["pos"].values())
+    state["nav"].append([d, round(nav, 5)])
+    # 3 收盤決定
+    rows = rank(px, q, d)
+    top = {r["code"] for r in rows[:K]}
+    dd = date.fromisoformat(d)
+    wk = f"{dd.isocalendar()[0]}-W{dd.isocalendar()[1]:02d}"
+    check = dd.weekday() >= CHECK_WD and state.get("checkWeek") != wk
+    if check:
+        state["checkWeek"] = wk
+    m = mk.get(d, {})
+    tw, ot = m.get("tw"), m.get("otc")
+    if ot is None:   # 櫃買還沒更新：用最近一天
+        last = max((x for x in mk if x <= d and "otc" in mk[x]), default=None)
+        ot = mk[last]["otc"] if last else None
+        ev["otcStale"] = last
+    bull = bool(tw and ot and tw[0] > tw[1] and ot[0] > ot[1])
+    sells = []
+    for c, p in state["pos"].items():
+        held = ti - p["ti"]
+        if held >= H:
+            sells.append({"code": c, "why": f"持有滿 {H} 天"})
+        elif check and c not in top:
+            r = next((x["rank"] for x in rows if x["code"] == c), None)
+            sells.append({"code": c, "why": f"週檢查掉出前 {K}（{'第 ' + str(r) + ' 名' if r else '已不符合資格'}）"})
+    free = N - len(state["pos"]) + len(sells)
+    buys = []
+    if free > 0 and bull:
+        sold = {s["code"] for s in sells}
+        buys = [{"code": r["code"]} for r in rows if r["code"] not in state["pos"] or r["code"] in sold]
+        buys = [b for b in buys if b["code"] not in state["pos"]][:free + 5]
+    state["pending"] = {"date": d, "sell": sells, "buy": buys, "free": free}
+    ev.update({"check": check, "bull": bull, "tw": tw, "otc": ot, "rows": rows[:K], "sells": sells, "buys": buys, "free": free, "nav": nav})
+    return ev
+
+
+def card(state: dict, ev: dict, q: dict, dry: bool):
+    from line_flex import Msg
+    d = ev["date"]
+    nxt = "下一個交易日開盤"
+    title = ("【測試】" if dry else "") + ("🚀 動能輪動（試行）週檢查" if ev["check"] else "🚀 動能輪動（試行）")
+    nav0 = state["nav"][0][1] if state["nav"] else 1
+    m = Msg(title, f"{d[5:].replace('-', '/')} 收盤・紙上投組淨值 {ev['nav'] / nav0 * 100 - 100:+.1f}%（{state['nav'][0][0][5:].replace('-', '/')} 起）", accent="#7C3AED")
+    m.line("✅ 規則：最近 5 天創一年新高、站上 50 日線、20 日均成交 ≥ 1 億的股票，依 20 日漲幅排名，持有前 5 名；"
+           f"持有滿 {H} 天或每週二檢查掉出前 {K} 名就賣；加權和櫃買都在季線上才買新股（跌破不強制賣）；收盤決定、{nxt}成交", bold=True)
+    tw, ot = ev["tw"], ev["otc"]
+    if tw and ot:
+        f = lambda x: f"{x[0]:,.0f}（季線 {x[1]:,.0f}，{'上' if x[0] > x[1] else '下'}）"  # noqa: E731
+        m.kv("大盤", f"加權 {f(tw)}・櫃買 {f(ot)}" + ("" if not ev.get("otcStale") else f"（櫃買用 {ev['otcStale'][5:]} 的資料）"),
+             color="#16A34A" if ev["bull"] else "#DC2626")
+        m.kv("狀態", "多頭：可以買新股" if ev["bull"] else "非多頭：不買新股，持股照規則出場")
+    if ev["sold"] or ev["filled"] or ev["skipped"]:
+        m.section("今天開盤成交")
+        for t in ev["sold"]:
+            m.stock(t["name"], t["code"], f"賣 {t['ret']:+.1f}%", f"{t['days']} 天", up=t["ret"] > 0, sub=t["why"])
+        for t in ev["filled"]:
+            m.stock(t["name"], t["code"], "買進", f"開盤 {t['open']:g}")
+        for t in ev["skipped"]:
+            m.line(f"⏭ {t['name']} {t['code']}：{t['why']}，改買下一檔", color="#64748B")
+    m.section(f"持股（{len(state['pos'])}/{N}）")
+    rk = {r["code"]: r["rank"] for r in ev["rows"]}
+    sell_codes = {s["code"]: s["why"] for s in ev["sells"]}
+    if not state["pos"]:
+        m.line("空手")
+    for c, p in sorted(state["pos"].items(), key=lambda kv: kv[1]["date"]):
+        ret = p["val"] / p["cost"] - 1
+        held = ev["ti"] - p["ti"]
+        sub = f"{p['date'][5:].replace('-', '/')} 買・第 {held} 天・排名 {rk.get(c, f'{K} 名外')}"
+        if c in sell_codes:
+            sub += f"・明天賣：{sell_codes[c]}"
+        m.stock(p["name"], c, f"{ret * 100:+.1f}%", f"{held}/{H} 天", up=ret > 0, sub=sub)
+    if ev["buys"] and ev["free"] > 0:
+        m.section(f"{nxt}買進（{ev['free']} 檔）")
+        for k, b in enumerate(ev["buys"]):
+            r = next((x for x in ev["rows"] if x["code"] == b["code"]), None)
+            v = q.get(b["code"]) or [""]
+            lab = "買" if k < ev["free"] else "備位"
+            m.stock(v[0], b["code"], f"20 日 {r['r20'] * 100:+.0f}%" if r else "", lab,
+                    sub=(f"收盤 {r['close']:g}・日均 {r['val20'] / 1e8:.1f} 億" + ("・今天創新高" if r["newHighToday"] else "")) if r else "")
+        m.line("開盤漲停買不到就換備位；每檔資金＝總淨值 ÷ 5", color="#64748B")
+    elif ev["free"] > 0 and not ev["bull"]:
+        m.line(f"有 {ev['free']} 個空位，但大盤不是多頭 → 不買", color="#64748B")
+    if ev["check"]:
+        m.section(f"本週動能前 {K} 名")
+        m.line("、".join(f"{r['rank']}.{r['name']}{r['r20'] * 100:+.0f}%" for r in ev["rows"]) or "沒有符合資格的股票")
+    tr = state["trades"]
+    if tr:
+        m.kv("試行累計", f"{len(tr)} 筆・勝率 {sum(t['ret'] > 0 for t in tr) / len(tr) * 100:.0f}%・每筆平均 {st.mean(t['ret'] for t in tr):+.1f}%")
+    m.note("回測 2012～2026：週二檢查年化 +44%、最大回撤 −54%、夏普 1.19；換不同檢查日年化 +29～+52%（中位 +37%）、回撤 −38～−57%；"
+           "同一批股票隨機挑約 +16%。單筆勝率只有 4 成多，靠少數大賺撐起來；有存活者偏差，實際會比較差。紙上試行、不會下單")
+    return m
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="不推播、不存檔")
+    ap.add_argument("--no-push", action="store_true")
+    ap.add_argument("--start", help="從這天開始重播（覆蓋狀態，配合 --dry-run 檢查）")
+    a = ap.parse_args()
+    days = dailies()
+    if not days:
+        print("沒有每日行情")
+        return 1
+    state = _load(STATE, None)
+    if a.start or not state:
+        start = a.start or days[-1][0]
+        state = {"start": start, "cash": 1.0, "pos": {}, "pending": {}, "trades": [], "nav": [], "lastRun": None, "checkWeek": None}
+        todo = [x for x in days if x[0] >= start]
+    else:
+        todo = [x for x in days if x[0] > (state.get("lastRun") or "")]
+    if not todo:
+        print(f"{days[-1][0]} 已處理過")
+        return 0
+    px = series(days)
+    mk = market(days)
+    idx = {d: i for i, (d, _) in enumerate(days)}
+    ev = None
+    for d, j in todo:
+        ev = step(state, d, j["q"], idx[d], px, mk)
+        ev["ti"] = idx[d]
+        state["lastRun"] = d
+        print(f"{d}：淨值 {ev['nav']:.4f}，持股 {len(state['pos'])}，賣 {[s['code'] for s in ev['sells']]}，買 {[b['code'] for b in ev['buys'][:ev['free']]]}"
+              f"{'（週檢查）' if ev['check'] else ''}{'' if ev['bull'] else '（非多頭）'}")
+    first = len(state["nav"]) == len(todo)
+    act = ev["check"] or ev["sold"] or ev["filled"] or ev["sells"] or (ev["buys"] and ev["free"] > 0) or first
+    if act:
+        m = card(state, ev, days[-1][1]["q"], a.dry_run)
+        print(m.text())
+        if not (a.dry_run or a.no_push):
+            import notify
+            notify.send_telegram(m)
+    if not a.dry_run:
+        state["trades"] = state["trades"][-500:]
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(state, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    rc = main()
+    sys.stdout.flush()
+    sys.exit(rc)
