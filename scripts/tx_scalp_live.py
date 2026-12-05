@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_tx_momo as mo  # noqa: E402
+import tx_rebound_live as rbl  # noqa: E402
 import research_tx_scalp as rs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -162,6 +163,30 @@ def momo_push(kind, m, info, atr, dry):
         notify.send_telegram(m)
 
 
+def rebound_push(e, atr, dry):
+    """開盤下殺量縮反彈（tx_rebound_live.py）：訊號、出場推 Telegram"""
+    from line_flex import Msg
+    import notify
+    t = "【測試】" if dry else ""
+    if e["kind"] == "signal":
+        m = Msg(t + "🔁 台指期開盤下殺量縮反彈：做多 1 口", f"{hm(e['m'])} 5 分 K 收盤站上前一根高點・{hm(e['m'] + 1)} 開盤進場", accent="#DC2626")
+        m.line(f"✅ 進場條件：開盤後殺低 ≥ {rbl.RISE} ATR、最後連續 3 根以上創新低且加權指數量縮到 6 成以下，5 分 K 收盤站上前一根高點 → 下一分鐘開盤做多；"
+               f"停損當天最低 −1 點（約 {e['stop']:,.0f}）；13:30 收盤平倉", bold=True)
+        m.kv("參考價", f"{e['px']:,.0f}（下一分鐘開盤進）")
+        m.kv("停損", f"{e['stop']:,.0f}（約 {e['px'] - e['stop']:,.0f} 點；超過 {rbl.MAX_RISK} ATR＝{rbl.MAX_RISK * atr:,.0f} 點就不做）")
+        m.note("回測 2020 起約 58 筆（一年 5～12 筆），7 年 6 年賺；附近參數 48 組有 44 組三段都賺；不看量的版本全部虧。只查行情，不會下單")
+    elif e["kind"] == "skip":
+        m = Msg(t + "⏸ 開盤下殺量縮反彈：這次不做", f"{hm(e['m'])}・{e['why']}", accent="#64748B")
+    elif e["kind"] == "exit":
+        m = Msg(t + f"{'✅' if e['pts'] > 0 else '❌'} 開盤下殺量縮反彈：{e['why']}出場", f"{hm(e['m'])}・{e['pts']:+,.0f} 點（含成本）", accent="#64748B")
+        m.kv("出場價（約）", f"{e['px']:,.0f}")
+    else:
+        return
+    print(m.text())
+    if not dry:
+        notify.send_telegram(m)
+
+
 def run_live(dry: bool):
     import shioaji as sj
     from tx_regime_live import bars_today
@@ -199,6 +224,13 @@ def run_live(dry: bool):
             pass
         time.sleep(1)
     c = api.Contracts.Futures.TXF.TXFR1
+    tse = None
+    try:   # 加權指數（開盤下殺量縮反彈要用現貨分鐘量）
+        from fetch_index_vol_sj import pick
+        tse = pick(api.Contracts.Indexs.TSE, ("發行量加權股價指數", "加權指數", "臺灣加權指數"), ("001", "TSE001"))[0]
+    except Exception as e:  # noqa: BLE001
+        log(f"加權指數合約找不到（開盤下殺量縮反彈不跑）：{e}")
+    iv: dict = {}
     try:   # 盤中波動換算表（過去 120 天）：推播參考用
         import research_tx_regime as rr
         calib = mo.vol_calib(rr.load_dir(DATA / "futures" / "day"), today)
@@ -219,6 +251,22 @@ def run_live(dry: bool):
             time.sleep(10)
             continue
         n_done = len(done)
+        if tse is not None and upto <= rbl.WINDOW * 5 + 5:   # 指數量只需要 09:45 前
+            try:
+                k = api.kbars(contract=tse, start=today, end=today)
+                raw = [((datetime.fromtimestamp(ts / 1e9, timezone.utc).hour - 9) * 60 + datetime.fromtimestamp(ts / 1e9, timezone.utc).minute, float(v))
+                       for ts, v in zip(k.ts, k.Volume)]
+                sh = 1 if raw and min(m_ for m_, _ in raw) == 1 else 0   # 永豐 K 棒時間是結束時間 → 往前移 1 分（同 fetch_index_vol_sj）
+                iv = {m_ - sh + 15: v for m_, v in raw if 0 <= m_ - sh <= 271}
+            except Exception as e:  # noqa: BLE001
+                log(f"加權指數量抓取失敗：{e}")
+        if iv:
+            for e in rbl.live_events(bars, iv, reg["atr"], min(upto, EXIT)):
+                key = f"reb:{e['kind']}:{e['m']}"
+                if key in done or e["kind"] == "entry":
+                    continue
+                done.add(key)
+                rebound_push(e, reg["atr"], dry)
         ev, pos = events(bars, plan, sl, min(upto, EXIT)) if scalp else ([], None)
         info = {}
         vol = mo.vol_now(bars, min(upto, EXIT), calib, reg["atr"]) if calib else None
@@ -258,6 +306,9 @@ def run_live(dry: bool):
         j[today] = {"plan": plan, "sl": sl, "events": ev, "pts": round(sum(e["pts"] for e in trades), 1)}
         mev = mo.sim(bars, reg["atr"], mo.LIVE, EXIT)
         j[today]["momo"] = {"events": mev, "pts": round(sum(e["pts"] for e in mev if e["kind"] == "exit"), 1)}
+        if iv:
+            rev = rbl.live_events(bars, iv, reg["atr"], EXIT)
+            j[today]["rebound"] = {"events": rev, "pts": round(sum(e["pts"] for e in rev if e["kind"] == "exit"), 1)}
         JOURNAL.write_text(json.dumps(j, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
 
