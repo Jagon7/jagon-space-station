@@ -29,6 +29,12 @@
   代表組合：新高資格＋20 日漲幅排名＋大盤 > MA60、5 檔、每週掉出前 20 就換、最多抱 20 天：
     年化 +43／+60／+63%（同池隨機挑 +8／+20／+14%），最大回撤 −42／−46／−50%，2020 年 +416% 拉高平均、2022 年 −33%；
     兩次各約 21 個月沒創新高（2018/9→2020/6、2021/8→2023/5）；每筆 +3.1%、勝率 43%（少數大賺撐起來）
+第三輪（--v3，4 組基準設定各測一遍）：
+  大盤：季線（MA60）比 MA20／MA120 好；「跌破季線全出清」和「只擋新倉」平均年化差不多（約 43% vs 45%），回撤小一點（約 −52% vs −56%），空手約 32% 的時間
+  星期：每週最低收盤常在週一、最高在週五 → 是上漲漂移造成的假象（任何連續 5 天都是第 1 天最低、第 5 天最高的機率最大）；
+        每天報酬週三最強（三段都是），但換股檢查日選週幾，在 4 組設定裡結果互相矛盾 → 不採用
+  隔夜／盤中：動能股隔夜平均 +41bp、盤中 −5～−36bp（每個星期都一樣）→ 收盤買、隔天開盤賣，8 組比較有 6 組變好、平均年化 +3 個百分點
+  不追過熱（離 20 日線 > 30% 不買）明顯變差；同產業上限沒幫助
 資料：data/research/yahoo_adj（fetch_yahoo_adj.py）、data/research/yahoo/_TWII.json、0050.TW.json
 輸出 data/research/momo_rotation.json；用法：python scripts/research_momo_rotation.py
 """
@@ -40,6 +46,7 @@ import json
 import os
 import random
 import statistics as st
+import sys
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -144,6 +151,22 @@ def feats():
     for i in range(60, len(tws)):
         ma60[i] = tws[i - 59:i + 1].mean()
     G["mkt"] = tws > ma60
+    for n in (20, 60, 120):
+        m = pd.Series(tws).rolling(n).mean().to_numpy()
+        G[f"bull{n}"] = tws > m
+    import datetime as _dt
+    G["wday"] = np.array([_dt.date.fromisoformat(d).weekday() for d in G["days"]])
+    wk = [tuple(_dt.date.fromisoformat(d).isocalendar()[:2]) for d in G["days"]]
+    G["week"] = wk
+    G["lastwd"] = np.array([i == len(wk) - 1 or wk[i + 1] != wk[i] for i in range(len(wk))])
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from research_new_high import sector_map
+        sm = sector_map()
+        sec = {v: i for i, v in enumerate(sorted(set(sm.values())))}
+        G["sec"] = np.array([sec.get(sm.get(c), -1 - i) for i, c in enumerate(G["codes"])])   # 沒產業的各自一類
+    except Exception:  # noqa: BLE001
+        G["sec"] = -1 - np.arange(len(G["codes"]))
 
 
 def score_of(kind, t):
@@ -169,60 +192,111 @@ def ranked(cfg, t, rnd=None):
     return list(idx[np.argsort(-sc)])
 
 
+def is_check(cfg, t, t0):
+    """這天收盤要不要做每週檢查（排名換股／限定日進出）"""
+    wd = cfg.get("wd")
+    if wd is None:
+        return (t - t0) % cfg.get("chk", 1) == 0
+    if wd == "last":
+        return bool(G["lastwd"][t])
+    return G["wday"][t] == wd
+
+
+def bull(cfg, t):
+    m = cfg.get("mkt")
+    if not m:
+        return True
+    return bool(G[f"bull{cfg.get('mma', 60)}"][t])
+
+
 def sim(cfg, seed=None):
-    """回傳 (每日權益 dict, 交易 list)"""
+    """回傳 (每日權益 dict, 交易 list)
+    cfg：elig score N H K ma mkt（False／True＝只擋新倉／"exit"＝跌破就全部出清）mma（大盤均線天數）
+         chk（每幾天檢查排名）或 wd（每週星期幾收盤檢查：0～4、"last"＝每週最後一個交易日）
+         weekly（True＝所有進出都只在檢查日；False＝持有滿 H 天當天就賣、有空位隔天就補）
+         px（"open"＝隔天開盤成交、"close"＝當天收盤成交）stall trail seccap（同產業最多幾檔）ext（離 20 日線超過就不買）"""
     days, O, C, Cf = G["days"], G["O"], G["C"], G["Cf"]
     rnd = random.Random(seed) if seed is not None else None
     N, H, K, MA = cfg["N"], cfg["H"], cfg["K"], cfg["ma"]
-    chk, stall, trail = cfg.get("chk", 1), cfg.get("stall", False), cfg.get("trail", 0)
+    stall, trail = cfg.get("stall", False), cfg.get("trail", 0)
+    weekly, at_close = cfg.get("weekly", False), cfg.get("px", "open") == "close"
+    mix = cfg.get("px") == "mix"   # 收盤買、隔天開盤賣（台股隔夜漲、盤中跌：買在收盤吃隔夜，賣在開盤避開盤中）
+    seccap, ext = cfg.get("seccap", 0), cfg.get("ext", 0)
     t0 = next(i for i, d in enumerate(days) if d >= START)
-    cash, pos = 1.0, {}     # pos: s → [股數(以還原價計), 進場 t, 進場價]
+    cash, pos = 1.0, {}     # pos: s → [股數(以還原價計), 進場 t, 進場價, 持有期間最高收盤]
     eq, trades = {}, []
     pend_buy, pend_sell = [], []
-    for t in range(t0, len(days)):
-        # 1 開盤：先賣後買
-        for s in pend_sell:
+
+    def execute(t, sells, buys, price):
+        nonlocal cash
+        for s in sells:
             if s in pos:
-                px = O[t, s] if not np.isnan(O[t, s]) else Cf[t - 1, s]
+                px = price(t, s)
+                if np.isnan(px):
+                    px = Cf[t - 1, s]
                 sh, t_in, p_in, _ = pos.pop(s)
                 cash += sh * px * (1 - COST)
                 trades.append((days[t_in], days[t], G["codes"][s], px / p_in * (1 - COST) - 1, t - t_in))
-        if pend_buy:
-            slots = N - len(pos)
-            total = cash + sum(sh * Cf[t - 1, s] for s, (sh, *_) in pos.items())
-            for s in pend_buy:
+        if buys:
+            slots = N - len(pos) + (len(pend_sell) if mix else 0)
+            ref = t if (at_close or mix) else t - 1
+            total = cash + sum(sh * Cf[ref, s] for s, (sh, *_) in pos.items())
+            secs = [G["sec"][s] for s in pos]
+            for s in buys:
                 if slots <= 0:
                     break
-                o, pc = O[t, s], C[t - 1, s]
-                if np.isnan(o) or np.isnan(pc) or s in pos or o >= pc * 1.095:   # 開盤漲停買不到
+                o, pc = price(t, s), C[t - 1, s]
+                if np.isnan(o) or np.isnan(pc) or s in pos or o >= pc * 1.095:   # 漲停買不到
                     continue
-                amt = min(cash, total / N)
+                if seccap and secs.count(G["sec"][s]) >= seccap:
+                    continue
+                amt = total / N if mix else min(cash, total / N)   # mix：賣單隔天開盤才成交，先用交割前的資金
                 if amt <= 0:
                     break
                 pos[s] = [amt / o, t, o, o]
+                secs.append(G["sec"][s])
                 cash -= amt
                 slots -= 1
+
+    for t in range(t0, len(days)):
+        if not at_close and (pend_sell or pend_buy):   # mix 時這裡只剩賣單
+            execute(t, pend_sell, pend_buy, lambda tt, s: O[tt, s])
         pend_buy, pend_sell = [], []
-        # 2 收盤：權益
-        eq[days[t]] = cash + sum(sh * Cf[t, s] for s, (sh, *_) in pos.items())
         if t == len(days) - 1:
+            eq[days[t]] = cash + sum(sh * Cf[t, s] for s, (sh, *_) in pos.items())
             break
-        # 3 收盤後決定明天
+        # 收盤後（或收盤前一刻）決定
+        check = is_check(cfg, t, t0)
         order = ranked(cfg, t, rnd)
-        top = set(order[:K]) if K and rnd is None and (t - t0) % chk == 0 else None   # 隨機版只比「挑股」，不做排名換股
+        top = set(order[:K]) if K and rnd is None and check else None   # 隨機版只比「挑股」，不做排名換股
+        is_bull = bull(cfg, t)
         for s, p in pos.items():
-            sh, t_in = p[0], p[1]
             c = C[t, s]
             if np.isnan(c):
                 continue
             p[3] = max(p[3], c)
-            swap = top is not None and s not in top and (not stall or (t >= 5 and c < C[t - 5, s]))   # stall：還要近 5 天沒漲才換
-            out = (H and t - t_in >= H) or (MA and c < G[f"ma{MA}"][t, s]) or swap or (trail and c < p[3] * (1 - trail))
+            if cfg.get("mkt") == "exit" and not is_bull:
+                pend_sell.append(s)
+                continue
+            if weekly and not check:
+                continue
+            swap = top is not None and s not in top and (not stall or (t >= 5 and c < C[t - 5, s]))
+            out = (H and t - p[1] >= H) or (MA and c < G[f"ma{MA}"][t, s]) or swap or (trail and c < p[3] * (1 - trail))
             if out:
                 pend_sell.append(s)
         free = N - len(pos) + len(pend_sell)
-        if free > 0 and (not cfg["mkt"] or G["mkt"][t]):
-            pend_buy = [s for s in order if s not in pos][:free + 5]
+        if free > 0 and is_bull and (check or not weekly):
+            cand = [s for s in order if s not in pos]
+            if ext:
+                cand = [s for s in cand if C[t, s] <= G["ma20"][t, s] * (1 + ext)]
+            pend_buy = cand[:free + 10]
+        if at_close:
+            execute(t, pend_sell, pend_buy, lambda tt, s: C[tt, s])
+            pend_buy, pend_sell = [], []
+        elif mix and pend_buy:
+            execute(t, [], [s for s in pend_buy if s not in pend_sell], lambda tt, s: C[tt, s])
+            pend_buy = []
+        eq[days[t]] = cash + sum(sh * Cf[t, s] for s, (sh, *_) in pos.items())
     return eq, trades
 
 
@@ -347,6 +421,102 @@ def v2():
     return rows
 
 
+WDN = {0: "一", 1: "二", 2: "三", 3: "四", 4: "五", "last": "每週最後交易日"}
+
+
+def weekday_study():
+    """星期效應：動能股池（前一天收盤符合資格：一年新高 5 天內、站上 MA50、成交金額 ≥ 1 億）、全股池、加權指數
+    隔夜（昨收→今開）、盤中（今開→今收）、全天的平均報酬（bp），依「今天」星期幾分組；以及每週最高／最低收盤落在星期幾"""
+    days, O, C = G["days"], G["O"], G["C"]
+    tw = {r[0]: r for r in json.loads((DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"] if r[4]}
+    t0 = next(i for i, d in enumerate(days) if d >= START)
+    rec = {k: [] for k in ("momo", "all", "twii")}
+    for t in range(t0, len(days)):
+        for name, pool in (("momo", G["univ"][t - 1] & G["nh5"][t - 1] & (C[t - 1] > G["ma50"][t - 1])), ("all", G["univ"][t - 1])):
+            ix = np.where(pool & ~G["bad"][t])[0]
+            if len(ix) < 3:
+                continue
+            on = np.nanmean(O[t, ix] / C[t - 1, ix] - 1)
+            intra = np.nanmean(C[t, ix] / O[t, ix] - 1)
+            full = np.nanmean(C[t, ix] / C[t - 1, ix] - 1)
+            rec[name].append((t, on, intra, full))
+        a, b = tw.get(days[t - 1]), tw.get(days[t])
+        if a and b and b[1]:
+            rec["twii"].append((t, b[1] / a[4] - 1, b[4] / b[1] - 1, b[4] / a[4] - 1))
+    out = {}
+    for name, label in (("momo", "動能股池（等權）"), ("all", "全股池（等權）"), ("twii", "加權指數")):
+        out[name] = {}
+        print(f"■ {label}：每天平均報酬（bp），依星期分組；括號＝t 值；三段＝2012-18／2019-22／2023+ 的全天平均")
+        for wd in range(5):
+            xs = [r for r in rec[name] if G["wday"][r[0]] == wd]
+            if not xs:
+                continue
+            row = {}
+            for k, lab in ((1, "隔夜"), (2, "盤中"), (3, "全天")):
+                v = np.array([r[k] for r in xs]) * 1e4
+                row[lab] = (round(v.mean(), 1), round(v.mean() / (v.std() / np.sqrt(len(v))), 1))
+            parts = []
+            for p, a, b in PARTS:
+                v = [r[3] * 1e4 for r in xs if a <= days[r[0]] < b]
+                parts.append(round(float(np.mean(v)), 1))
+            out[name][wd] = {**row, "parts": parts, "n": len(xs)}
+            print(f"  週{WDN[wd]}（{len(xs)} 天）：" + "｜".join(f"{k} {m:+.1f}（{tt:+.1f}）" for k, (m, tt) in row.items()) + "｜三段全天 " + "/".join(f"{x:+.1f}" for x in parts))
+        # 每週最高／最低收盤在星期幾（只看 5 個交易日都有的週）
+        idx = 1.0
+        lvl = {}
+        for t, _, _, full in rec[name]:
+            idx *= 1 + full
+            lvl[t] = idx
+        weeks = {}
+        for t in lvl:
+            weeks.setdefault(G["week"][t], []).append(t)
+        hi, lo = [0] * 5, [0] * 5
+        n = 0
+        for ts in weeks.values():
+            if len(ts) != 5:
+                continue
+            n += 1
+            hi[G["wday"][max(ts, key=lambda t: lvl[t])]] += 1
+            lo[G["wday"][min(ts, key=lambda t: lvl[t])]] += 1
+        out[name]["weekHigh"], out[name]["weekLow"] = hi, lo
+        print("  每週收盤最高在：" + "、".join(f"週{WDN[i]} {hi[i] / n * 100:.0f}%" for i in range(5)) + "｜最低在：" + "、".join(f"週{WDN[i]} {lo[i] / n * 100:.0f}%" for i in range(5)) + f"（{n} 週；平均 20%）")
+    return out
+
+
+def v3():
+    """第三輪：大盤多頭才做（加權在季線上）、每週哪一天進出、同產業上限、過熱不追"""
+    bases = [{"elig": "nh", "score": "r20", "N": 5, "H": 20, "K": 20, "ma": 0, "chk": 5},
+             {"elig": "nh", "score": "r20", "N": 5, "H": 10, "K": 20, "ma": 0, "chk": 5},
+             {"elig": "nh", "score": "r20", "N": 3, "H": 10, "K": 12, "ma": 0, "chk": 5},
+             {"elig": "nh", "score": "rs", "N": 3, "H": 20, "K": 12, "ma": 0, "chk": 5}]
+    tests = {"A 大盤": [], "B 星期": [], "C 產業上限／過熱": []}
+    for i, b0 in enumerate(bases):
+        for mkt, mma in [(False, 60)] + [(m, n) for m in (True, "exit") for n in (20, 60, 120)]:
+            tests["A 大盤"].append({**b0, "base": i, "mkt": mkt, "mma": mma})
+        for wd, weekly, px in itertools.product((0, 1, 2, 3, 4, "last"), (False, True), ("open", "close")):
+            tests["B 星期"].append({**b0, "base": i, "mkt": True, "mma": 60, "wd": wd, "weekly": weekly, "px": px})
+        for sc, ex in itertools.product((0, 1, 2), (0, 0.3, 0.5)):
+            tests["C 產業上限／過熱"].append({**b0, "base": i, "mkt": True, "mma": 60, "seccap": sc, "ext": ex})
+    allcfg = [c for v in tests.values() for c in v]
+    with Pool(os.cpu_count() or 2) as pool:
+        res = pool.map(_job, allcfg, chunksize=2)
+    rows = [{**c, **s} for c, s in res]
+    k = 0
+    out = {}
+    for name, cfgs in tests.items():
+        rs = rows[k:k + len(cfgs)]
+        k += len(cfgs)
+        out[name] = rs
+        print(f"■ {name}（4 組基準設定各測一遍；年化％／最大回撤％，三段；隨機挑年化）")
+        for r in rs:
+            tag = {"A 大盤": lambda r: f"{'不濾' if not r['mkt'] else ('只擋新倉' if r['mkt'] is True else '跌破全出清')}{'' if not r['mkt'] else ' MA' + str(r['mma'])}",
+                   "B 星期": lambda r: f"週{WDN[r['wd']]}收盤檢查{'、只在這天進出' if r['weekly'] else ''}、{'當天收盤成交' if r['px'] == 'close' else '隔天開盤成交'}",
+                   "C 產業上限／過熱": lambda r: f"同產業最多 {r['seccap'] or '不限'}、離 20 日線 > {int(r['ext'] * 100) or '—'}% 不買"}[name](r)
+            print(f"  基準{r['base'] + 1} {tag}：" + "｜".join(f"{r[p]['cagr']:+.0f}/{r[p]['mdd']:.0f}" for p, _, _ in PARTS)
+                  + f"｜全期 {r['all']['cagr']:+.0f}/{r['all']['mdd']:.0f}｜隨機 " + "/".join(f"{r['rand'][p]:+.0f}" for p, _, _ in PARTS) + f"｜{r['trades']} 筆")
+    return out
+
+
 def _clean(o):
     if isinstance(o, dict):
         return {k: _clean(v) for k, v in o.items()}
@@ -358,6 +528,12 @@ def _clean(o):
 
 
 if __name__ == "__main__":
-    b, rows = main()
-    rows2 = v2()
-    (DATA / "research" / "momo_rotation.json").write_text(json.dumps(_clean({"bench": b, "rows": rows, "v2": rows2}), ensure_ascii=False), encoding="utf-8")
+    if "--v3" in sys.argv:   # 第三輪（星期效應、大盤、產業上限）；結果另存
+        load()
+        wk = weekday_study()
+        r3 = v3()
+        (DATA / "research" / "momo_rotation_v3.json").write_text(json.dumps(_clean({"weekday": wk, "v3": r3}), ensure_ascii=False), encoding="utf-8")
+    else:
+        b, rows = main()
+        rows2 = v2()
+        (DATA / "research" / "momo_rotation.json").write_text(json.dumps(_clean({"bench": b, "rows": rows, "v2": rows2}), ensure_ascii=False), encoding="utf-8")
