@@ -4,7 +4,7 @@
 （夏普、每筆平均、勝率、最大回撤、資金、持倉天數…；見 AGENTS.md 回報規則）
 
 當沖空單（隔天開盤空、收盤補；停損一律昨收 +7.5%；開盤已超過停損價或開跌停不做；成本 0.23%）：
-  g85 85g 開高走低、tvLimit 高週轉＋漲停、dtFade 高當沖比＋開高走低、luLock 漲停隔日黑K（一家主鎖）、gWeak 空族群弱勢
+  g85 85g 開高走低、（tvLimit 高週轉＋漲停 2026-12 刪除）dtFade 高當沖比＋開高走低、luLock 漲停隔日黑K（一家主鎖）、gWeak 空族群弱勢
   參數＝data/strategy/daytrade_params.json 目前值
   資料：data/research/yahoo_adj 原始日線（2012 起）、dt_hist（當沖量 2014 起）、limitup_brokers（分點 2022 起）、
        data/industry/moneydj.json（族群，用現在的成分股）、data/strategy/shares.json（股本，用現在的）
@@ -109,24 +109,6 @@ def sig_g85(P):
             if p.get("extMax", 99) < 99 and (cl / st.mean(x[4] for x in d[i - 19:i + 1]) - 1) * 100 >= p["extMax"]:
                 continue
             out.append((t, c, i, p["gapLo"], p["gapHi"]))
-    return out
-
-
-def sig_tv(P):
-    p = P["tvLimit"]
-    sh = (json.loads((DATA / "strategy" / "shares.json").read_text(encoding="utf-8")) or {}).get("shares", {})
-    out = []
-    for t, xs in by_day().items():
-        rows = []
-        for c, i in xs:
-            d = px()[c]
-            if c in sh and d[i][4] * d[i][5] / 1e8 >= p["minVal"]:
-                rows.append((d[i][5] / sh[c], c, i))
-        rows.sort(reverse=True)
-        for _, c, i in rows[:int(p["top"])]:
-            d = px()[c]
-            if is_lu(d[i][4], d[i - 1][4]) and abs(d[i][4] / d[i - 1][4] - 1) < 0.11:
-                out.append((t, c, i, p.get("gapMin", -99), p.get("gapMax", 99)))
     return out
 
 
@@ -664,7 +646,6 @@ def main():
     P = params()
     jobs = {
         "g85": lambda: daytrade_report(sig_g85(P), "85g 開高走低"),
-        "tvLimit": lambda: daytrade_report(sig_tv(P), "高週轉＋漲停"),
         "dtFade": lambda: (lambda s: daytrade_report(s[0], "高當沖比＋開高走低", s[1]))(sig_dtfade(P)),
         "luLock": lambda: (lambda s: daytrade_report(s[0], "漲停隔日黑K（一家主鎖）", s[1]))(sig_lulock(P)),
         "gWeak": lambda: daytrade_report(sig_gweak(P), "空族群弱勢"),

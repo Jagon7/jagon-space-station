@@ -8,7 +8,7 @@
   當沖比＝現股當沖成交股數 ÷ 成交股數（data/strategy/daytrade.json），驗證「週轉率高＝當沖多」，並另外依當沖比分組回測
   漲停判斷：收盤價 ≥ 前一日收盤 ×1.1 依升降單位無條件捨去的價格
   排除：ETF 等非普通股、隔天處置中的股票（處置股當沖受限）
-  alert：今天週轉率前 20 名（成交 ≥ 1 億）且收漲停的股票，排除隔天處置、今天暫停先賣後買的，給 LINE 推播用
+  （「高週轉＋漲停」放空名單 alert 已刪除：2026-12 統一口徑回測全期夏普 0.27、最大回撤 −68%，使用者決定刪掉）
   dtAlert：高當沖比＋開高走低：成交 ≥ 1 億、當沖比 ≥ 60%、今天收黑K（收盤 < 開盤）但仍收漲（漲跌 ≥ 0），
            同樣排除隔天處置、暫停先賣後買；依成交金額排序，最多 DT_MAX 檔（今天收跌的回測扣成本後約打平，不列入）
 """
@@ -31,8 +31,7 @@ DT_MAX = 10
 def build(data_dir: Path, public_dir: Path):
     # 名單參數由 daytrade_lab.py 每週用近 120 個交易日回測調整（data/strategy/daytrade_params.json）
     pc = (_load(data_dir / "strategy" / "daytrade_params.json", {}) or {}).get("current") or {}
-    tvp, dfp = pc.get("tvLimit") or {}, pc.get("dtFade") or {}
-    tv_top, tv_val = int(tvp.get("top", 20)), float(tvp.get("minVal", 1.0))
+    dfp = pc.get("dtFade") or {}
     dt_min, df_val, df_ret = float(dfp.get("dtMin", DT_MIN)), float(dfp.get("minVal", 1.0)), float(dfp.get("minRet", 0.0))
     shares = (_load(data_dir / "strategy" / "shares.json", {}) or {}).get("shares", {})
     if len(shares) < 1000:
@@ -177,7 +176,6 @@ def build(data_dir: Path, public_dir: Path):
     for r in today:
         r["disposed"] = disposed(r["code"], d0) or disposed(r["code"], nxt)
         r["noShort"] = r["code"] in nox
-    alert = [r for r in [r for r in today if r["valueYi"] >= tv_val][:tv_top] if r["limit"] and not r["disposed"] and not r["noShort"]]
     dt_alert = sorted([r for r in today if r["dt"] is not None and r["valueYi"] >= df_val and r["dt"] >= dt_min and r["close"] < r["open"]
                        and (r["ret"] or 0) >= df_ret and not r["disposed"] and not r["noShort"]], key=lambda r: -r["valueYi"])[:DT_MAX]
     corr = [x for x in corr if x is not None]
@@ -187,16 +185,14 @@ def build(data_dir: Path, public_dir: Path):
         "today": today[:300], "count": len(today),
         "stats": [stat(k) for k in order if not k.startswith(("第", "當沖第", "週轉前", "高當沖", "　└ 今天"))],
         "dtStats": [stat(k) for k in ("高當沖比＋黑K", "　└ 今天仍收漲（開高走低）", "　└ 今天收跌") if k in groups],
-        "dtMin": dt_min, "params": {"tvLimit": {"top": tv_top, "minVal": tv_val, "gapMin": float(tvp.get("gapMin", -99)), "gapMax": float(tvp.get("gapMax", 99))},
-                   "dtFade": {"dtMin": dt_min, "minVal": df_val, "minRet": df_ret, "gapMin": float(dfp.get("gapMin", -99)), "gapMax": float(dfp.get("gapMax", 99))}},
+        "dtMin": dt_min, "params": {"dtFade": {"dtMin": dt_min, "minVal": df_val, "minRet": df_ret, "gapMin": float(dfp.get("gapMin", -99)), "gapMax": float(dfp.get("gapMax", 99))}},
         "deciles": [stat(f"第 {k} 組") for k in range(1, 11) if f"第 {k} 組" in groups],
         "dtDeciles": [stat(f"當沖第 {k} 組") for k in range(1, 11) if f"當沖第 {k} 組" in groups],
         "dtSplit": [stat(k) for k in ("週轉前 20 名・當沖比 ≥ 50%", "週轉前 20 名・當沖比 < 50%") if k in groups],
         "dtReady": dt_of(d0)[0] is not None,
         "corr": round(st.mean(corr), 2) if corr else None, "corrDays": len(corr),
-        "alert": [{k: r[k] for k in ("code", "name", "mk", "close", "ret", "turnover", "dt", "valueYi")} for r in alert],
         "dtAlert": [{k: r[k] for k in ("code", "name", "mk", "open", "close", "ret", "turnover", "dt", "valueYi")} for r in dt_alert],
         "history": list(reversed(hist[-HIST_DAYS:])),
     }
     (public_dir / "turnover.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"週轉率：{d0} 共 {len(today)} 檔，回測 {len(hist)} 天；高週轉漲停 {len(alert)} 檔、高當沖比開高走低 {len(dt_alert)} 檔")
+    print(f"週轉率：{d0} 共 {len(today)} 檔，回測 {len(hist)} 天；高當沖比開高走低 {len(dt_alert)} 檔")
