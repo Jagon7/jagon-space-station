@@ -520,11 +520,22 @@ def tx_rows():
 
 
 def tx_report(daily, trades, name):
-    """daily：{日期: 當天點數}（所有交易日，沒做給 0）；trades：[(日期, 點數)]"""
-    pnl = {d: v * TX_PV for d, v in daily.items()}
-    tr = [{"in": d, "out": d, "ret": v * TX_PV / TX_MARGIN, "hold": 0, "pts": v} for d, v in trades]
-    rep = M.from_daily_pnl(pnl, TX_MARGIN, tr)
+    """daily：{日期: 當天點數}（所有交易日，沒做給 0）；trades：[(日期, 點數)]
+    報酬率＝點數 × 200 ÷ 當時的保證金；當時保證金≈現在的原始保證金 × 當天加權指數 ÷ 最新加權指數（保證金大致跟指數成正比；
+    不這樣換算的話，2020 年 ATR 約 200 點、現在約 1,700 點，回撤和報酬會被最近兩年主導）"""
+    tw = _twii()
+    tws = sorted(tw)
+    last = tw[tws[-1]]
+
+    def mg(d):
+        k = tw.get(d) or tw[max(x for x in tws if x <= d)]
+        return TX_MARGIN * k / last
+
+    pnl = {d: v * TX_PV / mg(d) * 100 for d, v in daily.items()}   # 佔當時保證金 %
+    tr = [{"in": d, "out": d, "ret": v * TX_PV / mg(d), "hold": 0, "pts": v} for d, v in trades]
+    rep = M.from_daily_pnl(pnl, 100.0, tr)
     rep["name"], rep["unit"] = name, "元"
+    rep["marginNow"] = TX_MARGIN
     rep["ptsAvg"] = st.mean(v for _, v in trades) if trades else None
     rep["ptsSum"] = sum(v for _, v in trades)
     rep["tradeDays"] = len({d for d, _ in trades})
@@ -533,8 +544,8 @@ def tx_report(daily, trades, name):
         sub = {d: v for d, v in pnl.items() if a <= d < b}
         t2 = [t for t in tr if a <= t["in"] < b]
         if len(sub) > 60 and t2:
-            rr = M.from_daily_pnl(sub, TX_MARGIN, t2)
-            rep["parts"][p] = {"sharpe": rr["sharpe"], "ptsAvg": st.mean(t["pts"] for t in t2), "mddAmt": rr["mddAmt"], "n": len(t2)}
+            rr = M.from_daily_pnl(sub, 100.0, t2)
+            rep["parts"][p] = {"sharpe": rr["sharpe"], "ptsAvg": st.mean(t["pts"] for t in t2), "mdd": rr["mdd"], "n": len(t2)}
     rep["best"] = [{"in": t["in"], "pts": t["pts"]} for t in sorted(tr, key=lambda t: -t["pts"])[:3]]
     rep["worst"] = [{"in": t["in"], "pts": t["pts"]} for t in sorted(tr, key=lambda t: t["pts"])[:3]]
     return rep
@@ -609,9 +620,9 @@ def tx_night():
 
 def show_tx(rep):
     print(f"■ {rep['name']}")
-    print("  " + M.fmt(rep, "元").replace("\n", "\n  "))
+    print("  " + M.fmt(rep, "%").replace("\n", "\n  "))
     print(f"  每筆（每天）平均 {rep['ptsAvg']:+.1f} 點、合計 {rep['ptsSum']:+,.0f} 點、有交易 {rep['tradeDays']} 天")
-    print("  三段 " + "｜".join(f"{p} 夏普 {v['sharpe']:.2f} 每筆 {v['ptsAvg']:+.1f} 點 DD {v['mddAmt'] / TX_PV:,.0f} 點 n{v['n']}" for p, v in rep["parts"].items()))
+    print("  三段 " + "｜".join(f"{p} 夏普 {v['sharpe']:.2f} 每筆 {v['ptsAvg']:+.1f} 點 DD {v['mdd']:.0f}% n{v['n']}" for p, v in rep["parts"].items()))
     print("  最好 " + "、".join(f"{t['in']} {t['pts']:+.0f}" for t in rep["best"]) + "｜最差 " + "、".join(f"{t['in']} {t['pts']:+.0f}" for t in rep["worst"]))
 
 
