@@ -1,0 +1,695 @@
+#!/usr/bin/env python3
+"""
+策略總表：把目前在推播的策略用「線上同一套規則」重跑出逐筆交易，再用 strat_metrics 算同一套數值
+（夏普、每筆平均、勝率、最大回撤、資金、持倉天數…；見 AGENTS.md 回報規則）
+
+當沖空單（隔天開盤空、收盤補；停損一律昨收 +7.5%；開盤已超過停損價或開跌停不做；成本 0.23%）：
+  g85 85g 開高走低、tvLimit 高週轉＋漲停、dtFade 高當沖比＋開高走低、luLock 漲停隔日黑K（一家主鎖）、gWeak 空族群弱勢
+  參數＝data/strategy/daytrade_params.json 目前值
+  資料：data/research/yahoo_adj 原始日線（2012 起）、dt_hist（當沖量 2014 起）、limitup_brokers（分點 2022 起）、
+       data/industry/moneydj.json（族群，用現在的成分股）、data/strategy/shares.json（股本，用現在的）
+  資金曲線：每檔固定金額（1 單位）、本金＝「9 成的日子夠用」的檔數 × 1 單位（超過的日子照做，等於偶爾加碼），不複利
+  沒辦法重現的：歷史處置股、暫停先賣後買清單（線上會排除）、券源、盤中滑價
+輸出 data/research/scorecard.json；用法：python scripts/research_scorecard.py [策略名…]
+"""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import statistics as st
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import strat_metrics as M  # noqa: E402
+from build_strategy import DT_STOP, limit_up  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
+OUT = DATA / "research" / "scorecard.json"
+DT_COST = 0.23
+FROM = "2012-01-01"
+PARTS = (("2012-18", "2012", "2019"), ("2019-22", "2019", "2023"), ("2023+", "2023", "2100"))
+
+_PX = None
+
+
+def px():
+    """{代號: [[日期, 開, 高, 低, 收, 量(股)], ...]}（原始價，只留普通股）"""
+    global _PX
+    if _PX is None:
+        last = sorted(Path(x).stem for x in glob.glob(str(DATA / "daily" / "20*.json")))[-1]
+        _PX = {}
+        for f in glob.glob(str(DATA / "research" / "yahoo_adj" / "*.json")):
+            j = json.loads(Path(f).read_text(encoding="utf-8"))
+            c = j["code"]
+            if len(c) == 4 and c.isdigit() and c[0] != "0":
+                _PX[c] = [r[:6] for r in j["d"] if r[0] <= last and all(r[1:5])]
+    return _PX
+
+
+def by_day():
+    out = defaultdict(list)
+    for c, d in px().items():
+        for i in range(61, len(d) - 1):
+            if d[i][0] >= FROM and d[i][5]:
+                out[d[i][0]].append((c, i))
+    return out
+
+
+_DAYS = None
+
+
+def all_days():
+    global _DAYS
+    if _DAYS is None:
+        _DAYS = sorted({r[0] for d in px().values() for r in d})
+    return _DAYS
+
+
+def is_lu(cl, pc):
+    return pc > 0 and cl >= limit_up(pc) - 0.006
+
+
+def short(d, i, gap_lo=-99.0, gap_hi=99.0):
+    """第 i 天訊號 → i+1 開盤空、收盤補；回傳 (淨報酬 %, 停損了沒) 或 None（沒觸發）"""
+    cl = d[i][4]
+    o1, h1, l1, c1 = d[i + 1][1:5]
+    if abs(c1 / cl - 1) > 0.11:   # 壞資料（分割、減資）
+        return None
+    gap = round((o1 / cl - 1) * 100, 2)
+    if gap <= -9.5 or gap >= DT_STOP or not (gap_lo <= gap < gap_hi):
+        return None
+    stop = cl * (1 + DT_STOP / 100)
+    ex = stop if h1 >= stop else c1
+    return -(ex / o1 - 1) * 100 - DT_COST, h1 >= stop
+
+
+def params():
+    return (json.loads((DATA / "strategy" / "daytrade_params.json").read_text(encoding="utf-8")).get("current") or {})
+
+
+# ---------------- 當沖空單：訊號 ----------------
+
+def sig_g85(P):
+    p = P["g85"]
+    out = []
+    for t, xs in by_day().items():
+        xs = sorted(xs, key=lambda ci: -(px()[ci[0]][ci[1]][4] * px()[ci[0]][ci[1]][5]))[:int(p["top"])]
+        for c, i in xs:
+            d = px()[c]
+            cl, pc, c5 = d[i][4], d[i - 1][4], d[i - 5][4]
+            prev, p5 = (cl / pc - 1) * 100, (cl / c5 - 1) * 100
+            if abs(prev) > 11 or not (prev >= 9.5 or p5 >= p["run5"]):
+                continue
+            if p.get("noLimit") and prev >= 9.5:
+                continue
+            if p.get("extMax", 99) < 99 and (cl / st.mean(x[4] for x in d[i - 19:i + 1]) - 1) * 100 >= p["extMax"]:
+                continue
+            out.append((t, c, i, p["gapLo"], p["gapHi"]))
+    return out
+
+
+def sig_tv(P):
+    p = P["tvLimit"]
+    sh = (json.loads((DATA / "strategy" / "shares.json").read_text(encoding="utf-8")) or {}).get("shares", {})
+    out = []
+    for t, xs in by_day().items():
+        rows = []
+        for c, i in xs:
+            d = px()[c]
+            if c in sh and d[i][4] * d[i][5] / 1e8 >= p["minVal"]:
+                rows.append((d[i][5] / sh[c], c, i))
+        rows.sort(reverse=True)
+        for _, c, i in rows[:int(p["top"])]:
+            d = px()[c]
+            if is_lu(d[i][4], d[i - 1][4]) and abs(d[i][4] / d[i - 1][4] - 1) < 0.11:
+                out.append((t, c, i, p.get("gapMin", -99), p.get("gapMax", 99)))
+    return out
+
+
+def sig_dtfade(P):
+    p = P["dtFade"]
+    dt = {}
+    for f in glob.glob(str(DATA / "research" / "dt_hist" / "20*.json")):
+        for d, v in json.loads(Path(f).read_text(encoding="utf-8")).items():
+            if v.get("tw") or v.get("tp"):
+                dt[d] = {**(v.get("tw") or {}), **(v.get("tp") or {})}
+    out = []
+    for t, xs in by_day().items():
+        x = dt.get(t)
+        if not x:
+            continue
+        for c, i in xs:
+            d = px()[c]
+            o, cl, v, pc = d[i][1], d[i][4], d[i][5], d[i - 1][4]
+            if cl * v / 1e8 < p["minVal"] or not (cl < o) or abs(cl / pc - 1) > 0.11:
+                continue
+            if (cl / pc - 1) * 100 < p["minRet"] or min(100.0, x.get(c, 0) / v * 100) < p["dtMin"]:
+                continue
+            out.append((t, c, i, p.get("gapMin", -99), p.get("gapMax", 99)))
+    return out, min(dt) if dt else None
+
+
+def sig_lulock(P):
+    import limitup_lock as LL
+    p = P["luLock"]
+    recs = {}
+    for f in glob.glob(str(DATA / "research" / "limitup_brokers" / "20*.json")):
+        recs.update(json.loads(Path(f).read_text(encoding="utf-8")))
+    out = []
+    for t, xs in by_day().items():
+        for c, i in xs:
+            d = px()[c]
+            cl, pc = d[i][4], d[i - 1][4]
+            if not (is_lu(cl, pc) and abs(d[i][2] - cl) < 0.006 and cl * d[i][5] >= LL.MIN_VALUE):
+                continue
+            rec = recs.get(f"{t}|{c}")
+            f = LL.features(rec) if rec else None
+            if f and f["top1"] >= p["top1"] and not f["foreign"]:
+                out.append((t, c, i, p["gapMin"], p["gapMax"]))
+    first = min(k.split("|")[0] for k in recs) if recs else None
+    return out, first
+
+
+def sig_gweak(P):
+    from theme_groups import groups
+    p = P.get("gWeak", {})
+    mem_of = defaultdict(list)
+    for g, cs in groups().items():
+        for c in cs:
+            mem_of[c].append(g)
+    out = []
+    for t, xs in by_day().items():
+        grp = defaultdict(list)
+        for c, i in xs:
+            if c not in mem_of:
+                continue
+            d = px()[c]
+            r = d[i][4] / d[i - 1][4] - 1
+            if abs(r) > 0.11:
+                continue
+            for g in mem_of[c]:
+                grp[g].append((c, i, r))
+        best = {}
+        for g, mem in grp.items():
+            leaders = [(c, i) for c, i, r in mem if is_lu(px()[c][i][4], px()[c][i - 1][4]) and px()[c][i][4] >= px()[c][i][2] * 0.999]
+            if not leaders:
+                continue
+            lc, li = max(leaders, key=lambda x: px()[x[0]][x[1]][4] * px()[x[0]][x[1]][5])
+            L = px()[lc]
+            lr = [L[k][4] / L[k - 1][4] - 1 for k in range(li - 60, li)]
+            for c, i, r in mem:
+                d = px()[c]
+                if c == lc or not (0.02 <= r < 0.09) or d[i][4] * d[i][5] < 5e7:
+                    continue
+                try:
+                    cor = st.correlation(lr, [d[k][4] / d[k - 1][4] - 1 for k in range(i - 60, i)])
+                except st.StatisticsError:
+                    continue
+                if cor >= 0.5 and (c not in best or cor > best[c][0]):
+                    best[c] = (cor, i)
+        top = sorted(best.items(), key=lambda kv: -(px()[kv[0]][kv[1][1]][4] * px()[kv[0]][kv[1][1]][5]))[:10]
+        for c, (_, i) in top:
+            out.append((t, c, i, p.get("gapMin", 0.0), p.get("gapMax", 99.0)))
+    return out
+
+
+def exhaust_trades():
+    """早盤力竭反轉（research_intraday2 ①，不看量、停損昨收 +7.5%、開高 ≥ 3% 不做）；樣本＝intraday_1m 有的股票（熱門股為主，有偏差）"""
+    import research_crowd_short as cs
+    import research_intraday as ri
+    import research_intraday2 as r2
+    # 候選（build_exhaust）：A 散戶擁擠＝週轉前 50、當沖比 ≥ 60%、收漲沒漲停、收紅K；B 高週轉＝週轉前 20、當沖比 ≥ 30%
+    byd = defaultdict(list)
+    for r in cs.rows_all():
+        if r["d"] >= "2023-12" and r["turn"] and r["dt"] is not None:
+            byd[r["d"]].append(r)
+    cand = set()
+    for d, xs in byd.items():
+        xs.sort(key=lambda r: -r["turn"])
+        for k, r in enumerate(xs, 1):
+            a = k <= 50 and r["dt"] >= 60 and 0 < r["ret"] < 9.5 and not r["black"]
+            b = k <= 20 and r["dt"] >= 30
+            if a or b:
+                cand.add((r["n"], r["code"]))
+    out = []
+    for d, stocks in ri.load_bars().items():
+        for c, s in stocks.items():
+            if (d, c) not in cand:
+                continue
+            m = s["m"]
+            if not m or m[min(m)][0] >= 300:
+                continue
+            x = r2.exhaust(m, s["pc"], "none")
+            if not x:
+                continue
+            r = r2.short_from(m, x[0], stop_bp=750)
+            if r is not None:
+                out.append((d, c, r[0], r[1]))
+    return out
+
+
+def intraday_report(rows, name):
+    trades, byd = [], defaultdict(list)
+    for d, c, r, stopped in rows:
+        trades.append({"in": d, "out": d, "ret": r / 100, "hold": 0, "code": c, "stopped": stopped})
+        byd[d].append(r)
+    return _dt_rep(trades, byd, name)
+
+
+def daytrade_report(sigs, name, since=None):
+    trades, byd = [], defaultdict(list)
+    for t, c, i, lo, hi in sigs:
+        if since and t < since:
+            continue
+        d = px()[c]
+        r = short(d, i, lo, hi)
+        if r is None:
+            continue
+        d1 = d[i + 1][0]
+        trades.append({"in": d1, "out": d1, "ret": r[0] / 100, "hold": 0, "code": c, "stopped": r[1]})
+        byd[d1].append(r[0])
+    return _dt_rep(trades, byd, name)
+
+
+def _dt_rep(trades, byd, name):
+    trades.sort(key=lambda x: x["in"])
+    if not trades:
+        return {"name": name, "n": 0}
+    first = trades[0]["in"]
+    alld = [x for x in all_days() if x >= first]
+    per = [len(v) for v in byd.values()]
+    cap = sorted(per)[int(len(per) * 0.9)]   # 每檔固定 1 單位（100），本金＝9 成的日子夠用的檔數
+    pnl = {d: sum(byd.get(d, [])) for d in alld}
+    rep = M.from_daily_pnl(pnl, 100.0 * cap, trades)
+    rep["perDay"] = {"avg": st.mean(per), "p90": sorted(per)[int(len(per) * 0.9)], "max": max(per), "daysWithTrade": len(per) / len(alld) * 100}
+    rep["stopRate"] = sum(t["stopped"] for t in trades) / len(trades) * 100
+    rep["parts"] = {}
+    for p, a, b in PARTS:
+        sub = {d: v for d, v in pnl.items() if a <= d < b}
+        tr = [t for t in trades if a <= t["in"] < b]
+        if len(sub) > 60 and tr:
+            rr = M.from_daily_pnl(sub, 100.0 * cap, tr)
+            rep["parts"][p] = {"sharpe": rr["sharpe"], "avg": rr["trades"]["avg"], "mdd": rr["mdd"], "n": len(tr)}
+    rep["best"] = sorted(trades, key=lambda x: -x["ret"])[:3]
+    rep["worst"] = sorted(trades, key=lambda x: x["ret"])[:3]
+    rep["name"] = name
+    return rep
+
+
+# ---------------- 股票波段（每筆固定 1 單位、逐日按收盤計損益） ----------------
+
+def swing_report(trades, name, extra=None, days=None):
+    """trades：[{"code", "path": [(日期, 累計報酬 %（含成本，最後一天）)...]}]；每天損益＝累計報酬的變化"""
+    pnl, conc, tr = defaultdict(float), defaultdict(int), []
+    for t in trades:
+        prev = 0.0
+        for d, v in t["path"]:
+            pnl[d] += v - prev
+            conc[d] += 1
+            prev = v
+        tr.append({"in": t["path"][0][0], "out": t["path"][-1][0], "ret": prev / 100, "hold": len(t["path"]), "code": t["code"]})
+    tr.sort(key=lambda x: x["in"])
+    first = tr[0]["in"]
+    alld = [x for x in (days or all_days()) if x >= first]
+    cs = sorted(conc[d] for d in alld if conc[d])
+    cap = cs[int(len(cs) * 0.9)]
+    daily = {d: pnl.get(d, 0.0) for d in alld}
+    rep = M.from_daily_pnl(daily, 100.0 * cap, tr)
+    rep["name"] = name
+    rep["conc"] = {"avg": st.mean(conc[d] for d in alld), "p90": cap, "max": max(cs), "inMarket": len(cs) / len(alld) * 100}
+    rep["parts"] = {}
+    for p, a, b in PARTS:
+        sub = {d: v for d, v in daily.items() if a <= d < b}
+        t2 = [t for t in tr if a <= t["in"] < b]
+        if len(sub) > 60 and t2:
+            rr = M.from_daily_pnl(sub, 100.0 * cap, t2)
+            rep["parts"][p] = {"sharpe": rr["sharpe"], "avg": rr["trades"]["avg"], "mdd": rr["mdd"], "n": len(t2)}
+    rep["best"] = [{"in": t["in"], "code": t["code"], "ret": t["ret"]} for t in sorted(tr, key=lambda x: -x["ret"])[:3]]
+    rep["worst"] = [{"in": t["in"], "code": t["code"], "ret": t["ret"]} for t in sorted(tr, key=lambda x: x["ret"])[:3]]
+    if extra:
+        rep.update(extra)
+    return rep
+
+
+def exdiv_trades():
+    """除權息黑K（build_exdiv 符合）：殖利率 ≥ 4%、除息前 20 日均成交 ≥ 5000 萬、除息前 30 天總公司淨買超 ≥ 2%；
+    除息日開盤空、第 4 個交易日收盤補；有個股期用個股期成本 0.10%，沒有用融券 0.60%"""
+    hist = json.loads((DATA / "strategy" / "exdiv_hq_hist.json").read_text(encoding="utf-8"))
+    sf = set((json.loads((DATA / "strategy" / "stockfutures.json").read_text(encoding="utf-8")) or {}).get("codes", []))
+    raw = {}
+    out = []
+    for k, (hq, _) in hist.items():
+        c, d = k.split("_")
+        if hq is None or hq < 2:
+            continue
+        if c not in raw:
+            f = DATA / "research" / "yahoo_adj" / f"{c}.json"
+            raw[c] = json.loads(f.read_text(encoding="utf-8"))["d"] if f.exists() else []
+        R = [r for r in raw[c] if all(r[1:5]) and r[6]]
+        idx = {r[0]: i for i, r in enumerate(R)}
+        i = idx.get(d)
+        if i is None or i < 21 or i + 4 > len(R):
+            continue
+        y = (1 - (R[i - 1][6] / R[i - 1][4]) / (R[i][6] / R[i][4])) * 100   # 還原因子跳動＝現金股利 ÷ 前一天收盤
+        val = st.mean(r[4] * r[5] for r in R[i - 20:i])
+        if not (4 <= y <= 30) or val < 5e7:
+            continue
+        O = R[i][1]
+        cost = 0.10 if c in sf else 0.60
+        path = [(R[i + k][0], -(R[i + k][4] / O - 1) * 100) for k in range(4)]
+        path[-1] = (path[-1][0], path[-1][1] - cost)
+        out.append({"code": c, "path": path})
+    return out
+
+
+def newhigh_trades():
+    """新高法（scan_new_high）：放量長紅突破一年新高＋龍頭＋加權 > MA60，1～3 天內收黑／十字星、守住前高、在 5 日線上 → 隔天開盤買、
+    第 11 個交易日收盤賣；營收加速（最新月年增 − 前 3 月平均）≥ −3.1 才買（沒營收資料不擋）；成本 0.47%"""
+    import research_new_high as nh
+    px_, mk = nh.load()
+    sec = nh.sector_map()
+    feats, top = nh.build(px_)
+    mkt = nh.twii()
+    rev = {}
+    try:
+        rev.update(json.loads((DATA / "research" / "revenue_hist.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    for fp in sorted((DATA / "fund" / "revenue").glob("20*.json")):
+        doc = json.loads(fp.read_text(encoding="utf-8"))
+        rev[fp.stem] = {c: [v[3], v[4]] for c, v in doc.items() if isinstance(v, list) and len(v) > 4}
+    months = sorted(rev)
+
+    def accel(c, day):
+        y, m = int(day[:4]), int(day[5:7])
+        last = (y, m - 1) if int(day[8:10]) > 10 else (y, m - 2)
+        while last[1] < 1:
+            last = (last[0] - 1, last[1] + 12)
+        lm = f"{last[0]}-{last[1]:02d}"
+        ks = [k for k in months if k <= lm][-4:]
+        if not ks or ks[-1] != lm:
+            return None
+        ser = [rev[k].get(c) for k in ks]
+        yo = [(x[0] / x[1] - 1) * 100 if x and x[0] is not None and x[1] else None for x in ser]
+        if yo[-1] is None:
+            return None
+        prev = [x for x in yo[:-1] if x is not None]
+        return yo[-1] - st.mean(prev) if prev else None
+
+    peers = defaultdict(list)
+    for c, f in feats.items():
+        s_ = sec.get(c)
+        if s_:
+            for i in range(250, len(f["d"])):
+                if c in top.get(f["d"][i], ()):
+                    peers[(f["d"][i], s_)].append((f["c"][i] / f["c"][i - 20] - 1, c))
+    out, seen = [], set()
+    for c, f in feats.items():
+        d, o, cl, v = f["d"], f["o"], f["c"], f["v"]
+        for i in range(250, len(d) - 2):
+            if d[i] < FROM or i in f["bad"] or c not in top.get(d[i], ()) or not mkt.get(d[i]):
+                continue
+            prior = max(cl[i - 250:i])
+            if cl[i] <= prior or cl[i] <= nh.ma(cl, i, 120):
+                continue
+            av20 = nh.ma(v, i - 1, 20)
+            if not ((cl[i] / cl[i - 1] - 1) * 100 >= 4 and av20 and v[i] >= 2 * av20):
+                continue
+            ps = peers.get((d[i], sec.get(c)))
+            if not ps or max(ps)[1] != c:
+                continue
+            for k in (1, 2, 3):
+                b = i + k
+                if b + 11 >= len(cl) or b in f["bad"] or cl[b] < prior:
+                    break
+                m5 = nh.ma(cl, b, 5)
+                if (cl[b] <= o[b] or abs(cl[b] / o[b] - 1) <= 0.003) and m5 and cl[b] > m5:
+                    if (c, b) in seen:
+                        break
+                    seen.add((c, b))
+                    a = accel(c, d[b])
+                    if a is not None and a < -3.1:
+                        break
+                    E = o[b + 1]
+                    path = [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, b + 12)]
+                    path[-1] = (path[-1][0], path[-1][1] - 0.47)
+                    out.append({"code": c, "path": path})
+                    break
+    return out
+
+
+def _twii():
+    return {r[0]: r[4] for r in json.loads((DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"] if r[4]}
+
+
+def bottom_trades():
+    """抄底訊號（bottom_watch）A 深跌＋美股大漲、B 深跌＋VIX 回落＋止跌：當天收盤買加權指數（不含息），拿 20 個交易日；
+    訊號日用 research_bottom 的結果（data/research/bottom.json，2005 起；同一波 20 天內只算第一次）；成本 0.1%（ETF／期貨）"""
+    b = json.loads((DATA / "research" / "bottom.json").read_text(encoding="utf-8"))["combos"]
+    dates = sorted({d for k in ("深跌＋美股大漲", "深跌＋VIX 回落＋止跌") for p in ("train", "test") for d in b[k][p].get("dates", [])})
+    tw = _twii()
+    days = sorted(tw)
+    ix = {d: i for i, d in enumerate(days)}
+    out, last = [], -99
+    for d in dates:
+        i = ix.get(d)
+        if i is None or i + 20 >= len(days) or i - last < 20:
+            continue
+        last = i
+        path = [(days[i + k], (tw[days[i + k]] / tw[d] - 1) * 100) for k in range(1, 21)]
+        path[-1] = (path[-1][0], path[-1][1] - 0.1)
+        out.append({"code": "加權", "path": [(d, 0.0)] + path})
+    return out, days
+
+
+def theme_trades():
+    """族群點火（build_theme_ignite）強訊號：RS（族群等權÷全市場等權）第一次創 250 日新高（之前 120 天沒創過），
+    且量比 ≥ 1.5 或成員站上 MA50 ≥ 80% → 當天收盤買族群等權、拿 120 個交易日；成本 0.47%；族群成員用現在的（有偏差）"""
+    import numpy as np
+    import research_theme_start as ts
+    import theme_groups as tg
+    tw = _twii()
+    days = [d for d in sorted(tw) if d >= "2011-06"]
+    G = tg.groups()
+    px_ = ts.load_px(sorted({c for cs in G.values() for c in cs}))
+    T = ts.group_frame(sorted(px_), px_, days, {})["idx"]
+    out = []
+    for g, cs in G.items():
+        fr = ts.group_frame(cs, px_, days, {})
+        if not fr:
+            continue
+        idx, tv = fr["idx"], fr["tv"]
+        rs = idx / T
+        last = -999
+        for i in range(260, len(days) - 1):
+            if days[i] < FROM:
+                continue
+            if not (rs[i] >= rs[i - 250:i].max()):
+                continue
+            if i - last <= 120 or any(rs[k] >= rs[k - 250:k].max() for k in range(max(260, i - 120), i)):
+                continue
+            last = i
+            vol = tv[i - 19:i + 1].mean() / tv[i - 119:i + 1].mean() if tv[i - 119:i + 1].mean() else np.nan
+            if not (vol >= 1.5 or fr["ab50"][i] >= 0.8):
+                continue
+            n = min(120, len(days) - 1 - i)
+            path = [(days[i + k], (idx[i + k] / idx[i] - 1) * 100) for k in range(1, n + 1)]
+            if n == 120:
+                path[-1] = (path[-1][0], path[-1][1] - 0.47)
+            out.append({"code": g, "path": [(days[i], 0.0)] + path})
+    return out
+
+
+# ---------------- 台指期（大台 1 口、點數已扣成本；資金＝期交所原始保證金） ----------------
+TX_MARGIN = 701000   # 2026/12 期交所公告大台原始保證金（每口）
+TX_PV = 200          # 每點 200 元
+TX_PARTS = (("2020-22", "2020", "2023"), ("2023-24", "2023", "2025"), ("2025+", "2025", "2100"))
+_TX = None
+
+
+def tx_rows():
+    global _TX
+    if _TX is None:
+        import research_tx_regime_pick as rp
+        _TX = rp.build()
+    return _TX
+
+
+def tx_report(daily, trades, name):
+    """daily：{日期: 當天點數}（所有交易日，沒做給 0）；trades：[(日期, 點數)]
+    報酬率＝點數 × 200 ÷ 當時的保證金；當時保證金≈現在的原始保證金 × 當天加權指數 ÷ 最新加權指數（保證金大致跟指數成正比；
+    不這樣換算的話，2020 年 ATR 約 200 點、現在約 1,700 點，回撤和報酬會被最近兩年主導）"""
+    tw = _twii()
+    tws = sorted(tw)
+    last = tw[tws[-1]]
+
+    def mg(d):
+        k = tw.get(d) or tw[max(x for x in tws if x <= d)]
+        return TX_MARGIN * k / last
+
+    pnl = {d: v * TX_PV / mg(d) * 100 for d, v in daily.items()}   # 佔當時保證金 %
+    tr = [{"in": d, "out": d, "ret": v * TX_PV / mg(d), "hold": 0, "pts": v} for d, v in trades]
+    rep = M.from_daily_pnl(pnl, 100.0, tr)
+    rep["name"], rep["unit"] = name, "元"
+    rep["marginNow"] = TX_MARGIN
+    rep["ptsAvg"] = st.mean(v for _, v in trades) if trades else None
+    rep["ptsSum"] = sum(v for _, v in trades)
+    rep["tradeDays"] = len({d for d, _ in trades})
+    rep["parts"] = {}
+    for p, a, b in TX_PARTS:
+        sub = {d: v for d, v in pnl.items() if a <= d < b}
+        t2 = [t for t in tr if a <= t["in"] < b]
+        if len(sub) > 60 and t2:
+            rr = M.from_daily_pnl(sub, 100.0, t2)
+            rep["parts"][p] = {"sharpe": rr["sharpe"], "ptsAvg": st.mean(t["pts"] for t in t2), "mdd": rr["mdd"], "n": len(t2)}
+    rep["best"] = [{"in": t["in"], "pts": t["pts"]} for t in sorted(tr, key=lambda t: -t["pts"])[:3]]
+    rep["worst"] = [{"in": t["in"], "pts": t["pts"]} for t in sorted(tr, key=lambda t: t["pts"])[:3]]
+    return rep
+
+
+def tx_regime():
+    rows = tx_rows()
+    daily = {x["d"]: (x["BO"] if x["plan"] == "BO" else x["MR"] if x["plan"] == "MR" else 0.0) for x in rows}
+    return tx_report(daily, [(x["d"], daily[x["d"]]) for x in rows if x["plan"] in ("BO", "MR")], "台指期日盤 09:15 型態（一筆 BO／MR）")
+
+
+def tx_col(col, name, f=None):
+    rows = tx_rows()
+    daily = {x["d"]: (f(x) if f else x[col]) for x in rows}
+    return tx_report(daily, [(d, v) for d, v in daily.items() if v != 0], name)
+
+
+def tx_trial():
+    import research_tx_regime_pick as rp
+    lo, hi = rp.POS_MID
+    return tx_col(None, "台指期試行規則（09:15 位置在中間做 2:1，其他做 09:15 起順勢）",
+                  lambda x: x["S21"] if lo <= x["pos915"] < hi else x["M30"])
+
+
+def tx_rebound():
+    import research_tx_exhaust as ex
+    import research_tx_regime as rr
+    import tx_rebound_live as L
+    day = rr.load_dir(DATA / "futures" / "day")
+    dates = sorted(d for d, b in day.items() if len(b) >= 250)
+    hist, atr = [], {}
+    for d in dates:
+        if len(hist) >= 20:
+            atr[d] = st.mean(hist[-20:])
+        hist.append(max(x[1] for x in day[d].values()) - min(x[2] for x in day[d].values()))
+    iv = {}
+    for f in sorted((DATA / "market" / "index_vol").glob("20*.json")):
+        for d, v in json.loads(f.read_text(encoding="utf-8")).items():
+            iv[d] = {b[0] + 15: b[5] for b in v.get("tse") or []}
+    daily, trades = {}, []
+    for d in dates:
+        if d not in atr or d not in iv:
+            continue
+        daily[d] = 0.0
+        sg = ex.find(day[d], atr[d], 1, L.WINDOW, L.RISE, L.VOL_RULE, L.MIN_UP, iv[d])
+        if not sg:
+            continue
+        r = ex.trade(day[d], sg[0], sg[1], 1, "close", None)
+        if not r or r[1] > L.MAX_RISK * atr[d]:
+            continue
+        daily[d] = r[0]
+        trades.append((d, r[0]))
+    return tx_report(daily, trades, "台指期開盤下殺量縮反彈（做多）")
+
+
+def tx_night():
+    import research_tx_multi as mu
+    S = mu.sessions()["夜盤美股段"]
+    daily, trades = {}, []
+    for d, b, s0, s1, end in S:
+        orb = [b[m] for m in range(s0, s1) if m in b]
+        if len(orb) < 20:
+            continue
+        orh, orl = max(x[1] for x in orb), min(x[2] for x in orb)
+        t = mu.run(b, orh, orl, s1, end, "BO1")
+        v = sum(x[0] for x in t)
+        daily[d] = v
+        if t:
+            trades.append((d, v))
+    return tx_report(daily, trades, "台指期夜盤美股段突破（一筆）")
+
+
+def show_tx(rep):
+    print(f"■ {rep['name']}")
+    print("  " + M.fmt(rep, "%").replace("\n", "\n  "))
+    print(f"  每筆（每天）平均 {rep['ptsAvg']:+.1f} 點、合計 {rep['ptsSum']:+,.0f} 點、有交易 {rep['tradeDays']} 天")
+    print("  三段 " + "｜".join(f"{p} 夏普 {v['sharpe']:.2f} 每筆 {v['ptsAvg']:+.1f} 點 DD {v['mdd']:.0f}% n{v['n']}" for p, v in rep["parts"].items()))
+    print("  最好 " + "、".join(f"{t['in']} {t['pts']:+.0f}" for t in rep["best"]) + "｜最差 " + "、".join(f"{t['in']} {t['pts']:+.0f}" for t in rep["worst"]))
+
+
+def show(rep):
+    if rep.get("unit") == "元":
+        return show_tx(rep)
+    if "conc" in rep:
+        print(f"■ {rep['name']}")
+        print("  " + M.fmt(rep).replace("\n", "\n  "))
+        cc = rep["conc"]
+        print(f"  同時持有 平均 {cc['avg']:.1f} 筆（9 成的日子 ≤ {cc['p90']}，最多 {cc['max']}）、有部位的天數 {cc['inMarket']:.0f}%")
+        print("  三段 " + "｜".join(f"{p} 夏普 {v['sharpe']:.2f} 每筆 {v['avg']:+.2f}% DD {v['mdd']:.1f}% n{v['n']}" for p, v in rep["parts"].items()))
+        print("  最好 " + "、".join(f"{t['in']} {t['code']} {t['ret'] * 100:+.1f}%" for t in rep["best"]) + "｜最差 " + "、".join(f"{t['in']} {t['code']} {t['ret'] * 100:+.1f}%" for t in rep["worst"]))
+        return
+    print(f"■ {rep['name']}")
+    if not rep.get("trades"):
+        print("  沒有交易")
+        return
+    print("  " + M.fmt(rep).replace("\n", "\n  "))
+    pd = rep["perDay"]
+    print(f"  每個有訊號的日子平均 {pd['avg']:.1f} 檔（9 成的日子 ≤ {pd['p90']}，最多 {pd['max']}）、有訊號的天數 {pd['daysWithTrade']:.0f}%、停損比例 {rep['stopRate']:.0f}%")
+    print("  三段 " + "｜".join(f"{p} 夏普 {v['sharpe']:.2f} 每筆 {v['avg']:+.2f}% DD {v['mdd']:.1f}% n{v['n']}" for p, v in rep["parts"].items()))
+    print("  最好 " + "、".join(f"{t['in']} {t['code']} {t['ret'] * 100:+.1f}%" for t in rep["best"]) + "｜最差 " + "、".join(f"{t['in']} {t['code']} {t['ret'] * 100:+.1f}%" for t in rep["worst"]))
+
+
+def _clean(o):
+    if isinstance(o, dict):
+        return {k: _clean(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_clean(v) for v in o]
+    if isinstance(o, float):
+        return round(o, 4)
+    return o
+
+
+def main():
+    want = set(sys.argv[1:])
+    res = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
+    P = params()
+    jobs = {
+        "g85": lambda: daytrade_report(sig_g85(P), "85g 開高走低"),
+        "tvLimit": lambda: daytrade_report(sig_tv(P), "高週轉＋漲停"),
+        "dtFade": lambda: (lambda s: daytrade_report(s[0], "高當沖比＋開高走低", s[1]))(sig_dtfade(P)),
+        "luLock": lambda: (lambda s: daytrade_report(s[0], "漲停隔日黑K（一家主鎖）", s[1]))(sig_lulock(P)),
+        "gWeak": lambda: daytrade_report(sig_gweak(P), "空族群弱勢"),
+        "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中）"),
+        "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),
+        "newHigh": lambda: swing_report(newhigh_trades(), "新高法（隔天開盤買、拿 10 天）"),
+        "bottom": lambda: (lambda r: swing_report(r[0], "抄底訊號（加權指數，拿 20 天）", days=r[1]))(bottom_trades()),
+        "theme": lambda: swing_report(theme_trades(), "族群點火（買族群等權，拿 120 天）"),
+        "txRegime": tx_regime,
+        "txS21": lambda: tx_col("S21", "台指期 2:1 當沖（09:15 型態挑 BO／MR 訊號）"),
+        "txMomo": lambda: tx_col("MOMO", "台指期日內順勢（MOMO，09:00 起）"),
+        "txTrial": tx_trial,
+        "txRebound": tx_rebound,
+        "txNight": tx_night,
+    }
+    for k, f in jobs.items():
+        if want and k not in want:
+            continue
+        rep = f()
+        show(rep)
+        for t in rep.get("best", []) + rep.get("worst", []):
+            t.pop("stopped", None)
+        res[k] = _clean(rep)
+        OUT.write_text(json.dumps(res, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
