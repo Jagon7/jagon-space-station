@@ -1,0 +1,159 @@
+"""
+策略總表 → public/data/scorecard.json（網站 /scorecard）＋ public/data/strategies.xlsx（下載、持續追蹤優化）
+  來源：data/research/scorecard.json（research_scorecard.py，統一口徑數值）
+        data/research/strategy_notes.json（build_strategy_doc.py，結論、停損、回測框架、10 個優化點）
+        data/research/dt_sop.json（research_dt_sop.py，當沖策略優化點實測）
+        data/strategy/daytrade_journal.json、daytrade_params.json（實盤紀錄、參數與調整紀錄）
+        data/strategy/limitup_lock.json（漲停隔日黑K 明日候選）
+每次建站（build_views.py）都重建，所以網站與 Excel 永遠是最新資料
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+from build_strategy import TPE, _load
+
+ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "dtFade", "txMomo", "txRebound", "bottom"]
+DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust"}
+
+
+def _r(x, n=2):
+    return None if x is None else round(x, n)
+
+
+def build(data_dir: Path, public_dir: Path):
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sc = _load(data_dir / "research" / "scorecard.json", {}) or {}
+    notes = _load(data_dir / "research" / "strategy_notes.json", {}) or {}
+    if not sc or not notes:
+        print("策略總表：沒有 scorecard／notes，略過")
+        return
+    sop = _load(data_dir / "research" / "dt_sop.json", {}) or {}
+    j = _load(data_dir / "strategy" / "daytrade_journal.json", {}) or {}
+    par = _load(data_dir / "strategy" / "daytrade_params.json", {}) or {}
+    lu = _load(data_dir / "strategy" / "limitup_lock.json", {}) or {}
+    import daytrade_lab as lab
+    rows = []
+    for k in ORDER:
+        v, n = sc.get(k), notes.get(k)
+        if not v or not n:
+            continue
+        t = v.get("trades") or {}
+        tx = k.startswith("tx")
+        conc = v.get("perDay") or v.get("conc") or {}
+        live = None
+        if k in lab.NAMES and j:
+            live = {w: lab.live_stats(j, k, w) for w in (20, 60)}
+        trades = []
+        if k in lab.NAMES:
+            for d, day in sorted(j.items()):
+                for x in ((day.get("result") or {}).get(k) or []):
+                    if x.get("trig"):
+                        trades.append({"date": d, "code": x["code"], "name": x.get("name"), "gap": x.get("gap"), "net": x.get("net"),
+                                       "status": x.get("status"), "sim": bool(day.get("sim"))})
+        rows.append({
+            "key": k, "name": n["name"], "kind": n["kind"], "verdict": n["verdict"], "conclusion": n["conclusion"],
+            "stop": n.get("stop"), "frame": n.get("frame"), "opts": n.get("opts"), "use": n.get("use"),
+            "from": v["from"], "to": v["to"], "years": v["years"], "sharpe": _r(v.get("sharpe")), "avg": _r(t.get("avg")), "med": _r(t.get("med")),
+            "win": _r(t.get("win"), 0), "payoff": _r(t.get("payoff")), "lossStreak": t.get("lossStreak"), "mdd": _r(v.get("mdd"), 1), "mddAt": v.get("mddAt"),
+            "mddDays": v.get("mddDays"), "perYearPct": _r(v.get("perYearPct"), 1), "perYear": _r(v.get("perYear"), 0), "n": t.get("n"),
+            "hold": "當天" if (k in DT or tx) else f"{t.get('holdAvg', 0):.0f} 天", "capUnits": conc.get("p90"), "concAvg": _r(conc.get("avg"), 1),
+            "concMax": conc.get("max"), "activePct": _r(conc.get("daysWithTrade") or conc.get("inMarket"), 0), "stopRate": _r(v.get("stopRate"), 0),
+            "yearly": {y: _r(x, 0) for y, x in (v.get("yearly") or {}).items()}, "parts": v.get("parts"), "best": v.get("best"), "worst": v.get("worst"),
+            "unit": "保證金" if tx else "本金", "params": (par.get("current") or {}).get(k),
+            "history": [h for h in reversed(par.get("history") or []) if h.get("strategy") == k][:10],
+            "sop": {kk: vv for kk, vv in (sop.get(k) or {}).items() if kk in ("base", "stopDetail", "tests", "journal")} or None,
+            "live": live, "trades": trades[-60:],
+        })
+    cand = []
+    if lu.get("ready"):
+        cand = [{"code": c["code"], "name": c["name"], "close": c.get("close"), "openLo": c.get("openLo"), "openHi": c.get("openHi"),
+                 "main": c.get("main"), "top1": c.get("top1"), "score": c.get("score"), "stop": c.get("stop")} for c in lu.get("cand", [])]
+    doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "rows": rows,
+           "luLock": {"next": lu.get("next"), "asof": lu.get("asof"), "params": lu.get("params"), "cand": cand},
+           "removed": [{"name": "高週轉＋漲停放空（tvLimit）", "date": "2026-12-06", "why": "全期夏普 0.27、最大回撤 −68%，使用者決定刪除"}]}
+    (public_dir / "scorecard.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    ok = xlsx(doc, public_dir / "strategies.xlsx")
+    print(f"策略總表：{len(rows)} 個策略" + ("、Excel 已產生" if ok else "、沒有 openpyxl，Excel 略過"))
+
+
+def xlsx(doc: dict, path: Path) -> bool:
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+    except ImportError:
+        return False
+    wb = Workbook()
+    H = Font(bold=True, color="FFFFFF")
+    HF = PatternFill("solid", fgColor="1F4E79")
+    WRAP = Alignment(wrap_text=True, vertical="top")
+
+    def sheet(ws, head, data, widths=None):
+        ws.append(head)
+        for c in ws[1]:
+            c.font, c.fill = H, HF
+        for r in data:
+            ws.append(r)
+        ws.freeze_panes = "A2"
+        for i, w in enumerate(widths or [], 1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+        for row in ws.iter_rows(min_row=2):
+            for c in row:
+                c.alignment = WRAP
+
+    ws = wb.active
+    ws.title = "總覽"
+    sheet(ws, ["策略", "結論", "夏普", "每筆平均%", "勝率%", "最大回撤%", "最長回撤(交易日)", "每年報酬%（佔本金/保證金）", "每年筆數", "持倉",
+               "本金單位(p90)", "停損比例%", "期間", "說明"],
+          [[r["name"], r["verdict"], r["sharpe"], r["avg"], r["win"], r["mdd"], r["mddDays"], r["perYearPct"], r["perYear"], r["hold"],
+            r["capUnits"], r["stopRate"], f"{r['from']}～{r['to']}", r["conclusion"]] for r in doc["rows"]],
+          [26, 12, 7, 10, 7, 10, 10, 12, 9, 8, 9, 9, 23, 80])
+    ws.cell(row=len(doc["rows"]) + 3, column=1, value=f"更新：{doc['updatedAt']}；口徑見 AGENTS.md／docs/strategies.md；已刪除：" +
+            "、".join(x["name"] for x in doc["removed"]))
+
+    ws = wb.create_sheet("逐年報酬")
+    years = sorted({y for r in doc["rows"] for y in r["yearly"]})
+    sheet(ws, ["策略"] + years, [[r["name"]] + [r["yearly"].get(y) for y in years] for r in doc["rows"]], [26] + [8] * len(years))
+
+    ws = wb.create_sheet("優化追蹤")
+    data = []
+    for r in doc["rows"]:
+        if r.get("sop"):
+            for g, vs in r["sop"]["tests"].items():
+                for lab_, res in vs.items():
+                    data.append([r["name"], g, lab_, res, "已測", "現行" if "現行" in lab_ else ""])
+        for i, o in enumerate(r.get("opts") or [], 1):
+            data.append([r["name"], f"優化點 {i}", o, "", "未測" if "未測" in o else "已測", ""])
+    sheet(ws, ["策略", "項目", "變化", "結果", "狀態", "備註（決定／日期，手動填）"], data, [26, 26, 40, 70, 7, 30])
+
+    ws = wb.create_sheet("參數調整紀錄")
+    sheet(ws, ["日期", "策略", "從", "改成", "原因"],
+          [[h.get("date"), r["name"], json.dumps(h.get("from"), ensure_ascii=False), json.dumps(h.get("to"), ensure_ascii=False), h.get("reason")]
+           for r in doc["rows"] for h in r["history"]], [11, 24, 40, 40, 80])
+
+    ws = wb.create_sheet("實盤紀錄")
+    sheet(ws, ["日期", "策略", "代號", "名稱", "開盤跳空%", "淨損益%", "結果", "模擬重建"],
+          [[t["date"], r["name"], t["code"], t["name"], t["gap"], t["net"], t["status"], "是" if t["sim"] else ""]
+           for r in doc["rows"] for t in r["trades"]], [11, 24, 7, 12, 10, 9, 22, 9])
+
+    ws = wb.create_sheet("回測vs實盤")
+    data = []
+    for r in doc["rows"]:
+        jc = (r.get("sop") or {}).get("journal") or {}
+        lv = r.get("live") or {}
+        l20 = lv.get(20) or lv.get("20") or {}
+        data.append([r["name"], jc.get("from"), jc.get("to"), jc.get("journal"), jc.get("backtest"), jc.get("both"), jc.get("avgJournal"), jc.get("avgBacktest"),
+                     jc.get("diff03"), json.dumps(l20, ensure_ascii=False) if l20 else jc.get("note")])
+    sheet(ws, ["策略", "紀錄起", "紀錄迄", "紀錄筆數", "同期回測筆數", "兩邊都有", "紀錄平均%", "回測平均%", "同筆差 >0.3%", "近 20 筆實績／說明"], data,
+          [24, 11, 11, 9, 11, 9, 10, 10, 10, 60])
+    wb.save(path)
+    return True
+
+
+if __name__ == "__main__":
+    ROOT = Path(__file__).resolve().parent.parent
+    build(ROOT / "data", ROOT / "public" / "data")

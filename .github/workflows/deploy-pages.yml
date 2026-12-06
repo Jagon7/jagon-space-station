@@ -55,6 +55,11 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         run: npm ci
 
+      - name: Install openpyxl (strategy Excel)
+        if: steps.check.outputs.skip != 'true'
+        continue-on-error: true
+        run: python3 -m pip install --user --break-system-packages openpyxl || python3 -m pip install --user openpyxl
+
       - name: Build static site
         if: steps.check.outputs.skip != 'true'
         run: npm run build   # prebuild 會先跑 scripts/build_views.py

@@ -185,15 +185,15 @@ def sig_gweak(P):
             lr = [L[k][4] / L[k - 1][4] - 1 for k in range(li - 60, li)]
             for c, i, r in mem:
                 d = px()[c]
-                if c == lc or not (0.02 <= r < 0.09) or d[i][4] * d[i][5] < 5e7:
+                if c == lc or not (p.get("rMin", 0.02) <= r < 0.09) or d[i][4] * d[i][5] < 5e7:
                     continue
                 try:
                     cor = st.correlation(lr, [d[k][4] / d[k - 1][4] - 1 for k in range(i - 60, i)])
                 except st.StatisticsError:
                     continue
-                if cor >= 0.5 and (c not in best or cor > best[c][0]):
+                if cor >= p.get("corr", 0.5) and (c not in best or cor > best[c][0]):
                     best[c] = (cor, i)
-        top = sorted(best.items(), key=lambda kv: -(px()[kv[0]][kv[1][1]][4] * px()[kv[0]][kv[1][1]][5]))[:10]
+        top = sorted(best.items(), key=lambda kv: -(px()[kv[0]][kv[1][1]][4] * px()[kv[0]][kv[1][1]][5]))[:int(p.get("top", 10))]
         for c, (_, i) in top:
             out.append((t, c, i, p.get("gapMin", 0.0), p.get("gapMax", 99.0)))
     return out
