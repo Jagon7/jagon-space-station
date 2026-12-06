@@ -17,8 +17,8 @@ export default function ExhaustSection() {
     <section className="mb-6 rounded-xl border border-[#0891b2]/50 bg-[#0d1220] p-4">
       <div className="mb-1 text-sm font-semibold text-white">散戶擁擠＋早盤力竭反轉：{md(data.next)} 候選（{md(data.asof)} 收盤）</div>
       <p className="mb-3 text-xs leading-relaxed text-[#8b97ab]">
-        不要開盤就空（2025/6 起開盤空已不賺）；開高 ≥ 3% 整天不做。09:00～10:00 開盤後拉高 ≥ 2%、最高在下面的區間（+3%～+9%），之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中即時推 Telegram）；
-        停損＝當天最高（最多昨收 +7.5%）、13:25 前回補。1 分 K 回測 {bt.period}：每筆 +{bt.all.avg}%、勝率 {bt.all.win}%、{bt.all.n.toLocaleString()} 筆（散戶擁擠 +{bt.A.avg}%、高週轉 +{bt.B.avg}%）。
+        不要開盤就空（2025/6 起開盤空已不賺）；開高 ≥ 3% 整天不做。09:30 前開盤後拉高 ≥ 2%、最高在下面的區間（+3%～+9%），之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中即時推 Telegram）；
+        停損＝昨收 +7.5%、13:25 前回補。1 分 K 回測 {bt.period}：每筆 +{bt.all.avg}%、勝率 {bt.all.win}%、{bt.all.n.toLocaleString()} 筆（散戶擁擠 +{bt.A.avg}%、高週轉 +{bt.B.avg}%）。
       </p>
       {data.cand.length ? (
         <div className="overflow-x-auto">

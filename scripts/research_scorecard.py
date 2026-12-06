@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 OUT = DATA / "research" / "scorecard.json"
 DT_COST = 0.23
+EX_LAST = 30   # 早盤力竭：只做 09:30 前進場的訊號（使用者 2026-12-06 指定；之前是 10:00 前）
 FROM = "2012-01-01"
 PARTS = (("2012-18", "2012", "2019"), ("2019-22", "2019", "2023"), ("2023+", "2023", "2100"))
 
@@ -226,7 +227,7 @@ def exhaust_trades():
             if not m or m[min(m)][0] >= 300:
                 continue
             x = r2.exhaust(m, s["pc"], "none")
-            if not x:
+            if not x or x[0] >= EX_LAST:
                 continue
             r = r2.short_from(m, x[0], stop_bp=750)
             if r is not None:

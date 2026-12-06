@@ -1181,17 +1181,17 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         gmin, gmax = gp.get("gapMin", 0.0), gp.get("gapMax", 99.0)
         m.line(f"✅ 進場條件：開盤 ≥ 昨收{'' if not gmin else f' {gmin:+g}%'}（開平以上）" + ("" if gmax >= 99 else f"、< {gmax:+g}%") +
                f" → 開盤空；不要昨天收盤先空；停損昨收 +{DT_STOP:g}%（右下「漲到 X 回補」）；收盤回補", bold=True)
-        m.cols("昨收", "開平以上空")
+        m.cols("昨收", "開在這裡才空")
         for c in gwc:
-            m.stock(c["name"], c["code"], f"{c['close']:g}", f"≥ {c['close']:g}", color="#7C3AED",
+            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['close']:g}～{_tick_floor(c['close'] * (1 + gmax / 100)):g}" if gmax < 99 else f"≥ {c['close']:g}", color="#7C3AED",
                     sub=f"{c['group']}：{c['leaderName']} 漲停帶動、昨 +{c['ret']:.1f}%・相關 {c['corr']:.2f}・漲到 {c['stop']:g} 回補")
-        m.note("回測 2012 起：隔天開平～+3% 放空、收盤補，每筆 +0.44／+0.19／+0.26%（三段），勝率約 6 成；昨天收盤就空會被今天開盤軋，要等開盤")
+        m.note("回測 2012 起：隔天開平～+3% 放空、收盤補，每筆 +0.41%、勝率 62%、夏普 1.72（統一口徑）；開高 ≥ 3% 不做；昨天收盤就空會被今天開盤軋，要等開盤")
     ex = load("exhaust.json", {}) or {}
     exc = (ex.get("cand") or []) if ex.get("next") == today.isoformat() else []
     if exc:
         bt = (ex.get("backtest") or {}).get("all") or {}
         m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", f"{len(exc)} 檔")
-        m.line("✅ 進場條件：開高 < 3%（右欄價格以上不做）；09:00～10:00 拉高 ≥ 2%、最高在 +3～+9% 之後，"
+        m.line("✅ 進場條件：開高 < 3%（右欄價格以上不做）；09:30 前拉高 ≥ 2%、最高在 +3～+9% 之後，"
                "第一根 5 分 K 收盤跌破前一根低點 → 空（Telegram 即時推）；停損昨收 +7.5%；13:25 前回補", bold=True)
         m.cols("昨收", "開在這價以上不做")
         EX_MAX = 12   # 盤中才觸發的監看名單：只列週轉排名前 12（系統會自動盯全部）
@@ -1203,7 +1203,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
                         f"最高要到 {c['hiLo']:g}～{c['hiHi']:g}・漲到 {c['stopCap']:g} 回補（昨收 +7.5%）")
         if ex_rest:
             m.note(f"其他 {len(ex_rest)} 檔（系統一樣會盤中偵測、有訊號才推）：" + "、".join(c["name"] for c in ex_rest[:20]) + ("…" if len(ex_rest) > 20 else ""))
-        m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:00～10:00 開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
+        m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:30 前開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
                "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 Telegram）；停損昨收 +7.5%、13:25 前回補。"
                + (f"1 分 K 回測（2025/6 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
     lu = load_data("strategy/limitup_lock.json", {}) or {}
