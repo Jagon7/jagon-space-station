@@ -58,9 +58,9 @@ def build(data_dir: Path, public_dir: Path):
     ok = [x for x in cand if not x["noShort"] and not x["disposed"]]
     out = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "asof": tv.get("asof"), "next": tv.get("next"),
            "rule": {"crowdTop": CROWD_TOP, "crowdDt": CROWD_DT, "top": TOP, "topDt": TOP_DT, "minValYi": MIN_VAL, "gapMax": GAP_MAX, "stop": DT_STOP},
-           "backtest": {"A": {"avg": 0.54, "n": 981, "win": 58}, "B": {"avg": 0.67, "n": 334, "win": 59},
-                        "all": {"avg": 0.57, "n": 1315, "win": 58},
-                        "period": "2025-06～2026-11", "note": "1 分 K 回測、停損昨收 +7.5%、扣成本 0.23%（停損用當天最高是 +0.56%、勝率 54%）；樣本外（2024）待驗證"},
+           "backtest": {"A": {"avg": 0.73, "n": 356, "win": 61}, "B": {"avg": 0.59, "n": 555, "win": 60},
+                        "all": {"avg": 0.64, "n": 911, "win": 60},
+                        "period": "2024-01～2026-12", "note": "1 分 K 回測、只做 09:30 前的訊號、停損昨收 +7.5%、扣成本 0.23%；2024 每筆 +0.17%、2025 +0.31%、2026 +1.52%（research_dt_sop.py 2026-12-06）"},
            "cand": ok, "excluded": [x for x in cand if x["noShort"] or x["disposed"]]}
     (public_dir / "exhaust.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"散戶擁擠＋力竭反轉：{out['asof']} 收盤，明天 {out['next']} 候選 {len(ok)} 檔（散戶擁擠 {sum(x['tier'] == 'A' for x in ok)} 檔）")
