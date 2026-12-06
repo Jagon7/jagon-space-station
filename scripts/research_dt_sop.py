@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_scorecard as S  # noqa: E402
 
 OUT = S.DATA / "research" / "dt_sop.json"
+EX_LAST = S.EX_LAST   # 早盤力竭：進場時間（開盤後分鐘）< 30＝09:30 前（使用者 2026-12-06 指定）
 P0 = S.params()
 TW = S._twii()
 TWS = sorted(TW)
@@ -211,7 +212,7 @@ def run_exhaust():
             res = {bp: r2.short_from(m, x[0], stop_bp=bp) for bp in (500, 750, 900)}
             ev.append({"d": d, "c": c, "tier": tier[(d, c)], "open": m[min(m)][0] / 100, "t": x[0], "res": res})
 
-    def go(keep=lambda e: e["open"] < 3, bp=750, cost=0.0, top=None):
+    def go(keep=lambda e: e["open"] < 3 and e["t"] < EX_LAST, bp=750, cost=0.0, top=None):
         day = defaultdict(list)
         for e in ev:
             if not keep(e) or e["res"][bp] is None:
@@ -233,17 +234,17 @@ def run_exhaust():
     out["stopDetail"] = {"n": len(stp), "avgStopped": round(st.mean(x["ret"] for x in stp) * 100, 2) if stp else None,
                          "avgOther": round(st.mean(x["ret"] for x in tr if not x["stopped"]) * 100, 2)}
     T = {}
-    T["候選分組"] = {"A 散戶擁擠＋B 高週轉（現行）": short(summ(*go())), "只做 A": short(summ(*go(lambda e: e["open"] < 3 and e["tier"] == "A"))),
-                 "只做 B": short(summ(*go(lambda e: e["open"] < 3 and e["tier"] == "B")))}
-    T["開盤跳空上限"] = {f"開高 < {g}%" + ("（現行）" if g == 3 else ""): short(summ(*go(lambda e, g=g: e["open"] < g))) for g in (1, 2, 3, 5, 99)}
+    T["候選分組"] = {"A 散戶擁擠＋B 高週轉（現行）": short(summ(*go())), "只做 A": short(summ(*go(lambda e: e["open"] < 3 and e["t"] < EX_LAST and e["tier"] == "A"))),
+                 "只做 B": short(summ(*go(lambda e: e["open"] < 3 and e["t"] < EX_LAST and e["tier"] == "B")))}
+    T["開盤跳空上限"] = {f"開高 < {g}%" + ("（現行）" if g == 3 else ""): short(summ(*go(lambda e, g=g: e["open"] < g and e["t"] < EX_LAST))) for g in (1, 2, 3, 5, 99)}
     T["停損"] = {f"昨收 +{bp / 100:g}%" + ("（現行）" if bp == 750 else ""): short(summ(*go(bp=bp))) for bp in (500, 750, 900)}
     T["進場時間"] = {lab: short(summ(*go(lambda e, a=a, z=z: e["open"] < 3 and a <= e["t"] < z))) for lab, a, z in
-                 (("09:00～09:30", 0, 30), ("09:30～10:00", 30, 60), ("10:00 後", 60, 999))}
-    T["大盤濾網"] = {"前一天加權在 20 日線上": short(summ(*go(lambda e: e["open"] < 3 and bull(prev_day(e["d"]))))),
-                 "前一天加權在 20 日線下": short(summ(*go(lambda e: e["open"] < 3 and not bull(prev_day(e["d"])))))}
+                 (("09:00～09:30（現行，12/06 起）", 0, 30), ("09:30～10:00", 30, 60), ("10:00 後", 60, 999), ("09:00～10:00 全部（12/06 前）", 0, 999))}
+    T["大盤濾網"] = {"前一天加權在 20 日線上": short(summ(*go(lambda e: e["open"] < 3 and e["t"] < EX_LAST and bull(prev_day(e["d"]))))),
+                 "前一天加權在 20 日線下": short(summ(*go(lambda e: e["open"] < 3 and e["t"] < EX_LAST and not bull(prev_day(e["d"])))))}
     T["成本壓力"] = {f"總成本 {0.23 + c:.2f}%": short(summ(*go(cost=c))) for c in (0.23, 0.37)}
     T["每天只做前 N 檔（先出訊號的先）"] = {f"前 {n} 檔": short(summ(*go(top=n))) for n in (1, 3, 5)}
-    T["分段"] = {lab: short(summ(*go(lambda e, a=a, z=z: e["open"] < 3 and a <= e["d"] < z))) for lab, a, z in
+    T["分段"] = {lab: short(summ(*go(lambda e, a=a, z=z: e["open"] < 3 and e["t"] < EX_LAST and a <= e["d"] < z))) for lab, a, z in
                (("2024", "2024", "2025"), ("2025", "2025", "2026"), ("2026", "2026", "2100"), ("2026-06 起", "2026-06", "2100"))}
     out["tests"] = T
     out["journal"] = {"n": 0, "note": "早盤力竭沒有逐筆的實盤紀錄檔（盤中推播沒有存復盤）"}
