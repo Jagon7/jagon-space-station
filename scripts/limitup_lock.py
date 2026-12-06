@@ -6,9 +6,8 @@
   鎖漲停當天的買超集中在一個買方（把「同一人」的 9 個隔日沖分點合併後，主鎖佔前 15 大買超 ≥ 60%），
   隔天常開高後出貨：開高 2～7.5% 開盤放空、漲到昨收 +7.5% 停損（所有策略一律 +7.5%，使用者規定）、收盤回補，
   每筆淨 +1.06%（扣 0.23% 成本，停損用保守假設）、勝率約 48%、2022～2026 每年都賺（停損改漲停價會是 +1.65%，但不用）；
-  2026-12-06 統一口徑重算（主鎖 ≥ 0.6、開高 1～7.5%）：1,564 筆、每筆 +1.03%、勝率 51%、夏普 3.14；
   主鎖是外資（大摩、小摩、高盛、瑞銀…）多半是法人建倉、隔天續強 → 排除
-候選條件（參數在 data/strategy/daytrade_params.json 的 luLock；top1 使用者 2026-12-06 固定 0.6，開高區間每週六 daytrade_lab.py tune 自動檢討）：
+候選條件（參數在 data/strategy/daytrade_params.json 的 luLock；開高 2～5% 使用者 2026-12-06 固定，主鎖佔比 top1 每週六 daytrade_lab.py tune 自動檢討）：
   今天收盤鎖漲停（收＝最高＝漲停價）、成交 ≥ 1 億；合併後主鎖佔比 ≥ top1；主鎖不是外資
 隔天：開盤跳空在 gapMin～gapMax（%）才空（盤中由 limitup_live.py 開盤即時判斷推 Telegram）；漲到昨收 +7.5% 停損；13:25 回補
 資料：data/daily（當天行情）、富邦個股分點（fetch_limitup_brokers.py 同一個來源，存 data/research/limitup_brokers/<YYYY>.json）
@@ -184,8 +183,8 @@ def build():
     out = {"asof": d0, "next": nxt, "updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "ready": ready,
            "params": p, "nLocked": len(codes), "missing": missing, "cand": cand,
            "locked": sorted(rows, key=lambda r: -r["top1"]),
-           "backtest": {"n": 1564, "net": 1.03, "win": 51, "perDay": 1.3, "years": "2022～2026 每年都賺（+2.0／+1.7／+0.7／+0.6／+1.1%）",
-                        "note": "合併後主鎖 ≥ 60%、非外資、隔日開高 1～7.5%：開盤空、漲到昨收 +7.5% 停損、收盤補（日線、停損保守假設、扣 0.23%；research_scorecard.py 2026-12-06）"}}
+           "backtest": {"n": 185, "net": 1.81, "win": 60, "perDay": 1.2, "years": "2022～2026 每年都賺（每筆 +1.1／+1.5／+1.3／+1.2／+3.2%）",
+                        "note": "合併後主鎖 ≥ 80%、非外資、隔日開高 2～5%：開盤空、漲到昨收 +7.5% 停損、收盤補（日線、停損保守假設、扣 0.23%；research_scorecard.py 2026-12-06）"}}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     log(f"明天 {nxt} 候選 {len(cand)} 檔（鎖漲停 {len(codes)}、分點缺 {len(missing)}）：" + "、".join(f"{r['name']}（{r['main']} {r['top1'] * 100:.0f}%）" for r in cand))
