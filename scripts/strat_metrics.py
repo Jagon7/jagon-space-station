@@ -81,7 +81,7 @@ def report(eq: dict, trades: list[dict] | None = None, expo: dict | None = None)
 
 
 def from_daily_pnl(pnl: dict, capital: float, trades: list[dict] | None = None) -> dict:
-    """每天損益（金額或點數，跟 capital 同單位），固定本金不複利；沒交易的日子要給 0 才算得到真實波動"""
+    """每天損益（金額或點數，跟 capital 同單位），固定本金不複利；沒交易的日子要給 0 才算得到真實波動；最大回撤＝回撤金額 ÷ 本金"""
     ds = sorted(pnl)
     p = [pnl[d] for d in ds]
     cum, v = 0.0, []
@@ -91,19 +91,21 @@ def from_daily_pnl(pnl: dict, capital: float, trades: list[dict] | None = None) 
     r = [x / capital for x in p]
     sd = st.pstdev(r) if len(r) > 1 else 0.0
     yrs = len(ds) / YEAR
-    pk, mdd_amt = -math.inf, 0.0
-    for x in v:
+    pk, mdd_amt, at_amt = -math.inf, 0.0, 0
+    for i, x in enumerate(v):
         pk = max(pk, x)
-        mdd_amt = min(mdd_amt, x - pk)
-    mdd, longest, at = _dd(v)
+        if x - pk < mdd_amt:
+            mdd_amt, at_amt = x - pk, i
+    _, longest, at = _dd(v)
+    mdd = mdd_amt / capital * 100   # 固定本金：回撤金額 ÷ 本金（不複利，用「離高點 %」會隨累積獲利越變越小）
     out = {"from": ds[0], "to": ds[-1], "years": round(yrs, 1), "capital": capital, "sum": cum,
            "perYearPct": cum / capital / yrs * 100 if yrs else None,
            "sharpe": st.mean(r) / sd * math.sqrt(YEAR) if sd > 0 else None,
-           "mdd": mdd, "mddAmt": mdd_amt, "mddDays": longest, "mddAt": ds[at],
+           "mdd": mdd, "mddAmt": mdd_amt, "mddDays": longest, "mddAt": ds[at_amt],
            "tradeDays": sum(1 for x in p if x != 0)}
     yr = {}
     for d, x in zip(ds, p):
-        yr[d[:4]] = yr.get(d[:4], 0.0) + x
+        yr[d[:4]] = yr.get(d[:4], 0.0) + x / capital * 100   # 逐年：佔本金 %
     out["yearly"] = yr
     if trades is not None:
         out["trades"] = trade_stats(trades)
@@ -129,5 +131,5 @@ def fmt(r: dict, unit: str = "%") -> str:
             lines.append(f"持有 平均 {t['holdAvg']:.1f}／中位 {t['holdMed']:.0f}／最長 {t['holdMax']} 個交易日")
     if r.get("expo") is not None:
         lines.append(f"平均資金使用率 {r['expo']:.0f}%、有持股的天數 {r['inMarket']:.0f}%")
-    lines.append("逐年 " + "、".join(f"{y} {x:+.0f}{'%' if 'cagr' in r else unit}" for y, x in r["yearly"].items()))
+    lines.append("逐年 " + "、".join(f"{y} {x:+.0f}%" for y, x in r["yearly"].items()))
     return "\n".join(lines)
