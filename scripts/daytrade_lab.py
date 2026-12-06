@@ -4,7 +4,7 @@
 
 三個「隔天開盤放空、收盤回補」的當沖策略：
   g85     85g 開高走低：前一天成交金額前 TOP 名、前一天漲停或前 5 日漲 ≥ RUN5%，隔天開高 GAP_LO～GAP_HI% 才做
-  tvLimit 高週轉＋漲停：週轉率前 TOP 名（成交 ≥ MINVAL 億）且收漲停
+  （tvLimit 高週轉＋漲停：2026-12 刪除，全期夏普 0.27、最大回撤 −68%）
   dtFade  高當沖比＋開高走低：成交 ≥ MINVAL 億、當沖比 ≥ DT_MIN%、收黑K、漲跌 ≥ MIN_RET%
   luLock  漲停隔日黑K（一家主鎖，limitup_lock.py）：鎖漲停、合併同一人後主鎖佔買超 ≥ TOP1、非外資；隔天開高 gapMin～gapMax% 才空
   （所有策略停損一律昨收 +DT_STOP%，2026/12 起使用者規定）
@@ -37,21 +37,19 @@ PARAMS = DATA / "strategy" / "daytrade_params.json"
 JOURNAL = DATA / "strategy" / "daytrade_journal.json"
 COST = 0.23  # 當沖：證交稅 0.15% ＋ 手續費 2.8 折來回
 TUNE_DAYS = 120
-NAMES = {"g85": "85g 開高走低", "tvLimit": "高週轉＋漲停", "dtFade": "高當沖比＋開高走低", "gWeak": "空族群弱勢", "luLock": "漲停隔日黑K（一家主鎖）"}
+NAMES = {"g85": "85g 開高走低", "dtFade": "高當沖比＋開高走低", "gWeak": "空族群弱勢", "luLock": "漲停隔日黑K（一家主鎖）"}
 DEFAULT = {
     "g85": {"top": 100, "gapLo": 0.0, "gapHi": 4.0, "run5": 10.0, "noLimit": 1, "extMax": 20.0},
-    "tvLimit": {"top": 20, "minVal": 1.0, "gapMin": -99.0, "gapMax": 99.0},
     "dtFade": {"dtMin": 60.0, "minVal": 1.0, "minRet": 0.0, "gapMin": -99.0, "gapMax": 99.0},
     "luLock": {"top1": 0.6, "gapMin": 2.0, "gapMax": 7.5},
     "gWeak": {"gapMin": 0.0, "gapMax": 99.0},   # 空族群弱勢（build_group_weak.py）：開平以上才做；不自動調參
 }
 GRID = {
     "g85": {"top": [50, 100], "gapLo": [0.0, 0.5, 1.0], "gapHi": [3.0, 4.0, 5.0, 6.0], "run5": [8.0, 10.0, 15.0], "noLimit": [0, 1], "extMax": [20.0, 99.0]},
-    "tvLimit": {"top": [10, 20, 30], "minVal": [1.0, 3.0, 5.0], "gapMin": [-99.0, 0.0], "gapMax": [3.0, 5.0, 99.0]},
     "dtFade": {"dtMin": [50.0, 55.0, 60.0, 65.0, 70.0], "minVal": [1.0, 3.0], "minRet": [-2.0, 0.0, 2.0], "gapMin": [-99.0, 0.0], "gapMax": [3.0, 5.0, 99.0]},
     "luLock": {"top1": [0.5, 0.6, 0.7, 0.8], "gapMin": [1.0, 2.0, 3.0], "gapMax": [5.0, 7.5]},
 }
-MIN_N = {"g85": 80, "tvLimit": 80, "dtFade": 80, "luLock": 40}  # 新參數至少要有這麼多筆，而且有訊號的天數不能少於原本的一半（避免名單變太稀）
+MIN_N = {"g85": 80, "dtFade": 80, "luLock": 40}  # 新參數至少要有這麼多筆，而且有訊號的天數不能少於原本的一半（避免名單變太稀）
 MIN_GAIN = 0.10  # 新參數的平均淨報酬至少要好 0.10 個百分點才換
 
 
@@ -160,10 +158,6 @@ class Market:
                 continue
             prev = v[5] - v[6]
             rows.append((c, v, prev))
-        if strat == "tvLimit":
-            rows = [r for r in rows if (r[1][8] or 0) / 1e8 >= p["minVal"]]
-            rows.sort(key=lambda r: -(r[1][7] * 1000 / self.shares[r[0]]))
-            return [c for c, v, prev in rows[:int(p["top"])] if prev and v[5] >= limit_up(prev) - 1e-6 and c not in nx]
         if strat == "luLock":
             import limitup_lock as LL
             if not hasattr(self, "_lstore"):
@@ -265,8 +259,7 @@ def record():
     P = params()["current"]
     add = {}
     if tv.get("next") and tv.get("dtReady"):
-        add.setdefault(tv["next"], {})["tvLimit"] = [{"code": r["code"], "name": r["name"], "ref": r["close"]} for r in tv.get("alert") or []]
-        add[tv["next"]]["dtFade"] = [{"code": r["code"], "name": r["name"], "ref": r["close"]} for r in tv.get("dtAlert") or []]
+        add.setdefault(tv["next"], {})["dtFade"] = [{"code": r["code"], "name": r["name"], "ref": r["close"]} for r in tv.get("dtAlert") or []]
     lu = _load(DATA / "strategy" / "limitup_lock.json", {}) or {}
     if lu.get("next") and lu.get("ready"):
         add.setdefault(lu["next"], {})["luLock"] = [{"code": r["code"], "name": r["name"], "ref": r["close"], "main": r["main"], "top1": r["top1"], "score": r.get("score", 0), "squeeze": bool(r.get("squeeze"))}
@@ -322,6 +315,8 @@ def review() -> list[str]:
             continue
         res = {}
         for k, picks in day["picks"].items():
+            if k not in NAMES:   # 已刪除的策略（例如 tvLimit）不再復盤
+                continue
             p = day["params"].get(k) or DEFAULT[k]
             rows = review_rows(k, picks, p, q)
             res[k] = rows
@@ -352,7 +347,7 @@ def backfill(n: int = 20):
             continue
         q0 = m.days[i][1]
         day = {"picks": {}, "params": {}, "sim": True}
-        for k in ("g85", "tvLimit", "dtFade", "luLock"):
+        for k in ("g85", "dtFade", "luLock"):
             codes = m.signals(k, P[k], i)
             if k == "g85":
                 codes = sorted(codes, key=lambda c: -(q0[c][8] or 0))[:10]

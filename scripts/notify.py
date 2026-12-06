@@ -1020,7 +1020,7 @@ def size_section(m, today: str, which: str):
         return None
     p, t = sz["pLarge"], sz["tier"]
     if t == "低":
-        bt = "85g 平均約 0%、高週轉＋漲停約 −0.3%" if which == "g85" else "高週轉＋漲停平均約 −0.3%、85g 約 0%"
+        bt = "85g 平均約 0%"
         m.line(f"⚠️ 小型股偏強日：大型股贏的機率 {p:.0%}（落在最低 1/3）。回測這種日子 {bt}，建議暫停或減半", color="#D97706", bold=True)
     else:
         m.line(f"大小型股預測：大型股贏的機率 {p:.0%}（{t}）→ 照常做" + ("，偏向黑K" if t == "高" else ""), color=INK)
@@ -2497,7 +2497,7 @@ def daytrade_review_alert(dry: bool, force: bool = False) -> int:
     m = Msg(("【預覽】" if force else "") + "📋 當沖復盤", f"{md(d)}（週{WEEK[date.fromisoformat(d).weekday()]}）・開盤空、收盤補・扣成本 {lab.COST}%",
             accent="#0F766E", url=f"{SITE}/daytrade-review/", button="開啟當沖復盤")
     tot = []
-    for k in ("g85", "tvLimit", "dtFade", "gWeak", "luLock"):
+    for k in ("g85", "dtFade", "gWeak", "luLock"):
         rows = res.get(k)
         if rows is None:
             continue

@@ -15,7 +15,7 @@ type Data = {
   days: { date: string; sim: boolean; picks: Record<string, Res[]>; result?: Record<string, Res[]>; params?: Record<string, Record<string, number>> }[];
 };
 
-const KEYS = ["g85", "tvLimit", "dtFade", "luLock"];
+const KEYS = ["g85", "dtFade", "luLock"];
 const pct = (v: number | null | undefined, d = 2) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}%`);
 // 空單損益：賺＝紅（台股慣例紅賺）
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? "text-[#8b97ab]" : v > 0 ? "text-[#f05252]" : "text-[#22c55e]");

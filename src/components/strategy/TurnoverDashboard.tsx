@@ -12,7 +12,7 @@ type Alert = { code: string; name: string; mk: string; close: number; ret: numbe
 type Data = {
   asof: string; next: string; updatedAt: string; from: string; costFull: number; costDisc: number;
   today: Row[]; count: number; stats: Stat[]; deciles: Stat[]; history: { date: string; next: string; picks: Pick[] }[];
-  dtDeciles?: Stat[]; dtSplit?: Stat[]; corr?: number | null; corrDays?: number; alert?: Alert[]; dtReady?: boolean;
+  dtDeciles?: Stat[]; dtSplit?: Stat[]; corr?: number | null; corrDays?: number; dtReady?: boolean;
   dtAlert?: (Alert & { open: number })[]; dtStats?: Stat[]; dtMin?: number;
 };
 type View = "today" | "backtest" | "history";
@@ -84,17 +84,6 @@ export default function TurnoverDashboard() {
         <span className="text-[11px] text-[#7c8aa0]">週轉率＝成交股數 ÷ 已發行股數；每天收盤後更新</span>
       </div>
 
-      {view === "today" && (
-        <section className="mb-4 rounded-xl border border-[#243247] bg-[#0d1220] p-4">
-          <div className="text-sm text-white font-semibold mb-1">（只觀察）高週轉＋漲停：{md(data.next)} 開高走低名單</div>
-          <p className="text-xs text-[#8b97ab] mb-2">週轉率前 20 名（成交 ≥ 1 億）且今天收漲停。2019-22 回測每筆 −0.44%，2026/11 起改成只觀察、不推播，由上面的「散戶擁擠＋力竭反轉」取代。</p>
-          {data.alert?.length
-            ? <div className="flex flex-wrap gap-2">{data.alert.map((a) => (
-                <span key={a.code} className="rounded-md bg-[#141c2e] px-2.5 py-1 text-xs"><span className="text-slate-200">{a.name}</span><span className="ml-1 font-mono text-[#8b97ab]">{a.code}</span>
-                  <span className="ml-2 font-mono text-[#f59e0b]">週轉 {a.turnover.toFixed(1)}%</span>{a.dt != null && <span className="ml-1.5 font-mono text-[#8b97ab]">當沖 {a.dt.toFixed(0)}%</span>}</span>))}</div>
-            : <span className="text-xs text-[#7c8aa0]">今天沒有符合的股票。</span>}
-        </section>
-      )}
       {view === "today" && (
         <section className="mb-4 rounded-xl border border-[#243247] bg-[#0d1220] p-4">
           <div className="text-sm text-white font-semibold mb-1">高當沖比＋開高走低：{md(data.next)} 觀察名單</div>

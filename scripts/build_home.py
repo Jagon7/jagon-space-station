@@ -3,7 +3,7 @@
   把散在各頁的「今天最重要的東西」整理在一起：
   pulse   大盤脈搏：加權指數、市場氣氛、風險溫度、VIX、外資現貨／期貨、漲跌停
   alerts  需要注意的警示（紅＝危險、橘＝警戒），每則附連結
-  actions 明日行動：波段策略進場與出場、高週轉＋漲停觀察、國際類股龍頭與台股預估
+  actions 明日行動：波段策略進場與出場、高當沖比觀察、國際類股龍頭與台股預估
   week    下週重點大事：明天到下週日，依日期列出央行／重要經濟數據、大型美股財報、法說會（市值 ≥ 1000 億、成交金額前 150 名或自選股）、
           台指期結算、休市、月營收截止、ETF 指數審核、除權息黑K候選
 要在其他 build_*.py 之後跑（讀它們的輸出）
@@ -281,10 +281,7 @@ def build(data_dir: Path, public_dir: Path):
                 "s1": [{"code": p["code"], "name": p["name"], "v": p["ret5"]} for p in s1.get("picks", [])[:8]], "s1n": len(s1.get("picks", [])),
                 "s2": [{"code": p["code"], "name": p["name"], "v": p.get("chipZ")} for p in s2.get("picks", [])[:5]], "s2n": len(s2.get("picks", [])),
                 "exits": len(exits), "exitAvg": round(sum(h["ret"] for h in exits if h.get("ret") is not None) / len(exits), 2) if exits else None}
-    ref = next((s for s in tv.get("stats", []) if s["group"].strip().endswith("當天漲停")), None)
     turnover = {"asof": tv.get("asof"), "next": tv.get("next"),
-                "list": [{"code": r["code"], "name": r["name"], "t": r["turnover"], "dt": r.get("dt")} for r in tv.get("alert", [])],
-                "o2c": ref and ref["o2c"], "black": ref and ref["black"],
                 "dtList": [{"code": r["code"], "name": r["name"], "dt": r.get("dt"), "ret": r.get("ret"), "fade": (r.get("ret") or 0) >= 0}
                            for r in tv.get("dtAlert", [])],
                 "top": [{"code": r["code"], "name": r["name"], "t": r["turnover"]} for r in (tv.get("today") or [])[:5]]}
@@ -327,4 +324,4 @@ def build(data_dir: Path, public_dir: Path):
     out = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "pulse": pulse, "alerts": alerts,
            "strategy": strategy, "turnover": turnover, "global": global_, "week": week, "margin": margin, "active": active}
     (public_dir / "home.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"首頁摘要：{len(alerts)} 則警示、波段 {strategy['s1n']}+{strategy['s2n']} 檔、高週轉觀察 {len(turnover['list'])} 檔、下週大事 {sum(len(d['items']) for d in week['days'])} 項")
+    print(f"首頁摘要：{len(alerts)} 則警示、波段 {strategy['s1n']}+{strategy['s2n']} 檔、高當沖比觀察 {len(turnover['dtList'])} 檔、下週大事 {sum(len(d['items']) for d in week['days'])} 項")

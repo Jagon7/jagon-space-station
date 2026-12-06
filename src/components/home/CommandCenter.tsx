@@ -13,7 +13,7 @@ export type Home = {
   };
   alerts: { level: "red" | "amber" | "info"; text: string; href: string }[];
   strategy: { asof: string | null; next: string | null; s1: { code: string; name: string; v: number }[]; s1n: number; s2: { code: string; name: string; v: number | null }[]; s2n: number; exits: number; exitAvg: number | null };
-  turnover: { asof: string | null; next: string | null; list: { code: string; name: string; t: number; dt: number | null }[]; o2c: number | null; black: number | null; top: { code: string; name: string; t: number }[];
+  turnover: { asof: string | null; next: string | null; top: { code: string; name: string; t: number }[];
     dtList?: { code: string; name: string; dt: number | null; ret: number | null; fade: boolean }[] };
   global: { date: string | null; idx: { name: string; chg: number }[]; groups: { name: string; sym: string; chg: number; react: { name: string; exp: number }[] }[] };
   week?: { from: string; to: string; days: { d: string; wd: string; next: boolean; today?: boolean; items: { cat: string; text: string; hi: boolean; href: string | null }[] }[] };
@@ -255,18 +255,7 @@ export default function CommandCenter({ h }: { h: Home }) {
           {st.exits > 0 && <div className="text-xs text-[#f59e0b]">⏰ {md(st.next)} 開盤出場 {st.exits} 檔{st.exitAvg != null && <>，平均 <span className={`font-mono ${tone(st.exitAvg)}`}>{sg(st.exitAvg)}%</span></>}</div>}
         </Panel>
 
-        <Panel icon={RotateCw} title="高週轉＋漲停／高當沖比：開高走低觀察" href="/turnover" accent="#22c55e" sub={`${md(tv.next)} 觀察・依 ${md(tv.asof)} 收盤`}>
-          {tv.list.length ? (
-            <div className="space-y-1.5 mb-3">
-              {tv.list.map((x) => (
-                <div key={x.code} className="flex items-center justify-between text-sm">
-                  <span><span className="text-slate-200">{x.name}</span><span className="ml-1.5 font-mono text-[11px] text-[#7c8aa0]">{x.code}</span></span>
-                  <span className="font-mono text-xs"><span className="text-[#f59e0b]">週轉 {x.t.toFixed(1)}%</span>{x.dt != null && <span className="ml-2 text-[#8b97ab]">當沖 {x.dt.toFixed(0)}%</span>}</span>
-                </div>
-              ))}
-            </div>
-          ) : <div className="text-xs text-[#7c8aa0] mb-3">今天週轉率前 20 名沒有收漲停的股票</div>}
-          {tv.o2c != null && <div className="text-[11px] text-[#8b97ab] mb-3">回測：隔天開→收平均 <span className={`font-mono ${tone(tv.o2c)}`}>{sg(tv.o2c)}%</span>，收黑機率 {tv.black?.toFixed(0)}%</div>}
+        <Panel icon={RotateCw} title="高當沖比：開高走低觀察" href="/turnover" accent="#22c55e" sub={`${md(tv.next)} 觀察・依 ${md(tv.asof)} 收盤`}>
           {!!tv.dtList?.length && (<>
             <div className="text-[11px] text-[#8b97ab] mb-1.5">高當沖比＋開高走低</div>
             <div className="flex flex-wrap gap-1.5 mb-3">{tv.dtList.map((x) => <Chip key={x.code} name={x.name} right={x.dt != null ? `${x.dt.toFixed(0)}%` : undefined} cls="text-[#f59e0b]" />)}</div>
