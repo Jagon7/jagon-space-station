@@ -3,3 +3,24 @@
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
+
+# 策略研究與回測回報規則（使用者規定，所有策略、包含舊策略重新回報時都適用）
+
+一律用繁體中文回答。數據拿不到就寫「不知道」，不要猜、不要套數字。
+
+每個策略回報時，**最前面先給結論和下面這張數值表**，然後才是細節：
+
+1. **結論**：能不能用、怎麼用（一兩句）
+2. **關鍵數值**（用 `scripts/strat_metrics.py` 計算，口徑一致）：
+   - 夏普（每日損益 ÷ 投入資金，年化 √245）
+   - 平均損益率（每筆，扣成本）、勝率
+   - 最大回撤 DD（資金曲線）、最長回撤天數
+   - 預計使用資金（每筆、最多同時幾筆、平均資金使用率）
+   - 預計持倉天數（平均、中位、最長；當沖寫「當天」）
+   - 停損機制（規則；回測過哪些停損、結果）
+   - 年化報酬、每年筆數、逐年報酬
+3. **回測框架與資料檢核**：期間、樣本內外切法、成本、成交假設（開盤／收盤／滑價／漲跌停買不到）、資料來源、缺漏與偏差（存活者偏差、還原價錯誤等）、與實盤紀錄或重播的比對結果
+4. **10 個優化點**：已測過的寫結果，沒測過的標「未測」
+5. 怎麼應用在交易、回測流程、歷史案例（實際日期、股票／點數）
+
+推播：當沖、盤中訊號、策略推播發 Telegram（不是 LINE）；進出場要前一天通知。
