@@ -41,6 +41,10 @@
 ⚠ 檢查日相位（cfg "off"）：以上各輪都用相位 0（第 0 天起每 5 天檢查），事後發現剛好是運氣好的一天；
   換成其他相位（不同的週檢查日），加權＋櫃買都在季線上：年化 +29%～+52%（中位約 +37%）、夏普中位約 1.04、最大回撤 −38%～−57%（中位約 −46%）
   → 實際期望值看中位數；試行版（momo_rotation_live.py）用週二收盤檢查：年化 +44%、回撤 −54%、夏普 1.19
+第五輪（加權＋櫃買季線、只擋新倉、每天到期／補股；cfg "wd"＝每週固定星期幾檢查、"stop"＝收盤跌破進場價 X% 隔天賣）：
+  檢查日 週一 +29%/−45%/0.88、週二 +44%/−54%/1.19、週三 +39%/−42%/1.09、週四 +44%/−38%/1.18、週五 +31%/−42%/0.94（年化／回撤／夏普）
+  停損（5 個檢查日中位夏普，不停損 1.09）：固定 −7% 0.89、−10% 0.93、−15% 0.98、−20% 1.01；移動 −10% 0.80、−15% 0.95、−20% 1.01 → 都變差，不設停損
+  週二版：每年約 79 筆、平均抱 10 天、91% 是週檢查掉出前 20 賣、9% 抱滿 20 天；買進 75% 在週三開盤；有交易的週一週多半只下單 1 天
 資料：data/research/yahoo_adj（fetch_yahoo_adj.py）、data/research/yahoo/_TWII.json、otc_index.json（fetch_otc_index.py）、size_etf.json（0050）
 輸出 data/research/momo_rotation.json；用法：python scripts/research_momo_rotation.py
 """
@@ -238,11 +242,11 @@ def sim(cfg, seed=None):
     cfg：elig score N H K ma mkt（False／True＝只擋新倉／"exit"＝跌破就全部出清）mma（大盤均線天數）
          chk（每幾天檢查排名）或 wd（每週星期幾收盤檢查：0～4、"last"＝每週最後一個交易日）
          weekly（True＝所有進出都只在檢查日；False＝持有滿 H 天當天就賣、有空位隔天就補）
-         px（"open"＝隔天開盤成交、"close"＝當天收盤成交）stall trail seccap（同產業最多幾檔）ext（離 20 日線超過就不買）"""
+         px（"open"＝隔天開盤成交、"close"＝當天收盤成交）stall trail stop seccap（同產業最多幾檔）ext（離 20 日線超過就不買）"""
     days, O, C, Cf = G["days"], G["O"], G["C"], G["Cf"]
     rnd = random.Random(seed) if seed is not None else None
     N, H, K, MA = cfg["N"], cfg["H"], cfg["K"], cfg["ma"]
-    stall, trail = cfg.get("stall", False), cfg.get("trail", 0)
+    stall, trail, stop = cfg.get("stall", False), cfg.get("trail", 0), cfg.get("stop", 0)   # stop：收盤跌破進場價 ×(1−stop) 隔天賣
     weekly, at_close = cfg.get("weekly", False), cfg.get("px", "open") == "close"
     mix = cfg.get("px") == "mix"   # 收盤買、隔天開盤賣（台股隔夜漲、盤中跌：買在收盤吃隔夜，賣在開盤避開盤中）
     seccap, ext = cfg.get("seccap", 0), cfg.get("ext", 0)
@@ -305,7 +309,7 @@ def sim(cfg, seed=None):
             if weekly and not check:
                 continue
             swap = top is not None and s not in top and (not stall or (t >= 5 and c < C[t - 5, s]))
-            out = (H and t - p[1] >= H) or (MA and c < G[f"ma{MA}"][t, s]) or swap or (trail and c < p[3] * (1 - trail))
+            out = (H and t - p[1] >= H) or (MA and c < G[f"ma{MA}"][t, s]) or swap or (trail and c < p[3] * (1 - trail)) or (stop and c < p[2] * (1 - stop))
             if out:
                 pend_sell.append(s)
         free = N - len(pos) + len(pend_sell)
