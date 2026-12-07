@@ -103,10 +103,10 @@
       "openPrice": 36.05,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 8,
-      "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": 8,
+      "instiForeign": null,
+      "instiTrust": null,
+      "instiDealer": null,
+      "instiTotal": null,
       "reason": "營收成長"
     },
     {
@@ -175,10 +175,10 @@
       "openPrice": 32.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 40,
-      "instiTrust": 0,
-      "instiDealer": -1,
-      "instiTotal": 39,
+      "instiForeign": null,
+      "instiTrust": null,
+      "instiDealer": null,
+      "instiTotal": null,
       "reason": ""
     },
     {
@@ -247,10 +247,10 @@
       "openPrice": 1.91,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -1,
-      "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": -1,
+      "instiForeign": null,
+      "instiTrust": null,
+      "instiDealer": null,
+      "instiTotal": null,
       "reason": "通信網路族群同步漲停（3 檔）"
     },
     {
