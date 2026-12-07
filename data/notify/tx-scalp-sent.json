@@ -14,5 +14,13 @@
 "2026-12-04": [
 "exit:285",
 "signal:32"
+],
+"2026-12-07": [
+"exit:285",
+"momo:add:19:2",
+"momo:add:21:3",
+"momo:exit:285:3",
+"signal:40",
+"trial:card"
 ]
 }
