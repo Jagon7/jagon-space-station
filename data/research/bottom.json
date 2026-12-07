@@ -1522,12 +1522,12 @@
   "upDay": false,
   "keyRev": false,
   "aboveMa5": false,
-  "lowerTail": 0.0,
-  "vix": 21.67,
-  "vixOff": 23.4,
-  "credit20": 0.16,
-  "spx1": -1.47,
-  "soxDD": -34.28,
+  "lowerTail": -0.0,
+  "vix": 23.26,
+  "vixOff": 17.78,
+  "credit20": -0.12,
+  "spx1": -1.02,
+  "soxDD": -33.19,
   "margin": null,
   "fedCut30": false
  }
