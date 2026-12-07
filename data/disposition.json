@@ -102,6 +102,26 @@
       "market": "上市"
     },
     {
+      "code": "6272",
+      "name": "驊陞",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/08～115/12/14",
+      "endDate": "2026-12-14",
+      "announceDate": "*115/12/07",
+      "market": "上市"
+    },
+    {
+      "code": "8466",
+      "name": "美吉吉-KY",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/08～115/12/14",
+      "endDate": "2026-12-14",
+      "announceDate": "*115/12/07",
+      "market": "上市"
+    },
+    {
       "code": "3441",
       "name": "聯一光",
       "count": 6,
@@ -110,6 +130,16 @@
       "endDate": "2026-12-15",
       "announceDate": "115/12/04",
       "market": "上櫃"
+    },
+    {
+      "code": "6213",
+      "name": "聯茂",
+      "count": 1,
+      "condition": "連續三次及當日沖銷標準",
+      "period": "115/12/08～115/12/16",
+      "endDate": "2026-12-16",
+      "announceDate": "*115/12/07",
+      "market": "上市"
     }
   ]
 }
