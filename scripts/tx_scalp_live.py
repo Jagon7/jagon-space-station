@@ -65,14 +65,17 @@ def trial_push(reg: dict, pos, dry):
     plan = reg.get("plan")
     mid = trial_mid(pos)
     s21 = {"BO": "2:1（BO 日）", "MR": "2:1（MR 日）"}.get(plan)
+    side = "上" if pos >= POS_MID[1] else "下"
     if mid:
-        title, acc = "方向不明 → 順勢單暫停" + (f"，改看 {s21}" if s21 else "，2:1 今天也不做 → 空手"), "#64748B"
+        title = "今天順勢單暫停 → " + (f"改做 {s21}" if s21 else "2:1 也不做 → 空手")
+        acc, where = "#64748B", "在中間（方向不明）"
     else:
-        title, acc = f"靠近開盤區間{'上' if pos >= POS_MID[1] else '下'}緣、方向明確 → 順勢單照做（多空訊號都做）", "#2563EB"
-    m = Msg(("【測試】" if dry else "") + f"🧪 盤勢判斷（試行）：{title}", f"09:15 價格在開盤區間 {pos * 100:.0f}% 的位置（0＝最低、100＝最高）", accent=acc)
-    m.line(f"✅ 判斷條件：09:15 價格落在開盤區間（08:45～09:15）{POS_MID[0] * 100:.0f}%～{POS_MID[1] * 100:.0f}% 之間＝方向不明，"
-           "順勢 BO（🚀／🔄 推播）今天不做、改做 2:1；落在兩側＝順勢單照做（09:15 後的訊號）", bold=True)
-    m.kv("開盤區間", f"{reg['orl']:,.0f}～{reg['orh']:,.0f}・09:15 價 {reg['p915']:,.0f}")
+        title, acc, where = "今天順勢單照做（多空訊號都做）", "#2563EB", f"靠近{side}緣（方向明確）"
+    m = Msg(("【測試】" if dry else "") + f"🧪 {title}", "09:15 盤勢判斷（試行）", accent=acc)
+    m.kv("• 09:15 價", f"{reg['p915']:,.0f}，在開盤區間 {pos * 100:.0f}% 的位置・{where}")
+    m.kv("• 開盤區間", f"{reg['orl']:,.0f}～{reg['orh']:,.0f}（08:45～09:15；0%＝最低、100%＝最高）")
+    m.line(f"✅ 判斷條件：{POS_MID[0] * 100:.0f}%～{POS_MID[1] * 100:.0f}% 之間＝方向不明 → 順勢單（🚀／🔄）不做、改做 2:1；"
+           "落在兩側＝順勢單照做（09:15 後的訊號）", bold=True)
     m.note("回測 2020/8～2026/12（大台、扣成本）：方向不明的日子順勢單在 7 年裡有 5 年虧；這條規則每年都比「09:15 起照做順勢」好，"
            "但切點是看過全部資料才挑的，可能高估 → 先試行：現行推播照舊，這張只是提醒，每天記帳累積樣本外結果。只查行情，不會下單")
     print(m.text())
@@ -130,23 +133,27 @@ def push(e, plan, sl, orh, orl, dry, vol=None, atr=None):
     from line_flex import Msg
     import notify
     side = "做多" if e["dir"] > 0 else "做空"
+    t = "【測試】" if dry else ""
     if e["kind"] == "signal":
         why = {("BO", 1): f"收盤突破開盤區間高點 {orh:,.0f}", ("BO", -1): f"收盤跌破開盤區間低點 {orl:,.0f}",
-               ("MR", -1): f"碰到開盤區間高點 {orh:,.0f}（回歸）", ("MR", 1): f"碰到開盤區間低點 {orl:,.0f}（回歸）"}[(plan, e["dir"])]
-        ref = e["px"]
-        m = Msg(("【測試】" if dry else "") + f"🎯 台指期 2:1：{side} 1 口", f"{hm(e['m'] + 1)} 進場（{hm(e['m'])} 收盤訊號）・{plan} 日",
-                accent="#DC2626" if e["dir"] > 0 else "#16A34A")
-        m.line(f"✅ 進場條件：{why} → 下一分鐘開盤{side} 1 口；停損 {sl:,.0f} 點、停利 {RR * sl:,.0f} 點；12:30 後不進新單、13:30 平倉", bold=True)
-        m.kv("參考價", f"{ref:,.0f}（下一分鐘開盤進）")
+               ("MR", -1): f"碰到開盤區間高點 {orh:,.0f}", ("MR", 1): f"碰到開盤區間低點 {orl:,.0f}"}[(plan, e["dir"])]
+        ref, d = e["px"], e["dir"]
+        m = Msg(t + f"🎯 {side} 1 口｜台指期 2:1", f"{hm(e['m'] + 1)} 開盤進場（{hm(e['m'])} 收盤訊號）",
+                accent="#DC2626" if d > 0 else "#16A34A")
+        late(m, e["m"])
+        m.kv("• 參考價", f"{ref:,.0f}（下一分鐘開盤價進）")
+        m.kv("• 停損", f"約 {ref - d * sl:,.0f}（{sl:,.0f} 點）")
+        m.kv("• 停利", f"約 {ref + d * RR * sl:,.0f}（{RR * sl:,.0f} 點）")
+        m.kv("• 出場", "碰停損／停利，或 13:30 平倉")
+        m.line(f"✅ 進場條件：{'BO 日（突破）' if plan == 'BO' else 'MR 日（回歸）'}，{hm(e['m'])} {why}", bold=True)
         vol_line(m, vol, atr)
-        m.kv("停損", f"{sl:,.0f} 點（約 {ref - e['dir'] * sl:,.0f}）")
-        m.kv("停利", f"{RR * sl:,.0f} 點（約 {ref + e['dir'] * RR * sl:,.0f}）")
-        m.note("進場同時掛好停損／停利（依實際成交價 ± 點數）；一次 1 口，出場後才會有下一筆；12:30 後不進新單、13:30 平倉。只查行情，不會下單")
+        m.note("停損／停利依實際成交價 ± 點數掛好；一次 1 口，出場後才會有下一筆；12:30 後不進新單。只查行情，不會下單")
     else:
         icon = {"停利": "✅", "停損": "❌"}.get(e["why"], "⏱")
-        m = Msg(("【測試】" if dry else "") + f"{icon} 台指期 2:1：{e['why']}（{side}）", f"{hm(e['m'])}・{e['pts']:+,.0f} 點（含成本 3 點）",
+        m = Msg(t + f"{icon} 平倉 {'多' if e['dir'] > 0 else '空'} 1 口：{e['pts']:+,.0f} 點｜台指期 2:1", f"{hm(e['m'])}・{e['why']}（含成本 3 點）",
                 accent="#64748B")
-        m.kv("出場價（約）", f"{e['px']:,.0f}")
+        late(m, e["m"] - 1)
+        m.kv("• 出場價", f"約 {e['px']:,.0f}")
     print(m.text())
     if not dry:
         notify.send_telegram(m)   # 盤中即時訊號只發 Telegram（LINE 額度留給每日固定推播）
@@ -158,10 +165,18 @@ def vol_line(msg, vol, atr):
         return
     est, x = vol
     tag = "安靜盤，假突破多，小心" if x < 0.7 else "大行情盤" if x > 1.3 else "一般"
-    msg.kv("今天盤中波動", f"≈ 平常的 {x:.1f} 倍（預估全天振幅 {est:,.0f} 點，ATR20 {atr:,.0f}）・{tag}")
+    msg.kv("• 今天波動", f"平常的 {x:.1f} 倍・{tag}（預估全天振幅 {est:,.0f} 點，ATR20 {atr:,.0f}）")
 
 
-def momo_push(kind, m, info, atr, dry):
+def late(msg, m: int):
+    """訊號那根 K 棒收完後超過 2 分鐘才推（程式晚開始跑／延遲補推）→ 提醒價格可能已經跑掉"""
+    now = datetime.now(TPE)
+    lag = now.hour * 60 + now.minute - (8 * 60 + 45) - (m + 1)
+    if lag > 2:
+        msg.line(f"⏰ 晚了 {lag} 分鐘才推（補發），價格可能已經跑掉，請先看現價再決定", color="#D97706", bold=True)
+
+
+def momo_push(kind, sig_m, info, atr, dry):
     """日內順勢 BO 狀態機（scripts/research_tx_momo.py LIVE）：訊號（含反手）、加碼、出場都推 Telegram"""
     from line_flex import Msg
     import notify
@@ -172,34 +187,38 @@ def momo_push(kind, m, info, atr, dry):
     if kind == "signal":
         d, pos, px = info["dir"], info["pos"], info["px"]
         rev = pos is not None and pos["d"] != d
-        title = (f"🔄 台指期反手：平{side(pos['d'])} {len(pos['lots'])} 口 → 做{side(d)} 1 口" if rev else f"🚀 台指期{'向上' if d > 0 else '向下'} BO：做{side(d)} 1 口")
-        m = Msg(t + title, f"{hm(m)} 收盤成立・{hm(m + 1)} 開盤動作", accent="#DC2626" if d > 0 else "#16A34A")
-        m.line(f"✅ 進場條件：15 分鐘內{'拉' if d > 0 else '殺'} ≥ {P['k'] * atr:,.0f} 點（{P['k']} ATR）並創 30 分鐘新{'高' if d > 0 else '低'}"
-               f" → 下一分鐘開盤做{side(d)}；移動停損 {trail:,.0f} 點、每再走 {step:,.0f} 點加碼（最多 {P['maxlots']} 口）；反向 BO 反手、13:30 平倉", bold=True)
+        skip = {"mid": "（試行：今天建議不做）", "pre": "（試行：09:15 前不算）"}.get(info.get("trial"), "")
+        title = (f"🔄 平{side(pos['d'])} {len(pos['lots'])} 口 → 做{side(d)} 1 口{skip}｜台指期反手" if rev
+                 else f"🚀 做{side(d)} 1 口{skip}｜台指期{'向上' if d > 0 else '向下'} BO")
+        m = Msg(t + title, f"{hm(sig_m + 1)} 開盤進場（{hm(sig_m)} 收盤訊號）", accent="#DC2626" if d > 0 else "#16A34A")
+        late(m, sig_m)
+        if rev:
+            pts = sum((px - x) * pos["d"] for x in pos["lots"]) - 3 * len(pos["lots"])
+            m.kv(f"• 平{side(pos['d'])}單", f"{len(pos['lots'])} 口，約 {pts:+,.0f} 點")
+        m.kv("• 參考價", f"{px:,.0f}（下一分鐘開盤價進）")
+        m.kv("• 移動停損", f"初始約 {px - d * trail:,.0f}（{trail:,.0f} 點，跟著最有利價移動）")
+        m.kv("• 加碼", f"約 {px + d * step:,.0f}、{px + 2 * d * step:,.0f} 各加 1 口（每 {step:,.0f} 點，最多 {P['maxlots']} 口）")
+        m.kv("• 出場", "碰移動停損全平；反向 BO 全平反手；13:30 平倉")
+        m.line(f"✅ 進場條件：15 分鐘內{'拉' if d > 0 else '殺'} ≥ {P['k'] * atr:,.0f} 點（{P['k']} ATR）並創 30 分鐘新{'高' if d > 0 else '低'}", bold=True)
         vol_line(m, info.get("vol"), atr)
         if info.get("trial") == "mid":
             m.line("🧪 試行規則：今天 09:15 方向不明 → 這筆建議不做（記帳追蹤中）", color="#D97706")
         elif info.get("trial") == "pre":
             m.line("🧪 試行規則：09:15 前的訊號不算（試行版從 09:15 起）", color="#D97706")
-        if rev:
-            pts = sum((px - x) * pos["d"] for x in pos["lots"]) - 3 * len(pos["lots"])
-            m.kv(f"平{side(pos['d'])}單（約）", f"{len(pos['lots'])} 口・{pts:+,.0f} 點")
-        m.kv("參考價", f"{px:,.0f}（下一分鐘開盤進）")
-        m.kv("移動停損", f"{trail:,.0f} 點，跟著最有利價移動；初始約 {px - d * trail:,.0f}")
-        m.kv("順勢加碼", f"每再{'漲' if d > 0 else '跌'} {step:,.0f} 點加 1 口，最多 {P['maxlots']} 口：約 {px + d * step:,.0f}、{px + 2 * d * step:,.0f}")
-        m.note("出場：碰到移動停損全平；出現反向 BO 全平並反手；13:30 平倉。12:30 後不進新單。"
+        m.note("12:30 後不進新單。"
                f"回測 2020/3 起每天 +9.4／+7.3／+36.6 點（2020-22／2023-24／2025+，大台、扣成本），約每天 0.9 筆。"
                f"每口停損約大台 {trail * 200 / 1e4:,.0f} 萬、微台 {trail * 10 / 1e4:,.1f} 萬，建議用微台。只查行情，不會下單")
     elif kind == "add":
-        m = Msg(t + f"➕ 加碼第 {info['lots']} 口（{side(info['dir'])}）", f"{hm(m)}・加碼價約 {info['px']:,.0f}", accent="#DC2626" if info["dir"] > 0 else "#16A34A")
-        m.kv("目前部位", f"{side(info['dir'])} {info['lots']} 口")
-        m.kv("移動停損（全部）", f"約 {info['stop']:,.0f}")
+        m = Msg(t + f"➕ 再做{side(info['dir'])} 1 口（加碼，共{side(info['dir'])} {info['lots']} 口）｜順勢 BO", f"{hm(sig_m)}・加碼價約 {info['px']:,.0f}",
+                accent="#DC2626" if info["dir"] > 0 else "#16A34A")
+        late(m, sig_m - 1)
+        m.kv("• 目前部位", f"{side(info['dir'])} {info['lots']} 口")
+        m.kv("• 移動停損（全部）", f"約 {info['stop']:,.0f}")
     elif kind == "exit":
         icon = "✅" if info["pts"] > 0 else "❌"
-        m = Msg(t + f"{icon} 台指期順勢 BO：{info['why']}（{side(info['dir'])} {info['lots']} 口）", f"{hm(m)}・合計 {info['pts']:+,.0f} 點（含成本）", accent="#64748B")
-        m.kv("出場價（約）", f"{info['px']:,.0f}")
-    else:
-        return
+        m = Msg(t + f"{icon} 全部平倉 {side(info['dir'])} {info['lots']} 口：{info['pts']:+,.0f} 點｜順勢 BO", f"{hm(sig_m)}・{info['why']}（含成本）", accent="#64748B")
+        late(m, sig_m - 1)
+        m.kv("• 出場價", f"約 {info['px']:,.0f}")
     print(m.text())
     if not dry:
         notify.send_telegram(m)
@@ -211,19 +230,19 @@ def rebound_push(e, atr, dry):
     import notify
     t = "【測試】" if dry else ""
     if e["kind"] == "signal":
-        m = Msg(t + "🔁 台指期開盤下殺量縮反彈：做多 1 口", f"{hm(e['m'])} 5 分 K 收盤站上前一根高點・{hm(e['m'] + 1)} 開盤進場", accent="#DC2626")
-        m.line(f"✅ 進場條件：開盤後殺低 ≥ {rbl.RISE} ATR、最後連續 3 根以上創新低且加權指數量縮到 6 成以下，5 分 K 收盤站上前一根高點 → 下一分鐘開盤做多；"
-               f"停損當天最低 −1 點（約 {e['stop']:,.0f}）；13:30 收盤平倉", bold=True)
-        m.kv("參考價", f"{e['px']:,.0f}（下一分鐘開盤進）")
-        m.kv("停損", f"{e['stop']:,.0f}（約 {e['px'] - e['stop']:,.0f} 點；超過 {rbl.MAX_RISK} ATR＝{rbl.MAX_RISK * atr:,.0f} 點就不做）")
+        m = Msg(t + "🔁 做多 1 口｜台指期開盤下殺量縮反彈", f"{hm(e['m'] + 1)} 開盤進場（{hm(e['m'])} 5 分 K 收盤訊號）", accent="#DC2626")
+        late(m, e["m"])
+        m.kv("• 參考價", f"{e['px']:,.0f}（下一分鐘開盤價進）")
+        m.kv("• 停損", f"約 {e['stop']:,.0f}（當天最低 −1 點，約 {e['px'] - e['stop']:,.0f} 點；超過 {rbl.MAX_RISK * atr:,.0f} 點就不做）")
+        m.kv("• 出場", "碰停損，或 13:30 收盤平倉")
+        m.line(f"✅ 進場條件：開盤後殺低 ≥ {rbl.RISE} ATR、最後連續 3 根以上創新低且加權指數量縮到 6 成以下，5 分 K 收盤站上前一根高點", bold=True)
         m.note("回測 2020/3～2026/12 共 58 筆（一年 3～12 筆），每筆 +35.5 點、勝率 47%，7 年 6 年賺（2025 年虧）；附近參數 48 組有 45 組三段都賺；不看量的版本全部虧。只查行情，不會下單")
     elif e["kind"] == "skip":
-        m = Msg(t + "⏸ 開盤下殺量縮反彈：這次不做", f"{hm(e['m'])}・{e['why']}", accent="#64748B")
+        m = Msg(t + "⏸ 不做｜開盤下殺量縮反彈", f"{hm(e['m'])}・{e['why']}", accent="#64748B")
     elif e["kind"] == "exit":
-        m = Msg(t + f"{'✅' if e['pts'] > 0 else '❌'} 開盤下殺量縮反彈：{e['why']}出場", f"{hm(e['m'])}・{e['pts']:+,.0f} 點（含成本）", accent="#64748B")
-        m.kv("出場價（約）", f"{e['px']:,.0f}")
-    else:
-        return
+        m = Msg(t + f"{'✅' if e['pts'] > 0 else '❌'} 平倉 多 1 口：{e['pts']:+,.0f} 點｜開盤下殺量縮反彈", f"{hm(e['m'])}・{e['why']}出場（含成本）", accent="#64748B")
+        late(m, e["m"] - 1)
+        m.kv("• 出場價", f"約 {e['px']:,.0f}")
     print(m.text())
     if not dry:
         notify.send_telegram(m)
