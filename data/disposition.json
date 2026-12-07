@@ -108,7 +108,7 @@
       "condition": "連續三次",
       "period": "115/12/08～115/12/14",
       "endDate": "2026-12-14",
-      "announceDate": "*115/12/07",
+      "announceDate": "115/12/07",
       "market": "上市"
     },
     {
@@ -118,7 +118,7 @@
       "condition": "連續三次",
       "period": "115/12/08～115/12/14",
       "endDate": "2026-12-14",
-      "announceDate": "*115/12/07",
+      "announceDate": "115/12/07",
       "market": "上市"
     },
     {
@@ -138,7 +138,7 @@
       "condition": "連續三次及當日沖銷標準",
       "period": "115/12/08～115/12/16",
       "endDate": "2026-12-16",
-      "announceDate": "*115/12/07",
+      "announceDate": "115/12/07",
       "market": "上市"
     }
   ]
