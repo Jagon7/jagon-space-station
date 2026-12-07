@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-04",
+  "date": "2026-12-07",
   "data": [
     {
       "code": "7743",
@@ -390,6 +390,19 @@
       "closePrice": 28.35,
       "market": "上市",
       "underwriter": "臺銀綜合證券股份有限公司"
+    },
+    {
+      "code": "3147",
+      "name": "大綜",
+      "cbSeries": "第84次",
+      "filingDate": "2026-12-07",
+      "bookBuildDate": "2026-12-07",
+      "listingDate": "2026-12-18",
+      "amount": 12.0,
+      "conversionPrice": null,
+      "closePrice": 304.0,
+      "market": "上櫃",
+      "underwriter": "富邦綜合證券股份有限公司"
     }
   ]
 }
