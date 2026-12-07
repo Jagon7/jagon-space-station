@@ -83,6 +83,21 @@ def trial_push(reg: dict, pos, dry):
         notify.send_telegram(m)
 
 
+def past_atr(today: str):
+    """ATR20：前 20 個交易日日盤振幅平均（同 tx_regime_live.py）"""
+    hist = {}
+    for f in sorted((DATA / "futures" / "day").glob("20*.json")):
+        try:
+            for k, v in json.loads(f.read_text(encoding="utf-8")).items():
+                hist[k] = v["bars"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    past = sorted(d for d in hist if d < today)[-20:]
+    if len(past) < 20:
+        return None
+    return st.mean(max(b[2] for b in hist[d]) - min(b[3] for b in hist[d]) for d in past)
+
+
 def log(*a):
     print(f"[{datetime.now(TPE):%H:%M:%S}]", *a, flush=True)
 
@@ -152,7 +167,7 @@ def push(e, plan, sl, orh, orl, dry, vol=None, atr=None):
         icon = {"停利": "✅", "停損": "❌"}.get(e["why"], "⏱")
         m = Msg(t + f"{icon} 平倉 {'多' if e['dir'] > 0 else '空'} 1 口：{e['pts']:+,.0f} 點｜台指期 2:1", f"{hm(e['m'])}・{e['why']}（含成本 3 點）",
                 accent="#64748B")
-        late(m, e["m"] - 1)
+        late(m, e["m"] - 1, act=False)
         m.kv("• 出場價", f"約 {e['px']:,.0f}")
     print(m.text())
     if not dry:
@@ -168,12 +183,16 @@ def vol_line(msg, vol, atr):
     msg.kv("• 今天波動", f"平常的 {x:.1f} 倍・{tag}（預估全天振幅 {est:,.0f} 點，ATR20 {atr:,.0f}）")
 
 
-def late(msg, m: int):
-    """訊號那根 K 棒收完後超過 2 分鐘才推（程式晚開始跑／延遲補推）→ 提醒價格可能已經跑掉"""
+def late(msg, m: int, act: bool = True):
+    """訊號那根 K 棒收完後超過 2 分鐘才推（程式延遲／重啟補推）→ 明講不要追"""
     now = datetime.now(TPE)
     lag = now.hour * 60 + now.minute - (8 * 60 + 45) - (m + 1)
-    if lag > 2:
-        msg.line(f"⏰ 晚了 {lag} 分鐘才推（補發），價格可能已經跑掉，請先看現價再決定", color="#D97706", bold=True)
+    if lag <= 2:
+        return
+    if act:
+        msg.line(f"⏰ 補發（{lag} 分鐘前的訊號）：不要追。還沒進場就跳過這筆，等下一個訊號；已經照做的照停損管理", color="#D97706", bold=True)
+    else:
+        msg.line(f"⏰ 補發：{lag} 分鐘前就已經出場；手上還有這筆部位的話，現在照現價平倉", color="#D97706", bold=True)
 
 
 def momo_push(kind, sig_m, info, atr, dry):
@@ -217,7 +236,7 @@ def momo_push(kind, sig_m, info, atr, dry):
     elif kind == "exit":
         icon = "✅" if info["pts"] > 0 else "❌"
         m = Msg(t + f"{icon} 全部平倉 {side(info['dir'])} {info['lots']} 口：{info['pts']:+,.0f} 點｜順勢 BO", f"{hm(sig_m)}・{info['why']}（含成本）", accent="#64748B")
-        late(m, sig_m - 1)
+        late(m, sig_m - 1, act=False)
         m.kv("• 出場價", f"約 {info['px']:,.0f}")
     print(m.text())
     if not dry:
@@ -241,7 +260,7 @@ def rebound_push(e, atr, dry):
         m = Msg(t + "⏸ 不做｜開盤下殺量縮反彈", f"{hm(e['m'])}・{e['why']}", accent="#64748B")
     elif e["kind"] == "exit":
         m = Msg(t + f"{'✅' if e['pts'] > 0 else '❌'} 平倉 多 1 口：{e['pts']:+,.0f} 點｜開盤下殺量縮反彈", f"{hm(e['m'])}・{e['why']}出場（含成本）", accent="#64748B")
-        late(m, e["m"] - 1)
+        late(m, e["m"] - 1, act=False)
         m.kv("• 出場價", f"約 {e['px']:,.0f}")
     print(m.text())
     if not dry:
@@ -256,29 +275,38 @@ def run_live(dry: bool):
     if now0.hour * 60 + now0.minute > 13 * 60 + 35:
         log("已經收盤（排隊中的重複執行），不跑")
         return 0
-    try:
-        reg = json.loads(REGIME.read_text(encoding="utf-8")).get(today)
-    except (OSError, ValueError):
-        reg = None
-    if not reg:
-        log("今天沒有 09:15 型態判斷，不跑")
+    # 08:40 起跑（tx-regime.yml 和 09:15 型態判斷同時跑）：09:00 起的順勢 BO 即時推；09:15 判斷出來後才開始 2:1 和試行提醒
+    reg, plan, scalp, sl, pos915 = None, None, False, 0, None
+    atr = past_atr(today)
+    if atr is None:
+        log("歷史日盤資料不足，不跑")
         return 0
-    plan = reg.get("plan")
-    scalp = plan in ("BO", "MR")
-    sl = round(SL_ATR * reg["atr"])
-    if scalp:
-        log(f"今天 {plan} 日，ATR20 {reg['atr']:.0f}，停損 {sl} 點、停利 {RR * sl:.0f} 點")
-    else:
-        log(f"今天 09:15 判斷：{plan or '不做'}，2:1 當沖不做；只偵測 10:15 後急殺突破")
     try:
         state = json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {}
     done = set(state.get(today, []))
-    pos915 = trial_pos(reg)
-    if pos915 is not None and "trial:card" not in done:
-        done.add("trial:card")
-        trial_push(reg, pos915, dry)
+    no_reg_logged = False
+
+    def load_reg():
+        nonlocal reg, plan, scalp, sl, pos915, atr
+        try:
+            r = json.loads(REGIME.read_text(encoding="utf-8")).get(today)
+        except (OSError, ValueError):
+            r = None
+        if not r:
+            return
+        reg, plan = r, r.get("plan")
+        atr = r.get("atr") or atr
+        scalp = plan in ("BO", "MR")
+        sl = round(SL_ATR * atr)
+        log(f"09:15 型態：{plan or '不做'}，ATR20 {atr:.0f}" + (f"，2:1 停損 {sl} 點、停利 {RR * sl:.0f} 點" if scalp else "，2:1 今天不做"))
+        pos915 = trial_pos(r)
+        if pos915 is not None and "trial:card" not in done:
+            done.add("trial:card")
+            trial_push(r, pos915, dry)
+
+    load_reg()
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     for _ in range(120):
@@ -316,6 +344,11 @@ def run_live(dry: bool):
             time.sleep(10)
             continue
         n_done = len(done)
+        if reg is None:
+            load_reg()
+            if reg is None and upto >= OR_M + 10 and not no_reg_logged:
+                no_reg_logged = True
+                log("09:25 還沒有 09:15 型態判斷：2:1 和試行提醒今天不做，順勢 BO 照跑")
         if tse is not None and upto <= rbl.WINDOW * 5 + 5:   # 指數量只需要 09:45 前
             try:
                 k = api.kbars(contract=tse, start=today, end=today)
@@ -326,34 +359,34 @@ def run_live(dry: bool):
             except Exception as e:  # noqa: BLE001
                 log(f"加權指數量抓取失敗：{e}")
         if iv:
-            for e in rbl.live_events(bars, iv, reg["atr"], min(upto, EXIT)):
+            for e in rbl.live_events(bars, iv, atr, min(upto, EXIT)):
                 key = f"reb:{e['kind']}:{e['m']}"
                 if key in done or e["kind"] == "entry":
                     continue
                 done.add(key)
-                rebound_push(e, reg["atr"], dry)
+                rebound_push(e, atr, dry)
         ev, pos = events(bars, plan, sl, min(upto, EXIT)) if scalp else ([], None)
         info = {}
-        vol = mo.vol_now(bars, min(upto, EXIT), calib, reg["atr"]) if calib else None
-        mev = mo.sim(bars, reg["atr"], mo.LIVE, min(upto, EXIT), out=info)
+        vol = mo.vol_now(bars, min(upto, EXIT), calib, atr) if calib else None
+        mev = mo.sim(bars, atr, mo.LIVE, min(upto, EXIT), out=info)
         for e in mev:
             key = f"momo:{e['kind']}:{e['m']}:{e['lots']}"   # 同一分鐘可能連加 2 口
             # 進場、反向 BO 出場在訊號那根收盤就推過（signal）；只推盤中加碼、移動停損、13:30 平倉
             if key in done or e["kind"] == "entry" or e.get("why") == "反向 BO":
                 continue
             done.add(key)
-            momo_push(e["kind"], e["m"], e, reg["atr"], dry)
+            momo_push(e["kind"], e["m"], e, atr, dry)
         pend = info.get("pend")
         if pend and pend[0] == "sig" and f"momo:signal:{pend[2]}" not in done:
             done.add(f"momo:signal:{pend[2]}")
             momo_push("signal", pend[2], {"dir": pend[1], "pos": info.get("pos"), "px": bars[pend[2]][3], "vol": vol,
-                                          "trial": "mid" if trial_mid(pos915) else "pre" if pend[2] < TRIAL_START else None}, reg["atr"], dry)
+                                          "trial": "mid" if trial_mid(pos915) else "pre" if pend[2] < TRIAL_START else None}, atr, dry)
         for e in ev:
             key = f"{e['kind']}:{e['m']}"
             if key in done or e["kind"] == "entry":
                 continue
             done.add(key)
-            push(e, plan, sl, reg["orh"], reg["orl"], dry, vol, reg["atr"])
+            push(e, plan, sl, reg["orh"], reg["orl"], dry, vol, atr)
         if len(done) != n_done:
             state[today] = sorted(done)
             if not dry:
@@ -370,15 +403,15 @@ def run_live(dry: bool):
         except (OSError, ValueError):
             j = {}
         j[today] = {"plan": plan, "sl": sl, "events": ev, "pts": round(sum(e["pts"] for e in trades), 1)}
-        mev = mo.sim(bars, reg["atr"], mo.LIVE, EXIT)
+        mev = mo.sim(bars, atr, mo.LIVE, EXIT)
         j[today]["momo"] = {"events": mev, "pts": round(sum(e["pts"] for e in mev if e["kind"] == "exit"), 1)}
-        m30 = mo.sim(bars, reg["atr"], {**mo.LIVE, "start": TRIAL_START}, EXIT)
+        m30 = mo.sim(bars, atr, {**mo.LIVE, "start": TRIAL_START}, EXIT)
         m30p = round(sum(e["pts"] for e in m30 if e["kind"] == "exit"), 1)
         mid = trial_mid(pos915)
         j[today]["trial"] = {"pos915": None if pos915 is None else round(pos915, 3), "mid": mid, "momo915": m30p,
                              "pts": j[today]["pts"] if mid else m30p, "rule": "pos915 中間做 2:1、兩側做順勢（09:15 起）"}
         if iv:
-            rev = rbl.live_events(bars, iv, reg["atr"], EXIT)
+            rev = rbl.live_events(bars, iv, atr, EXIT)
             j[today]["rebound"] = {"events": rev, "pts": round(sum(e["pts"] for e in rev if e["kind"] == "exit"), 1)}
         JOURNAL.write_text(json.dumps(j, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
