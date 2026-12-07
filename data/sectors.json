@@ -2,32 +2,7 @@
   "date": "2026-12-07",
   "data": [
     {
-      "name": "資訊服務",
-      "count": 4,
-      "momentum": "normal"
-    },
-    {
-      "name": "通信網路",
-      "count": 3,
-      "momentum": "normal"
-    },
-    {
-      "name": "生技醫療",
-      "count": 3,
-      "momentum": "normal"
-    },
-    {
-      "name": "半導體",
-      "count": 1,
-      "momentum": "weak"
-    },
-    {
       "name": "汽車",
-      "count": 1,
-      "momentum": "weak"
-    },
-    {
-      "name": "數位雲端",
       "count": 1,
       "momentum": "weak"
     },
@@ -37,7 +12,7 @@
       "momentum": "weak"
     },
     {
-      "name": "化工",
+      "name": "通信網路",
       "count": 1,
       "momentum": "weak"
     }

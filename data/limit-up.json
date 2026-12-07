@@ -4,7 +4,7 @@
     {
       "code": "3529",
       "name": "力旺",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.83,
       "volume": 885,
       "tradeValue": 2522250000.0,
@@ -22,7 +22,7 @@
     {
       "code": "6245",
       "name": "立端",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 9.86,
       "volume": 19120,
       "tradeValue": 2010759500.0,
@@ -40,7 +40,7 @@
     {
       "code": "8099",
       "name": "大世科",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.87,
       "volume": 6391,
       "tradeValue": 1227308000.0,
@@ -58,7 +58,7 @@
     {
       "code": "4174",
       "name": "浩鼎",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.96,
       "volume": 4059,
       "tradeValue": 333769500.0,
@@ -76,7 +76,7 @@
     {
       "code": "8272",
       "name": "全景軟體",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.62,
       "volume": 1521,
       "tradeValue": 170478000.0,
@@ -112,7 +112,7 @@
     {
       "code": "6590",
       "name": "普鴻",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.91,
       "volume": 254,
       "tradeValue": 29591000.0,
@@ -130,7 +130,7 @@
     {
       "code": "6865",
       "name": "偉康科技",
-      "sector": "數位雲端",
+      "sector": "其他",
       "change": 9.97,
       "volume": 502,
       "tradeValue": 18825000.0,
@@ -148,7 +148,7 @@
     {
       "code": "6785",
       "name": "昱展新藥",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.96,
       "volume": 236,
       "tradeValue": 18163400.0,
@@ -184,7 +184,7 @@
     {
       "code": "4706",
       "name": "大恭",
-      "sector": "化工",
+      "sector": "其他",
       "change": 9.95,
       "volume": 187,
       "tradeValue": 8037850.0,
@@ -202,7 +202,7 @@
     {
       "code": "6593",
       "name": "台灣銘板",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.94,
       "volume": 183,
       "tradeValue": 6188300.0,
@@ -220,7 +220,7 @@
     {
       "code": "1799",
       "name": "易威",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.94,
       "volume": 180,
       "tradeValue": 4581000.0,
@@ -256,7 +256,7 @@
     {
       "code": "3664",
       "name": "安瑞-KY",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 10.0,
       "volume": 183,
       "tradeValue": 1182050.0,

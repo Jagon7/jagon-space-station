@@ -804,23 +804,15 @@
       "taiexChange": -5.07,
       "topSectors": [
         {
-          "name": "資訊服務",
-          "count": 4
-        },
-        {
-          "name": "通信網路",
-          "count": 3
-        },
-        {
-          "name": "生技醫療",
-          "count": 3
-        },
-        {
-          "name": "半導體",
+          "name": "汽車",
           "count": 1
         },
         {
-          "name": "汽車",
+          "name": "建材營造",
+          "count": 1
+        },
+        {
+          "name": "通信網路",
           "count": 1
         }
       ]
