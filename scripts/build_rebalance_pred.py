@@ -10,9 +10,9 @@ ETF 換股預估（00919、0050、0051、0056、00929、00918、00713）：用 f
 參數在 config/rebalance.json（審核日期、預擬規模、人工覆寫）。
 計算日規則（cycle()）：已過計算日 → 行情、成交量、當沖、ETF 持股、股利公告都只用到計算日（不再拿之後的新資料重算），
   一直到生效日後一個月；之後才用最新資料預估下一次調整。
-  00919：5 月第 17 個交易日（生效＝間隔 5 個交易日）、12 月第 7 個交易日；00713：5 月／11 月最後一個交易日（元大投信：審核資料截至該日）；
-  00929：config cutoff；0050／0051／0056：config calc_date（生效＝次月第三個週五收盤後）；生效日優先用臺灣指數公司日程表（data/etf/index_schedule.json）。
-  00918：計算日不知道 → 照舊每天用最新資料。
+  計算日＝規則書的「審核資料截止日」（RULES）：00919 5 月第 10 個交易日／11 月最後一個交易日；00918 6／12 月第 10 個交易日；
+  00929 6／12 月第 7 個交易日；00713 5／11 月最後一個交易日；0050／0051／0056：config calc_date（生效＝次月第三個週五收盤後）。
+  生效日優先用臺灣指數公司日程表（data/etf/index_schedule.json），沒有就照規則（基準日後第 6 個交易日）。
 用法：python scripts/build_rebalance_pred.py [--asof YYYY-MM-DD] [00919 ftse 00929]
 """
 from __future__ import annotations
@@ -119,26 +119,42 @@ def third_friday(y: int, m: int) -> str:
     return d.isoformat()
 
 
+def nth_tday(y: int, m: int, n: int) -> str:
+    """y 年 m 月第 n 個交易日；n=-1＝最後一個"""
+    ds = trading_days_of_month(y, m)
+    return ds[n - 1] if n > 0 else ds[n]
+
+
+def after_tdays(d: str, n: int) -> str:
+    """d 之後第 n 個交易日"""
+    y = int(d[:4])
+    return [x for x in tdays_all(y) + tdays_all(y + 1) if x > d][n - 1]
+
+
+# 審核資料截止日／審核基準日（臺灣指數公司編製規則書，伍、一）；生效＝基準日後間隔 5 個交易日（第 6 個交易日）
+#   00919 V1.2.0：5 月第 17、12 月第 7 個交易日為基準日；資料截至 5 月第 10 個交易日、11 月最後一個交易日
+#   00918 V1.0.0：6、12 月第 17 個交易日為基準日；資料截至 6、12 月第 10 個交易日
+#   00929 V2.2.1：6、12 月第 7 個交易日為資料截止日，其後第 7 個交易日為基準日
+#   00713 V2.5.2：6、12 月第 7 個交易日為基準日；資料截至前一個月最後 1 個交易日
+RULES = {
+    "00919": lambda y: [(nth_tday(y, 5, 10), nth_tday(y, 5, 17)), (nth_tday(y, 11, -1), nth_tday(y, 12, 7))],
+    "00918": lambda y: [(nth_tday(y, m, 10), nth_tday(y, m, 17)) for m in (6, 12)],
+    "00929": lambda y: [(nth_tday(y, m, 7), after_tdays(nth_tday(y, m, 7), 7)) for m in (6, 12)],
+    "00713": lambda y: [(nth_tday(y, m - 1, -1), nth_tday(y, m, 7)) for m in (6, 12)],
+}
+
+
 def cycles(job: str, cfg: dict, today: str) -> list[tuple[str, str]]:
-    """這檔可能的 (計算日, 生效日)，由舊到新"""
+    """這檔可能的 (審核資料截止日, 生效日)，由舊到新；生效日優先用臺灣指數公司日程表，沒有就照規則推"""
     Y = int(today[:4])
     out = []
-    if job == "00919":
+    if job in RULES:
         for y in (Y - 1, Y, Y + 1):
-            may = trading_days_of_month(y, 5)
-            if len(may) >= 17:
-                out.append((may[16], may_effective_date(y)))
-            dec = trading_days_of_month(y, 12)
-            if len(dec) >= 7:
-                td = [d for d in tdays_all(y) + tdays_all(y + 1) if d > dec[6]]
-                out.append((dec[6], sched_eff("00919", dec[6]) or td[5]))
-    elif job == "00713":
-        for y in (Y - 1, Y, Y + 1):
-            for m in (5, 11):
-                last = trading_days_of_month(y, m)[-1]
-                out.append((last, sched_eff("00713", last)))   # 生效日日程表還沒公布 → None
-    elif job == "00929" and cfg.get("cutoff"):
-        out.append((cfg["cutoff"], sched_eff("00929", cfg["cutoff"])))
+            try:
+                for calc, base in RULES[job](y):
+                    out.append((calc, sched_eff(job, calc) or after_tdays(base, 6)))
+            except IndexError:   # 行事曆還沒有那年的資料
+                continue
     elif job == "ftse" and cfg.get("calc_date"):
         c = cfg["calc_date"]
         y, m = int(c[:4]), int(c[5:7]) + 1
