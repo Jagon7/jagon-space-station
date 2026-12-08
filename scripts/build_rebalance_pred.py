@@ -8,6 +8,11 @@ ETF 換股預估（00919、0050、0051、0056、00929、00918、00713）：用 f
   data/rebalance/pred/index.json   各檔更新時間與摘要
 
 參數在 config/rebalance.json（審核日期、預擬規模、人工覆寫）。
+計算日規則（cycle()）：已過計算日 → 行情、成交量、當沖、ETF 持股、股利公告都只用到計算日（不再拿之後的新資料重算），
+  一直到生效日後一個月；之後才用最新資料預估下一次調整。
+  00919：5 月第 17 個交易日（生效＝間隔 5 個交易日）、12 月第 7 個交易日；00713：5 月／11 月最後一個交易日（元大投信：審核資料截至該日）；
+  00929：config cutoff；0050／0051／0056：config calc_date（生效＝次月第三個週五收盤後）；生效日優先用臺灣指數公司日程表（data/etf/index_schedule.json）。
+  00918：計算日不知道 → 照舊每天用最新資料。
 用法：python scripts/build_rebalance_pred.py [--asof YYYY-MM-DD] [00919 ftse 00929]
 """
 from __future__ import annotations
@@ -90,6 +95,81 @@ def may_effective_date(y: int) -> str:
     """00919 編製規則：5 月第 17 個交易日為審核基準日，間隔 5 個交易日後生效（例：2026 → 6/3）。"""
     days = trading_days_of_month(y, 5) + trading_days_of_month(y, 6)
     return days[16 + 6]
+
+
+def tdays_all(y: int) -> list[str]:
+    return [d for m in range(1, 13) for d in trading_days_of_month(y, m)]
+
+
+def sched_eff(etf: str, after: str) -> str | None:
+    """臺灣指數公司日程表：這檔 ETF 在 after 之後的第一個生效日"""
+    try:
+        rows = json.loads((DATA_DIR / "etf" / "index_schedule.json").read_text(encoding="utf-8"))["rows"]
+    except (OSError, ValueError, KeyError):
+        return None
+    effs = sorted(r["effective"] for r in rows if etf in (r.get("etfs") or []) and r.get("effective", "") > after)
+    return effs[0] if effs else None
+
+
+def third_friday(y: int, m: int) -> str:
+    from datetime import date as _d
+    d = _d(y, m, 15)
+    while d.weekday() != 4:
+        d += timedelta(days=1)
+    return d.isoformat()
+
+
+def cycles(job: str, cfg: dict, today: str) -> list[tuple[str, str]]:
+    """這檔可能的 (計算日, 生效日)，由舊到新"""
+    Y = int(today[:4])
+    out = []
+    if job == "00919":
+        for y in (Y - 1, Y, Y + 1):
+            may = trading_days_of_month(y, 5)
+            if len(may) >= 17:
+                out.append((may[16], may_effective_date(y)))
+            dec = trading_days_of_month(y, 12)
+            if len(dec) >= 7:
+                td = [d for d in tdays_all(y) + tdays_all(y + 1) if d > dec[6]]
+                out.append((dec[6], sched_eff("00919", dec[6]) or td[5]))
+    elif job == "00713":
+        for y in (Y - 1, Y, Y + 1):
+            for m in (5, 11):
+                last = trading_days_of_month(y, m)[-1]
+                out.append((last, sched_eff("00713", last)))   # 生效日日程表還沒公布 → None
+    elif job == "00929" and cfg.get("cutoff"):
+        out.append((cfg["cutoff"], sched_eff("00929", cfg["cutoff"])))
+    elif job == "ftse" and cfg.get("calc_date"):
+        c = cfg["calc_date"]
+        y, m = int(c[:4]), int(c[5:7]) + 1
+        if m > 12:
+            y, m = y + 1, 1
+        out.append((c, third_friday(y, m)))
+    return sorted(out)
+
+
+def cycle(job: str, cfg: dict, today: str) -> dict:
+    """mode：frozen＝已過計算日、資料固定到計算日；live＝用最新資料預估下一次；unknown＝計算日不知道"""
+    from scripts.rebalance.common import add_months
+    from datetime import date as _d
+    cs = cycles(job, cfg, today)
+    if not cs:
+        return {"mode": "unknown", "note": "計算日不知道（沒有公開規則可依），每天用最新資料預估"}
+    for i, (calc, eff) in enumerate(cs):
+        if eff is None:   # 生效日還沒公布：過了計算日就固定，到下一個計算日前都不動
+            if calc <= today and (i + 1 == len(cs) or today < cs[i + 1][0]):
+                return {"mode": "frozen", "calc": calc, "eff": None, "until": None,
+                        "note": f"已過計算日 {calc}：資料只用到 {calc}（之後的行情不再重算）；生效日還沒公布，生效後一個月改用最新資料預估下一次"}
+            continue
+        until = add_months(_d.fromisoformat(eff), 1).isoformat()
+        if calc <= today <= until:
+            return {"mode": "frozen", "calc": calc, "eff": eff, "until": until,
+                    "note": f"已過計算日 {calc}：資料只用到 {calc}（之後的行情不再重算），生效日 {eff}；{until} 後改用最新資料預估下一次"}
+    nxt = [c for c in cs if c[0] > today]
+    if nxt:
+        return {"mode": "live", "calc": nxt[0][0], "eff": nxt[0][1],  # eff 可能是 None（日程還沒公布）
+                "note": f"用最新資料預估，計算日 {nxt[0][0]}（到了之後資料就固定到那天）"}
+    return {"mode": "live", "note": "上次調整已結束一個月，用最新資料預估下一次（下次計算日還沒設定，請更新 config/rebalance.json）"}
 
 
 def readiness(pub: Public, need: dict) -> list[str]:
@@ -409,14 +489,31 @@ def main():
     cfg = json.loads((ROOT / "config" / "rebalance.json").read_text(encoding="utf-8"))
     pub = Public(DATA_DIR)
     idx = json.loads((OUT / "index.json").read_text(encoding="utf-8")) if (OUT / "index.json").exists() else {}
-    jobs = {"00919": lambda: [run_919(pub, cfg["00919"], a.asof)], "ftse": lambda: run_ftse(pub, cfg["ftse"], a.asof),
-            "00929": lambda: [run_929(pub, cfg["00929"], a.asof)], "00918": lambda: [run_918(pub, cfg.get("00918", {}), a.asof)],
-            "00713": lambda: [run_713(pub, cfg.get("00713", {}), a.asof)]}
+    jobs = {"00919": lambda d: [run_919(pub, cfg["00919"], d)], "ftse": lambda d: run_ftse(pub, cfg["ftse"], d),
+            "00929": lambda d: [run_929(pub, cfg["00929"], d)], "00918": lambda d: [run_918(pub, cfg.get("00918", {}), d)],
+            "00713": lambda d: [run_713(pub, cfg.get("00713", {}), d)]}
+    jcfg = {"00919": cfg["00919"], "ftse": cfg["ftse"], "00929": cfg["00929"], "00918": cfg.get("00918", {}), "00713": cfg.get("00713", {})}
+    today = pub.px_days()[-1]
     failed = 0
     for name in a.jobs or list(jobs):
+        cy = cycle(name, jcfg[name], today)
+        asof = a.asof
+        if cy["mode"] == "frozen" and not a.asof:
+            asof = max(d for d in pub.px_days() if d <= cy["calc"])
+            pub.cutoff = asof
+        print(f"{name}：{cy['note']}")
         try:
-            for s in jobs[name]():
-                idx[s["etf"]] = {"updatedAt": datetime.now(TPE).strftime("%Y-%m-%dT%H:%M+08:00"), "ready": s["ready"],
+            for s in jobs[name](asof):
+                fp = OUT / f"{s['etf']}.json"
+                try:   # 計算日狀態寫進各檔結果（網站、推播顯示）
+                    doc = json.loads(fp.read_text(encoding="utf-8"))
+                    doc["cycle"] = cy
+                    doc["notes"] = [cy["note"]] + [n for n in doc.get("notes", []) if n != cy["note"]]
+                    write_json(fp, doc)
+                except (OSError, ValueError):
+                    pass
+                s["notes"] = [cy["note"]] + list(s.get("notes") or [])
+                idx[s["etf"]] = {"updatedAt": datetime.now(TPE).strftime("%Y-%m-%dT%H:%M+08:00"), "ready": s["ready"], "cycle": cy,
                                  "missing": s.get("missing", []),
                                  "add": [x["code"] for x in s["add"]], "del": [x["code"] for x in s["del"]]}
                 if not s["ready"]:
@@ -427,6 +524,7 @@ def main():
         except Exception:  # 一檔失敗不影響其他
             failed += 1
             print(f"✗ {name}：\n{traceback.format_exc()}")
+        pub.cutoff = None
     if BOOK:
         # 整理表：ETFRebal_YYMMDD.xlsx（頁序 919、50、51、56、929），另存一份固定檔名給網站下載
         asof_all = max(v["asof"] for v in BOOK.values())
