@@ -1,5 +1,5 @@
 """
-最新一季財報裡的「去年同期」EPS（追溯重編後）→ data/fund/restated/<季>.json
+今年各季財報的單季 EPS 與「去年同期」比較欄（追溯重編後）→ data/fund/restated/<季>.json
 
 為什麼要抓：彙總報表（ajax_t163sb04）只有各季「當時公布」的數字。公司之後改會計政策、追溯重編
 （例：9904 寶成 2026Q3 財報把 2025 前三季累計 EPS 從 3.03 重編成 2.02），去年同期要用新財報的比較欄，
@@ -67,25 +67,19 @@ def universe(n: int) -> list[str]:
     return codes
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--quarter", help="例：2026Q3；預設＝data/fund/income 最新一季")
-    ap.add_argument("--top", type=int, default=400)
-    ap.add_argument("--codes", help="逗號分隔，只抓這些")
-    ap.add_argument("--max-minutes", type=float, default=40)
-    a = ap.parse_args()
-    qk = a.quarter or sorted(p.stem for p in (OUT / "income").glob("20*Q*.json"))[-1]
+def fetch_quarter(qk: str, codes: list[str], t_end: float) -> bool:
+    """抓一季；回傳 False＝時間到或被擋，要停。"""
     y, s = int(qk[:4]), int(qk[-1])
     path = OUT / "restated" / f"{qk}.json"
     doc = read_json(path, {}) or {}
-    codes = a.codes.split(",") if a.codes else universe(a.top)
     todo = [c for c in codes if not doc.get(c)]
-    log(f"重編 EPS {qk}：{len(codes)} 檔，要抓 {len(todo)} 檔")
-    t_end = time.time() + a.max_minutes * 60
+    log(f"財報單季 EPS {qk}：{len(codes)} 檔，要抓 {len(todo)} 檔")
     got = fails = 0
+    ok = True
     for i, c in enumerate(todo):
         if time.time() > t_end:
             log("時間到，剩下的下次再抓")
+            ok = False
             break
         res, blocked = None, False
         for rid in ("C", "A"):
@@ -94,24 +88,43 @@ def main():
             except RuntimeError as e:   # fetch() 重試 4 次後還是「安全性考量」頁或連線失敗
                 log(f"✗ {c} {rid}：{e}")
                 page, blocked = "", True
-            time.sleep(10)   # 公開資訊觀測站連續查詢會暫時封鎖 IP（實測連 2 次就被擋），要放慢
+            time.sleep(10)   # 公開資訊觀測站連續查詢會暫時封鎖 IP，要放慢
             v = parse_eps(page)
-            if v:
-                if len(v) == 2:   # 第四季只有全年：本季單季、去年同季無法直接拿到
+            if v or blocked:
+                if v and len(v) == 2:   # 第四季只有全年：本季單季、去年同季無法直接拿到
                     v = [None, None] + v
-                res = v + [rid]
+                res = v + [rid] if v else None
                 break
         doc[c] = res
         got += res is not None
         fails = fails + 1 if blocked else 0   # 財報還沒公布（頁面正常但沒有 EPS）不算
         if fails >= 3:   # 連續 3 檔被擋：公開資訊觀測站暫時封鎖，先停，下次排程再接著抓
             log("連續 3 檔抓不到（可能被暫時封鎖），先停止")
+            ok = False
             break
         if (i + 1) % 25 == 0:
             write_json(path, doc)
             log(f"  {i + 1}/{len(todo)}（成功 {got}）")
     write_json(path, doc)
-    log(f"重編 EPS {qk}：成功 {got}／{len(todo)}，檔案共 {sum(1 for v in doc.values() if v)} 檔有數字")
+    log(f"財報單季 EPS {qk}：成功 {got}／{len(todo)}，檔案共 {sum(1 for v in doc.values() if v)} 檔有數字")
+    return ok
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--quarter", help="只抓這一季，例：2026Q3；預設＝最新一季所在年度的每一季（最新的先抓）")
+    ap.add_argument("--top", type=int, default=400)
+    ap.add_argument("--codes", help="逗號分隔，只抓這些")
+    ap.add_argument("--max-minutes", type=float, default=40)
+    a = ap.parse_args()
+    latest = sorted(p.stem for p in (OUT / "income").glob("20*Q*.json"))[-1]
+    # TEJ「公告基本每股盈餘」＝各季財報自己的單季數（今年）與比較欄（去年同季），所以今年每一季的財報都要抓
+    qks = [a.quarter] if a.quarter else [f"{latest[:4]}Q{n}" for n in range(int(latest[-1]), 0, -1)]
+    codes = a.codes.split(",") if a.codes else universe(a.top)
+    t_end = time.time() + a.max_minutes * 60
+    for qk in qks:
+        if not fetch_quarter(qk, codes, t_end):
+            break
 
 
 if __name__ == "__main__":
