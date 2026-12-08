@@ -293,25 +293,29 @@ class Public:
 
     def _apply_restated_eps(self, eps: dict):
         """
-        最新財報比較欄的 EPS（追溯重編後，scripts/fetch_restated_eps.py）蓋掉彙總報表當時公布的數字：
-          本季、去年同季用財報上的單季數；前面幾季差額放到前一季，讓累計數等於財報上的累計
-          （例：9904 寶成 2025 Q3 單季 1.28→4.61、前三季累計 3.03→2.02，跟 TEJ／使用者範本一致）。
+        各季財報上的單季 EPS（scripts/fetch_restated_eps.py）蓋掉「彙總報表累計數相減」的推算值，對齊 TEJ「公告基本每股盈餘」：
+          今年 Qn＝今年 Qn 財報的本季數（股數變動時跟累計相減不同，例：2449 京元 2026Q2 2.04，累計相減 1.85）；
+          去年 Qn＝今年 Qn 財報的去年同季比較欄（追溯重編後，例：9904 寶成 2025Q3 1.28→4.61）。
+          第四季財報只有全年數：Q4＝全年 − 前三季。
         """
-        for p in sorted((self.d / "fund" / "restated").glob("20*Q*.json")):
-            Y, n = int(p.stem[:4]), int(p.stem[-1])
-            for c, v in _read(p, {}).items():
+        files = {p.stem: _read(p, {}) for p in sorted((self.d / "fund" / "restated").glob("20*Q*.json"))}
+        for qk, doc in files.items():
+            Y, n = int(qk[:4]), int(qk[-1])
+            for c, v in doc.items():
                 if not v:
                     continue
                 cq, pq, cc, pc = v[:4]
                 e = eps.setdefault(c, {})
+                # 前幾季的財報還沒抓到：差額先放到前一季，讓累計數等於這份財報（寶成去年前三季累計 2.02）
+                have_prev = all((files.get(f"{Y}Q{i}") or {}).get(c) for i in range(1, n))
                 for y, q1, cum in ((Y, cq, cc), (Y - 1, pq, pc)):
                     before = [e.get(f"{y}Q{i}") for i in range(1, n)]
-                    if q1 is None and cum is not None and None not in before:
-                        q1 = round(cum - sum(before), 2)     # 第四季只有全年數
+                    if q1 is None and cum is not None:
+                        q1 = None if None in before else round(cum - sum(before), 2)
                     if q1 is None:
                         continue
                     e[f"{y}Q{n}"] = q1
-                    if n >= 2 and cum is not None and None not in before:
+                    if not have_prev and n >= 2 and cum is not None and None not in before:
                         e[f"{y}Q{n - 1}"] = round(before[-1] + (cum - q1) - sum(before), 2)
 
     def _fill_selfreport_eps(self, eps: dict, asof: str):
