@@ -41,8 +41,13 @@ MACRO_ZH = [  # 長的先比對
 FLAG = {"US": "美", "CN": "中", "JP": "日", "EU": "歐", "TW": "台"}
 
 
+CB_ZH = {"US": "Fed 利率決策（FOMC）", "JP": "日銀利率決策", "EU": "ECB 利率決策", "GB": "英國央行利率決策", "CN": "人行利率", "TW": "台灣央行利率決策"}
+
+
 def macro_zh(e: dict) -> str:
     t = e["title"]
+    if t.strip() == "Interest Rate" and e["country"] in CB_ZH:   # 資料源 2026-12 起央行利率只寫「Interest Rate」（例：FOMC 12/10 03:00）
+        return f"{FLAG.get(e['country'], e['country'])} {CB_ZH[e['country']]}" + (f"（{e['period']}）" if e.get("period") else "")
     for k, v in MACRO_ZH:
         if k in t:
             extra = " 初值" if "Flash" in t or "Prel" in t or "Adv" in t else ""
@@ -130,7 +135,7 @@ def week_events(data_dir: Path, ex: dict, today: date, end: date | None = None) 
     wk = _load(data_dir / "intel" / "week.json", {}) or {}
     seen = set()
     for m in sorted(wk.get("macro", []), key=lambda m: m["t"]):
-        hi = any(k in m["title"] for k in MACRO_HI)
+        hi = any(k in m["title"] for k in MACRO_HI) or m["title"].strip() == "Interest Rate"
         txt = macro_zh(m)
         if m["country"] == "TW" and "Interest Rate" in m["title"]:
             continue   # 台灣央行用下面的慣例日期列（含記者會）
