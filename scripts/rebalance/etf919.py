@@ -170,6 +170,8 @@ def compute(b: dict, cfg: dict | None = None) -> dict:
         c["aum_plan"] = aum_plan_auto(aum_k)
 
     # 919條件篩選(全版)
+    t_ = c.get("template") or {}
+    tpl = t_.get("rows", {}) if t_.get("asof") == b["asof"] else {}
     full = {}
     for k in b["universe"]:
         ins = b["insider"].get(k)
@@ -187,8 +189,15 @@ def compute(b: dict, cfg: dict | None = None) -> dict:
         roe = roe_4q(b["ni"].get(k, {}), b["equity"].get(k, {}), Y)
         ff = NA if ins is None else 1 - _rounddown(ins / 100, 2)
         div4, q3open = four_q_dividend(b["div"].get(k, {}), Y)
-        yld = 0.0 if is_na(div4) or not price else div4 / price
         g, eps_q3 = eps_growth(b["eps"].get(k, {}), b["rev"].get(k, {}), Y)
+        t = tpl.get(k)
+        if t is not None:   # 使用者範本（TEJ 口徑）優先：股利平攤、單季／重編 EPS、常續性 ROE、自由流通
+            ff_ok = t["ff_ok"] if t["ff_ok"] is not None else ff_ok
+            ff = NA if t["ff"] is None else t["ff"]
+            roe = NA if t["roe"] is None else t["roe"]
+            div4, q3open = (NA if t["div4q"] is None else t["div4q"]), (t["q3_open"] or 0)
+            g = "" if t["eps_g"] is None else t["eps_g"]
+        yld = 0.0 if is_na(div4) or not price else div4 / price
         est = "" if g == "" else yld * (1 + g)
         full[k] = {"code": k, "name": names.get(k, ""), "ff_ok": ff_ok, "price": price, "mcap": mcap,
                    "exist": exist, "tv6m": a6, "tv1m": a1, "tv_min": mn, "liq_ok": liq, "roe": roe,
