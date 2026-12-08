@@ -249,7 +249,7 @@ def select(full: dict, cand: list, old: dict, c: dict):
     臺灣精選高息指數編製規則 伍、一、2（V1.2.0）：
       排名 ≤ 20 納入；既有成分股排名 > 60 刪除；21~60 名既有成分股優先、依排名補滿 40 檔；
       12 月定審至多替換 8 檔（超過時依預估股利率取既有成分股至多 32 檔＋非既有補滿 40 檔，註 7）；
-      再檢查至少 7 檔屬母體發行市值前 50 大、20 檔屬前 150 大，不足時在維持替換檔數下換股（註 7）。
+      再檢查至少 7 檔屬母體發行市值前 50 大、20 檔屬前 150 大，不足時照使用者的 7／20 替換規則換股（見下方）。
     （原試算表的 AY「20內納入」、AX「61後剔除」、AZ／BA 人工挑選，就是這個程序的結果。）
     """
     man = c.get("manual") or {}
@@ -259,22 +259,27 @@ def select(full: dict, cand: list, old: dict, c: dict):
                                  c["max_changes"] if c.get("december", True) else None)
     rank = {k: i for i, k in enumerate(cand, 1)}
     mr = lambda k: full.get(k, {}).get("mcap_rank") or 9999  # noqa: E731
-    # 市值結構（原表 BH~BS 欄）：剔除「準成分股中非既有」裡市值排名最後的，換入「1~60 名非準成分股」裡市值最大的
-    for top, need in ((50, c["top50_min"]), (150, c["top150_min"])):
-        while sum(1 for k in final if mr(k) <= top) < need:
-            ins = sorted((k for k in cand[: c["del_rank"]] if k not in final and mr(k) <= top), key=mr)
-            swapped = False
-            for x in ins:   # 維持替換檔數：同為既有／非既有之間互換
-                outs = [k for k in final if mr(k) > top and (k in old) == (x in old)]
-                if outs:
-                    y = max(outs, key=mr)
-                    final[final.index(y)] = x
-                    notes.append(f"市值前 {top} 大不足 {need} 檔：以 {x}（市值第 {mr(x)} 名）替換 {y}（第 {mr(y)} 名）")
-                    swapped = True
-                    break
-            if not swapped:
-                notes.append(f"市值前 {top} 大不足 {need} 檔，且無可替換股票")
-                break
+    # 7／20 替換規則（使用者規定）：
+    #   替換檔數 N＝max(7−準成分股中 TOP50 檔數, 20−準成分股中 TOP150 檔數)
+    #   1. 1～60 名的非準成分股中，挑符合 TOP50（前 50 大不足時）或 TOP150 的股票裡股利率（排名）最高者納入
+    #   2. 準成分股中的非既有成分股，剔除不在 TOP50／TOP150 清單（＝不在前 150 大）裡股利率最低者
+    #      （補前 50 大時如果沒有，才從不在前 50 大的非既有成分股裡剔除股利率最低者）
+    n50 = sum(1 for k in final if mr(k) <= 50)
+    n150 = sum(1 for k in final if mr(k) <= 150)
+    N = max(c["top50_min"] - n50, c["top150_min"] - n150, 0)
+    if N:
+        notes.append(f"準成分股 TOP50 {n50} 檔、TOP150 {n150} 檔 → 依 7／20 規則替換 {N} 檔")
+    for _ in range(N):
+        top = 50 if sum(1 for k in final if mr(k) <= 50) < c["top50_min"] else 150
+        ins = [k for k in cand[: c["del_rank"]] if k not in final and mr(k) <= top]
+        outs = [k for k in final if k not in old and mr(k) > 150] or \
+               ([k for k in final if k not in old and mr(k) > 50] if top == 50 else [])
+        if not ins or not outs:
+            notes.append(f"市值前 {top} 大不足，且無可替換股票")
+            break
+        x, y = min(ins, key=lambda k: rank[k]), max(outs, key=lambda k: rank[k])
+        final[final.index(y)] = x
+        notes.append(f"7／20 規則：納入 {x}（股利率第 {rank[x]} 名、市值第 {mr(x)} 名），剔除 {y}（股利率第 {rank[y]} 名、市值第 {mr(y)} 名）")
     final.sort(key=lambda k: rank[k])
     adds = [k for k in final if k not in old]
     dels = [k for k in old if k not in final]
