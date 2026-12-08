@@ -5,7 +5,9 @@
 每天晚上所有排程跑完後（Cloudflare 23:10）執行：
   - 寫 data/freshness.json（網站「資料健檢」頁顯示）
   - 有任何一項落後 → LINE 通知（同一天同樣的落後項目只通知一次）
-用法：python scripts/freshness.py [--alert] [--dry-run]
+用法：python scripts/freshness.py [--alert] [--final] [--dry-run]
+落後（--alert，全部檢查時）：先重跑負責的 workflow（RERUN；寫 GITHUB_OUTPUT rerun=…，freshness.yml 觸發並等跑完），
+  再用 --final 檢查一次，結果發 Telegram（不佔 LINE）：補齊 →「✅ 已自動重跑，現在正常」；還落後 →「⚠️ 自動重跑後仍落後」
 """
 from __future__ import annotations
 
@@ -21,6 +23,16 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 TPE = timezone(timedelta(hours=8))
 STATE = DATA / "notify" / "freshness-alerted.json"
+PENDING = DATA / "notify" / "freshness-pending.json"
+# 落後 → 重跑哪個 workflow（通知類不重跑：晚發的推播沒用；盤中資金流收盤後補不回來）
+RERUN = [
+    (lambda r: r["cat"] == "結算", "settlement.yml"),
+    (lambda r: "建倉成本" in r["name"], "active-cost.yml"),
+    (lambda r: r["cat"] == "ETF", "fetch-etf.yml"),
+    (lambda r: r["cat"] == "訂單流", "orderflow-ticks.yml"),
+    (lambda r: r["cat"] == "網站", "deploy-pages.yml"),
+    (lambda r: r["cat"] in ("行情", "籌碼"), "fetch.yml"),
+]
 
 
 def load(p: Path, default=None):
@@ -126,6 +138,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--alert", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--final", action="store_true", help="重跑 workflow 之後的最後檢查＋通知")
     ap.add_argument("--only", default="", help="只檢查這個類別（例如 結算），不寫 freshness.json")
     a = ap.parse_args()
     now = datetime.now(TPE)
@@ -160,34 +173,63 @@ def main():
                 m = Msg("📵 LINE 本月推播額度" + ("已用完" if level == "full" else "快用完"), f"{now:%m/%d} 檢查・已用 {used}/{limit} 則", accent="#E5484D")
                 m.line("免費方案每月 200 則，下個月 1 號重置。" + ("用完後會自動改送 Telegram。" if tg else "還沒設定 Telegram 備援：用完後到月底都收不到通知。"))
                 m.note("解法：在 GitHub repo 的 Secrets 加 TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID（免費、沒有則數限制），或升級 LINE 官方帳號方案")
-                if not a.dry_run and _n.send(m):
+                if not a.dry_run and _n.send_telegram(m):
                     st_["keys"] = (st_.get("keys", []) + [qkey])[-30:]
                     STATE.parent.mkdir(parents=True, exist_ok=True)
                     STATE.write_text(json.dumps(st_, ensure_ascii=False, indent=0), encoding="utf-8")
-    if not a.alert or not bad:
+    if not a.alert:
         return 0
     state = load(STATE, {}) or {}
+    pend = load(PENDING, {}) or {}
+    rerun = []
+    if bad and not a.only and not a.final:
+        for r in bad:
+            wf = next((w for f, w in RERUN if f(r)), None)
+            if wf and wf not in rerun:
+                rerun.append(wf)
+    if rerun:
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write(f"rerun={' '.join(rerun)}\n")
+        if not a.dry_run:
+            PENDING.parent.mkdir(parents=True, exist_ok=True)
+            PENDING.write_text(json.dumps({"at": now.isoformat(timespec="minutes"), "rerun": rerun,
+                                           "first": [r["name"] for r in bad]}, ensure_ascii=False), encoding="utf-8")
+        print("落後，重跑：", rerun)
+        return 0
+    if a.final and not a.dry_run and PENDING.exists():
+        PENDING.unlink()
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from line_flex import Msg
+    import notify
+    fixed = pend.get("rerun") if a.final else []
+    if not bad:
+        if fixed:
+            m = Msg("✅ 資料新鮮度：已自動重跑，現在正常", f"{now:%m/%d %H:%M}・原本 {len(pend.get('first') or [])} 項落後，全部補齊", accent="#16A34A")
+            m.line("已自動重跑：" + "、".join(fixed), bold=True)
+            print(m.text())
+            if not a.dry_run:
+                notify.send_telegram(m)
+        return 0
     key = now.date().isoformat() + "|" + "|".join(sorted(r["name"] for r in bad))
     if key in state.get("keys", []) and not a.dry_run:
         print("同樣的落後項目今天已通知過")
         return 0
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from line_flex import Msg
-    import notify
-    m = Msg("⚠️ 資料沒有更新到最新", f"{now:%m/%d %H:%M} 檢查・{len(bad)} 項落後", accent="#E5484D",
+    m = Msg("⚠️ 資料新鮮度：自動重跑後仍落後" if fixed else "⚠️ 資料沒有更新到最新", f"{now:%m/%d %H:%M} 檢查・{len(bad)} 項落後", accent="#E5484D",
             url=f"{notify.SITE}/health/", button="開啟資料健檢")
     for r in bad:
-        m.kv(f"{r['cat']}｜{r['name']}", f"最新 {r['latest'] or '沒有'}，應有 {r['expected']}", color="#E5484D")
-    m.note("各排程會自動重試；持續落後代表來源網站沒公布或程式出錯，需要檢查")
+        m.kv(f"• {r['cat']}｜{r['name']}", f"最新 {r['latest'] or '沒有'}，應有 {r['expected']}")
+    if fixed:
+        m.line("已自動重跑：" + "、".join(fixed), bold=True)
+    m.note("持續落後代表來源網站沒公布或程式出錯，需要檢查")
     print(m.text())
     if a.dry_run:
         return 0
-    notify.send(m)
+    notify.send_telegram(m)   # 資料檢查只發 Telegram（不佔 LINE 額度）
     state["keys"] = (state.get("keys", []) + [key])[-30:]
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

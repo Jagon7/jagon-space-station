@@ -12,8 +12,11 @@
   國際   Yahoo 各市場日線：日期遞增不重複、沒有空值、單日漲跌 > 25% 列出
   研究   抄底雷達的跌幅／RSI 用 Yahoo 原始資料重算一次對照；抄底選股候選的跌幅／融資使用率用每日行情重算；
          數值範圍（跌幅 −100～0%、融資使用率 0～100%）
-結果寫 data/validation.json（網站「資料健檢」頁），有錯誤就發 LINE（同一天同樣的錯誤只通知一次）
-用法：python scripts/validate_data.py [--alert] [--dry-run]
+結果寫 data/validation.json（網站「資料健檢」頁）
+有錯誤（--alert）：先自動重跑（FIXES：本機重算，或重跑抓資料的 workflow），重跑後再檢查一次，結果發 Telegram（不佔 LINE 額度）：
+  修好了 → 「✅ 已自動重跑修正，現在正常」；還有錯 → 「❌ 自動重跑後仍有錯」；之前報過的錯後來沒了 → 「✅ 恢復正常」
+  需要重跑 workflow 的：寫到 GITHUB_OUTPUT rerun=…，freshness.yml 觸發並等它跑完，再用 --final 檢查＋通知
+用法：python scripts/validate_data.py [--alert] [--final] [--dry-run]
 """
 from __future__ import annotations
 
@@ -362,46 +365,116 @@ def check_outputs():
         res("網站", f"法說會 {ym} {mk}", "ok" if n >= 10 else "error", f"{n} 場（至少要 10）")
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--alert", action="store_true")
-    ap.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args()
-    now = datetime.now(TPE)
+# 錯誤 → 怎麼重跑：(判斷, 說明, 本機指令 or None, workflow or None)
+FIXES = [
+    (lambda r: r["name"].startswith("VIX"), "VIX 改用 CBOE 官方值重抓", ["fetch_research_data.py", "--only", "^VIX"], None),
+    (lambda r: r["name"].startswith("抄底選股"), "抄底選股候選重算", ["research_rebound_stocks.py"], None),
+    (lambda r: r["name"].startswith("抄底雷達"), "抄底雷達重算", ["research_bottom.py"], None),
+    (lambda r: r["name"].startswith("Yahoo"), "Yahoo 日線重抓", ["fetch_research_data.py", "--quick"], None),
+    (lambda r: r["name"].startswith("法說會"), "法說會重抓", None, "fetch-intel.yml"),
+    (lambda r: r["cat"] in ("行情", "融資", "法人", "股數", "期貨", "網站", "復盤"), "收盤資料重抓", None, "fetch.yml"),
+]
+PENDING = DATA / "notify" / "validation-pending.json"
+
+
+def run_checks():
+    RES.clear()
     for f in (check_daily, check_yahoo, check_vix_cboe, check_research, check_journals, check_flow, check_outputs):
         try:
             f()
         except Exception as e:  # noqa: BLE001  檢查程式本身出錯也要報出來
             res("系統", f.__name__, "error", f"檢查程式出錯：{type(e).__name__}: {e}")
+    return [r for r in RES if r["level"] == "error"]
+
+
+def tg(title: str, sub: str, rows: list, fixed: list, dry: bool):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from line_flex import Msg
+    import notify
+    ok = not rows
+    m = Msg(title, sub, accent="#16A34A" if ok else "#E5484D", url=f"{notify.SITE}/health/", button="開啟資料健檢")
+    for r in rows[:12]:
+        m.kv(f"• {r['cat']}｜{r['name']}", r["detail"][:120])
+    if fixed:
+        m.line("已自動重跑：" + "、".join(fixed), bold=True)
+    if not ok:
+        m.note("同一個數字用兩個來源或兩種算法對照不一致；修正前相關的研究、推播數字可能有誤")
+    print(m.text())
+    if not dry:
+        notify.send_telegram(m)   # 資料檢查只發 Telegram（不佔 LINE 額度）
+
+
+def main():
+    import subprocess
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--alert", action="store_true")
+    ap.add_argument("--final", action="store_true", help="重跑 workflow 之後的最後檢查＋通知")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    now = datetime.now(TPE)
+    bad = run_checks()
+    first = [dict(r) for r in bad]
+    pend = load(PENDING, {}) or {}
+    fixed, rerun = (pend.get("fixed") or []), []
+    if a.alert and bad and not a.final:
+        cmds = []
+        for r in bad:
+            for f, label, cmd, wf in FIXES:
+                if f(r):
+                    if cmd and cmd not in [c for _, c in cmds]:
+                        cmds.append((label, cmd))
+                    if wf and wf not in rerun and not cmd:
+                        rerun.append(wf)
+                    break
+        for label, cmd in cmds:
+            print("自動重跑：", label, flush=True)
+            if not a.dry_run:
+                subprocess.run([sys.executable, str(Path(__file__).resolve().parent / cmd[0]), *cmd[1:]], check=False)
+            fixed.append(label)
+        if cmds:
+            bad = run_checks()
+        if rerun:
+            fixed += [f"{w} 重跑" for w in rerun]
     doc = {"checkedAt": now.isoformat(timespec="minutes"), "rows": RES}
     if not a.dry_run:
         (DATA / "validation.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     icon = {"ok": "✅", "warn": "⚠️", "error": "❌"}
     for r in RES:
         print(icon[r["level"]], r["cat"], r["name"], "—", r["detail"])
-    bad = [r for r in RES if r["level"] == "error"]
     print(f"\n{len(RES)} 項：錯誤 {len(bad)}、注意 {sum(r['level'] == 'warn' for r in RES)}")
-    if not a.alert or not bad:
+    if not a.alert:
         return 0
     state = load(STATE, {}) or {}
-    key = now.date().isoformat() + "|" + "|".join(sorted(r["name"] for r in bad))
-    if key in state.get("keys", []) and not a.dry_run:
-        print("同樣的錯誤今天已通知過")
+    if rerun:   # 要等 workflow 跑完：先記下來，--final 再通知
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write(f"rerun={' '.join(rerun)}\n")
+        if not a.dry_run:
+            PENDING.parent.mkdir(parents=True, exist_ok=True)
+            PENDING.write_text(json.dumps({"at": now.isoformat(timespec="minutes"), "fixed": fixed, "first": first}, ensure_ascii=False), encoding="utf-8")
+        print("等重跑的 workflow：", rerun)
         return 0
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from line_flex import Msg
-    import notify
-    m = Msg("❌ 資料數值檢查有錯", f"{now:%m/%d %H:%M} 檢查・{len(bad)} 項不一致", accent="#E5484D", url=f"{notify.SITE}/health/", button="開啟資料健檢")
-    for r in bad[:12]:
-        m.kv(f"{r['cat']}｜{r['name']}", r["detail"][:120], color="#E5484D")
-    m.note("同一個數字用兩個來源或兩種算法對照不一致；在修正前相關的研究、推播數字可能有誤")
-    print(m.text())
-    if a.dry_run:
-        return 0
-    notify.send(m)
-    state["keys"] = (state.get("keys", []) + [key])[-30:]
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
+    had = first or (pend.get("first") or [])
+    if not a.dry_run and PENDING.exists():
+        PENDING.unlink()
+    if not bad:
+        if had and fixed:
+            tg("✅ 資料數值檢查：已自動重跑修正，現在正常", f"{now:%m/%d %H:%M}・原本 {len(had)} 項錯誤，全部修好", [], fixed, a.dry_run)
+        elif state.get("open"):
+            tg("✅ 資料數值檢查：恢復正常", f"{now:%m/%d %H:%M}・之前報的 {len(state['open'])} 項錯誤都沒了", [], [], a.dry_run)
+        state["open"] = []
+    else:
+        key = now.date().isoformat() + "|" + "|".join(sorted(r["name"] for r in bad))
+        if key in state.get("keys", []) and not a.dry_run:
+            print("同樣的錯誤今天已通知過")
+            return 0
+        title = "❌ 資料數值檢查：自動重跑後仍有錯" if fixed else "❌ 資料數值檢查有錯（沒有可自動重跑的項目）"
+        tg(title, f"{now:%m/%d %H:%M}・{len(bad)} 項不一致", bad, fixed, a.dry_run)
+        state["keys"] = (state.get("keys", []) + [key])[-30:]
+        state["open"] = sorted(r["name"] for r in bad)
+    if not a.dry_run:
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
 
 
