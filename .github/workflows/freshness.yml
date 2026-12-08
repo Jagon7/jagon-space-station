@@ -1,7 +1,8 @@
 name: Data Freshness
 
 # 資料新鮮度檢查：每天 23:10（Cloudflare 觸發）把所有資料源的最新日期對照應有的交易日，
-# 結果寫 data/freshness.json（網站「資料健檢」頁），有落後就發 LINE（同一天同樣的項目只發一次）。
+# 結果寫 data/freshness.json（網站「資料健檢」頁）。落後或數值錯誤 → 自動重跑（本機重算或觸發負責的 workflow 並等它跑完）→ 再檢查一次，
+# 結果發 Telegram（不佔 LINE）：修好了「✅ 現在正常」、還有問題「⚠️／❌ 重跑後仍…」。
 # only=結算：21:50 先安靜檢查（網站結算表不是當天就再跑一次結算更新），22:05 再檢查一次，還不是才發 LINE。
 on:
   schedule:
@@ -28,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NOTIFY_BATCH: /tmp/notify-outbox.json   # 通知先排入批次，最後合併成一次推送
-    timeout-minutes: 10
+    timeout-minutes: 150   # 要等重跑的 workflow 跑完再檢查一次
     steps:
       - uses: actions/checkout@v7
         with:
@@ -47,7 +48,8 @@ jobs:
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      - name: Validate values (cross-source checks)
+      - name: Validate values (cross-source checks; auto re-run fixes)
+        id: validate
         if: inputs.only == '' || inputs.only == null
         run: TZ=Asia/Taipei python3 scripts/validate_data.py ${{ inputs.quiet != 'true' && '--alert' || '' }}
         continue-on-error: true
@@ -79,11 +81,62 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/freshness.json data/validation.json data/notify/ 2>/dev/null || exit 0
+          git add -A data/ 2>/dev/null || exit 0
           git diff --staged --quiet && exit 0
           git commit -m "data: freshness $(TZ=Asia/Taipei date +%Y-%m-%dT%H:%M)"
           for i in 1 2 3 4 5; do
             git push && exit 0
-            git pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
+            git -c rebase.autoStash=true pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
+          done
+          exit 1
+      - name: Re-run workflows that produce the bad / stale data, and wait
+        id: rerun
+        if: steps.check.outputs.rerun != '' || steps.validate.outputs.rerun != ''
+        run: |
+          set -u
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          wfs=$(echo "${{ steps.check.outputs.rerun }} ${{ steps.validate.outputs.rerun }}" | tr ' ' '\n' | grep . | sort -u)
+          for wf in $wfs; do
+            echo "重跑 $wf"; gh workflow run "$wf" --ref main || echo "$wf 觸發失敗"
+          done
+          sleep 30
+          for i in $(seq 1 120); do   # 最多等 120 分鐘（只看這次觸發的 workflow）
+            n=0
+            for wf in $wfs; do
+              k=$(gh api "repos/${{ github.repository }}/actions/workflows/$wf/runs?event=workflow_dispatch&created=%3E%3D$since&per_page=20" \
+                    --jq '[.workflow_runs[] | select(.status != "completed")] | length' || echo 0)
+              n=$((n + k))
+            done
+            [ "$n" = 0 ] && break
+            sleep 60
+          done
+          git -c rebase.autoStash=true pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Re-check after re-run (Telegram)
+        if: steps.rerun.outcome == 'success'
+        run: |
+          [ -n "${{ steps.check.outputs.rerun }}" ] && TZ=Asia/Taipei python3 scripts/freshness.py --alert --final
+          [ -n "${{ steps.validate.outputs.rerun }}" ] && TZ=Asia/Taipei python3 scripts/validate_data.py --alert --final
+          true
+        continue-on-error: true
+        env:
+          JSS_DATA_DIR: ./data
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+          LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Commit re-check
+        if: steps.rerun.outcome == 'success'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -A data/ 2>/dev/null || exit 0
+          git diff --staged --quiet && exit 0
+          git commit -m "data: freshness $(TZ=Asia/Taipei date +%Y-%m-%dT%H:%M)"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            git -c rebase.autoStash=true pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
           done
           exit 1

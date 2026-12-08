@@ -2,7 +2,8 @@
 """
 研究用長期日線（Yahoo Finance，2005 起）→ data/research/yahoo/<代號>.json {"d": [[日期, 開, 高, 低, 收, 量], ...]}
 台股大盤、國際股市、波動率、利率、匯率、台股權值股（個股期貨回測用）
-用法：python scripts/fetch_research_data.py
+用法：python scripts/fetch_research_data.py [--quick] [--only ^VIX]
+VIX：Yahoo 的收盤常是結算前的最後成交（2026/11/27 23.81 vs CBOE 官方 23.76），抓完用 CBOE 官方歷史檔覆蓋開高低收
 """
 from __future__ import annotations
 
@@ -39,9 +40,27 @@ def session_closed(meta: dict, t: int) -> bool:
     return time.time() >= sess_end + 300 and rmt >= sess_end - 1800
 
 
+def cboe_vix() -> dict:
+    """CBOE 官方 VIX 日線 {日期: [開, 高, 低, 收]}；抓不到回傳空的"""
+    import csv
+    import io
+    try:
+        txt = requests.get("https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv", timeout=60).text
+        out = {}
+        for r in csv.DictReader(io.StringIO(txt)):
+            m, d, y = r["DATE"].split("/")
+            out[f"{y}-{m}-{d}"] = [float(r["OPEN"]), float(r["HIGH"]), float(r["LOW"]), float(r["CLOSE"])]
+        return out
+    except Exception as e:  # noqa: BLE001
+        print("CBOE VIX 抓不到，保留 Yahoo 數字：", e, flush=True)
+        return {}
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     syms = ["^TWII", "^GSPC", "^IXIC", "^VIX", "^SOX", "HYG", "LQD", "^N225", "^KS11"] if "--quick" in sys.argv else SYMS
+    if "--only" in sys.argv:
+        syms = [sys.argv[sys.argv.index("--only") + 1]]
     for s in syms:
         try:
             r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{s}", timeout=60, headers={"User-Agent": "Mozilla/5.0"},
@@ -67,6 +86,14 @@ def main():
                 live = datetime.fromtimestamp((meta.get("regularMarketTime") or 0) + (meta.get("gmtoffset") or 0), timezone.utc).date().isoformat()
                 if rows[-1][0] == live:
                     rows.pop()  # 還在盤中：最後一筆是即時價，不是收盤
+            if s == "^VIX":
+                cb = cboe_vix()
+                n_fix = 0
+                for r_ in rows:
+                    if r_[0] in cb:
+                        n_fix += abs(r_[4] - cb[r_[0]][3]) > 0.005
+                        r_[1:5] = cb[r_[0]]
+                print(f"VIX 改用 CBOE 官方值（{n_fix} 天收盤和 Yahoo 不同）", flush=True)
             (OUT / f"{s.replace('^', '_')}.json").write_text(json.dumps({"sym": s, "d": rows}, separators=(",", ":")), encoding="utf-8")
             print(s, len(rows), rows[0][0], rows[-1][0], flush=True)
         except Exception as e:  # noqa: BLE001
