@@ -134,12 +134,15 @@ class Public:
         同一期別常有兩則公告：除息（現金）和除權（股票，現金欄 0），要分開看；
         現金股利取「有除息日或現金 > 0」的公告中最後一則（更正公告會蓋掉舊的）。
         """
-        cash_ann, seen = {}, set()
+        cash_ann, seen, freq = {}, set(), {}
         for p in sorted((self.raw / "div").glob("20*.json")):
-            for c, y, q, cash, _stock, exd, _exr, ann, *_ in _read(p, []):
+            for c, y, q, cash, _stock, exd, _exr, ann, *rest in _read(p, []):
                 if self.cutoff and ann and ann > self.cutoff:
                     continue
                 k = (c, y, q)
+                lab = str(rest[0]) if rest else ""
+                if "半年" in lab or "季" in lab:   # 公告期別寫「後半年度」「第3季」＝已經是半年配／季配（例：2344 華邦電 2022 起寫後半年度）
+                    freq.setdefault(c, set()).add((y, q, "季" in lab))
                 seen.add(k)
                 if (cash or exd) and (k not in cash_ann or (ann or "") >= cash_ann[k][1]):
                     cash_ann[k] = (cash or 0.0, ann or "")
@@ -179,6 +182,26 @@ class Public:
         out = defaultdict(dict)
         for (c, y, q), (cash, _) in latest.items():
             out[c][(y, q)] = cash
+        # 半年配／季配中間沒公告的期別＝決議不配息，算 0（仍視為有配）：前後期別都有公告才補，最新一期之後不補
+        #   （例：5522 遠雄 2024 上半年 1.0、2024 下半年 2.1、2025 上半年沒配、2025 下半年 5.5 → 2025 Q2＝0，
+        #    近四季股利＝1.0＋5.5＝6.5，跟 TEJ／使用者範本一致；沒補的話會被當年配平攤成 3.75）
+        for c, dv in out.items():
+            mid = [k for k, x in dv.items() if k[1] != "Q4" and x and x > 0]
+            lab = freq.get(c, set())
+            quarterly = any(k[1] in ("Q1", "Q3") for k in mid) or any(f for *_k, f in lab)
+            step = ("Q1", "Q2", "Q3", "Q4") if quarterly else ("Q2", "Q4") if (mid or lab) else ()
+            if not step:
+                continue
+            # 從第一次期中配息或第一則「半年度／季」公告起算：年配改半年配之前的年度不補（例：1817 2026 才開始半年配）
+            first = min([k for k in mid] + [(y, q) for y, q, _f in lab])
+            ks = sorted(k for k in dv if k[1] in step)
+            seq = [(y, q) for y in range(min(first[0], ks[0][0]), ks[-1][0] + 1) for q in step]
+            if first not in seq or ks[-1] <= first:
+                continue
+            paid_y = {y for (y, _q), x in dv.items() if x and x > 0}   # 整年都沒配的年度不補（例：2344 華邦電 2023、2024 沒配息）
+            for k in seq[seq.index(first):seq.index(ks[-1])]:
+                if k[0] in paid_y:
+                    dv.setdefault(k, 0.0)
         return out
 
     def exdiv_dates(self) -> dict:
@@ -258,6 +281,7 @@ class Public:
                 if v.get("eq") is not None:
                     equity[c][q] = v["eq"]
         self._fill_selfreport_eps(eps, asof)
+        self._apply_restated_eps(eps)
         return {
             "asof": asof, "names": names, "universe": universe, "close": close, "mcap": mcap,
             "insider": self.latest_insider(), "tv6m_avg": tv6, "tv1m_avg": tv1, "tv6m_median": med6,
@@ -266,6 +290,29 @@ class Public:
             "etf": {e: self.etf(e) for e in etfs}, "windows": {"6m": [win6[0], win6[-1], len(win6)],
                                                                  "1m": [win1[0], win1[-1], len(win1)]},
         }
+
+    def _apply_restated_eps(self, eps: dict):
+        """
+        最新財報比較欄的 EPS（追溯重編後，scripts/fetch_restated_eps.py）蓋掉彙總報表當時公布的數字：
+          本季、去年同季用財報上的單季數；前面幾季差額放到前一季，讓累計數等於財報上的累計
+          （例：9904 寶成 2025 Q3 單季 1.28→4.61、前三季累計 3.03→2.02，跟 TEJ／使用者範本一致）。
+        """
+        for p in sorted((self.d / "fund" / "restated").glob("20*Q*.json")):
+            Y, n = int(p.stem[:4]), int(p.stem[-1])
+            for c, v in _read(p, {}).items():
+                if not v:
+                    continue
+                cq, pq, cc, pc = v[:4]
+                e = eps.setdefault(c, {})
+                for y, q1, cum in ((Y, cq, cc), (Y - 1, pq, pc)):
+                    before = [e.get(f"{y}Q{i}") for i in range(1, n)]
+                    if q1 is None and cum is not None and None not in before:
+                        q1 = round(cum - sum(before), 2)     # 第四季只有全年數
+                    if q1 is None:
+                        continue
+                    e[f"{y}Q{n}"] = q1
+                    if n >= 2 and cum is not None and None not in before:
+                        e[f"{y}Q{n - 1}"] = round(before[-1] + (cum - q1) - sum(before), 2)
 
     def _fill_selfreport_eps(self, eps: dict, asof: str):
         """

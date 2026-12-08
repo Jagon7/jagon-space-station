@@ -12,7 +12,6 @@ TEJ／00919 編製方式也是用重編後數字。
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 import time
@@ -83,18 +82,18 @@ def main():
     todo = [c for c in codes if not doc.get(c)]
     log(f"重編 EPS {qk}：{len(codes)} 檔，要抓 {len(todo)} 檔")
     t_end = time.time() + a.max_minutes * 60
-    got = 0
+    got = fails = 0
     for i, c in enumerate(todo):
         if time.time() > t_end:
             log("時間到，剩下的下次再抓")
             break
-        res = None
+        res, blocked = None, False
         for rid in ("C", "A"):
             try:
                 page = fetch("GET", f"{OV}server-java/t164sb01?step=1&CO_ID={c}&SYEAR={y}&SSEASON={s}&REPORT_ID={rid}")
-            except RuntimeError as e:
+            except RuntimeError as e:   # fetch() 重試 4 次後還是「安全性考量」頁或連線失敗
                 log(f"✗ {c} {rid}：{e}")
-                page = ""
+                page, blocked = "", True
             time.sleep(10)   # 公開資訊觀測站連續查詢會暫時封鎖 IP（實測連 2 次就被擋），要放慢
             v = parse_eps(page)
             if v:
@@ -104,6 +103,10 @@ def main():
                 break
         doc[c] = res
         got += res is not None
+        fails = fails + 1 if blocked else 0   # 財報還沒公布（頁面正常但沒有 EPS）不算
+        if fails >= 3:   # 連續 3 檔被擋：公開資訊觀測站暫時封鎖，先停，下次排程再接著抓
+            log("連續 3 檔抓不到（可能被暫時封鎖），先停止")
+            break
         if (i + 1) % 25 == 0:
             write_json(path, doc)
             log(f"  {i + 1}/{len(todo)}（成功 {got}）")
