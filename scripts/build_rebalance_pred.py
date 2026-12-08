@@ -248,7 +248,11 @@ def run_919(pub: Public, cfg: dict, asof: str | None):
         miss += [m for m in readiness(pub, {"fin_quarters": [f"{Y - 1}Q4", f"{Y - 1}Q3"],
                                              "div_years": [Y - 3, Y - 2]}) if m not in miss]
     else:
-        res = etf919.compute(b, cfg)
+        tpl_p = ROOT / "config" / "rebalance" / "919_template.json"
+        tpl = json.loads(tpl_p.read_text(encoding="utf-8")) if tpl_p.exists() else {}
+        res = etf919.compute(b, {**cfg, "template": tpl})
+        if tpl.get("asof") == b["asof"]:
+            res["notes"].insert(0, f"近四季現金股利、EPS 成長率、ROE、自由流通量用使用者範本（{tpl.get('source')}，資料日 {tpl['asof']}）")
     names = b["names"]
     uni = list(res["universe"].values())
     wb = openpyxl.Workbook()
