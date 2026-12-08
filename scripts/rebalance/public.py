@@ -34,6 +34,7 @@ class Public:
     def __init__(self, data_dir: Path):
         self.d = Path(data_dir)
         self.raw = self.d / "rebalance" / "raw"
+        self.cutoff: str | None = None   # 已過計算日：股利公告、ETF 持股只用到這天（行情由 bundle(asof) 控制）
 
     # ---------- 行情 ----------
     def px_days(self) -> list[str]:
@@ -136,6 +137,8 @@ class Public:
         cash_ann, seen = {}, set()
         for p in sorted((self.raw / "div").glob("20*.json")):
             for c, y, q, cash, _stock, exd, _exr, ann, *_ in _read(p, []):
+                if self.cutoff and ann and ann > self.cutoff:
+                    continue
                 k = (c, y, q)
                 seen.add(k)
                 if (cash or exd) and (k not in cash_ann or (ann or "") >= cash_ann[k][1]):
@@ -189,6 +192,8 @@ class Public:
     def etf(self, code: str) -> dict:
         doc = _read(self.d / "etf" / "holdings" / f"{code}.json", {})
         snaps = doc.get("snapshots") or []
+        if self.cutoff:
+            snaps = [x for x in snaps if (x.get("date") or "") <= self.cutoff] or snaps[:1]
         if not snaps:
             return {"weights": {}, "aum": None, "date": None, "shares": {}}
         s = snaps[-1]
