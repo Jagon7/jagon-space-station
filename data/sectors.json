@@ -1,45 +1,25 @@
 {
-  "date": "2026-12-08",
+  "date": "2026-12-09",
   "data": [
     {
-      "name": "通信網路",
-      "count": 7,
-      "momentum": "strong"
-    },
-    {
-      "name": "半導體",
-      "count": 6,
-      "momentum": "strong"
-    },
-    {
-      "name": "電腦週邊",
-      "count": 5,
-      "momentum": "normal"
-    },
-    {
-      "name": "電子零組件",
-      "count": 5,
-      "momentum": "normal"
-    },
-    {
-      "name": "其他電子",
-      "count": 4,
-      "momentum": "normal"
-    },
-    {
-      "name": "光電",
-      "count": 4,
-      "momentum": "normal"
-    },
-    {
       "name": "生技醫療",
+      "count": 5,
+      "momentum": "normal"
+    },
+    {
+      "name": "通信網路",
       "count": 3,
       "momentum": "normal"
     },
     {
-      "name": "紡織纖維",
-      "count": 2,
-      "momentum": "weak"
+      "name": "電子零組件",
+      "count": 3,
+      "momentum": "normal"
+    },
+    {
+      "name": "數位雲端",
+      "count": 3,
+      "momentum": "normal"
     },
     {
       "name": "資訊服務",
@@ -47,8 +27,13 @@
       "momentum": "weak"
     },
     {
-      "name": "數位雲端",
-      "count": 2,
+      "name": "光電",
+      "count": 1,
+      "momentum": "weak"
+    },
+    {
+      "name": "半導體",
+      "count": 1,
       "momentum": "weak"
     }
   ]
