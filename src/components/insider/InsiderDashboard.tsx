@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useStaticJson } from "@/lib/static-json";
 import { Empty, Kpi, KpiRow, Note, Pills, SearchBox } from "@/components/data-ui";
-import BuybackTab from "./BuybackTab";
+import BuybackTab, { BuybackChart, type BB } from "./BuybackTab";
 import InsiderChart, { money, monthSides, type Company, type Mode } from "./InsiderChart";
 
 // 事前申報：[日期, 代號, 公司, 市場, 身分, 姓名, 方式, 一般交易股數, 每日上限, 受讓人, 目前持股, 預定轉讓, 轉讓後, 有效期間, 最新收盤]
@@ -97,9 +97,13 @@ function CompanyName({ code, name, mk }: { code: string; name: string; mk?: stri
 /** 展開後：股價＋內部人買賣圖、月別明細 */
 function CompanyDetail({ code, latest, hasData }: { code: string; latest: string | null; hasData: boolean }) {
   const co = useStaticJson<Company>(hasData ? `insider/${code}.json` : null);
+  const bbAll = useStaticJson<{ rows: BB[] }>("insider/buyback.json");
+  const bb = useMemo(() => (bbAll.data?.rows ?? []).filter((r) => r[0] === code), [bbAll.data, code]);
   const [mode, setMode] = useState<Mode>("market");
   const [openM, setOpenM] = useState<string | null>(null);
-  if (!hasData) return <p className="text-xs text-[#8b97ab] py-2">這家公司近 2 年內部人沒有在集中市場買賣的申報紀錄。</p>;
+  if (!hasData) return bb.length
+    ? <div><p className="text-xs text-[#8b97ab] mb-2">這家公司近 2 年內部人沒有在集中市場買賣的申報紀錄；下面是庫藏股宣告與股價。</p><BuybackChart code={code} rows={bb} /></div>
+    : <p className="text-xs text-[#8b97ab] py-2">這家公司近 2 年內部人沒有在集中市場買賣的申報紀錄。</p>;
   if (!co.data) return <div className="py-10 text-center text-xs text-[#8b97ab] font-mono">{co.error ? "資料載入失敗" : "載入中…"}</div>;
   const months = Object.keys(co.data.m).sort().reverse().filter((m) => {
     const { b, s } = monthSides(co.data!.m[m], mode);
@@ -108,10 +112,10 @@ function CompanyDetail({ code, latest, hasData }: { code: string; latest: string
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <span className="text-xs text-[#8b97ab]">近 2 年股價與內部人每月買賣（紅＝淨買、綠＝淨賣；標註框是金額最大的幾個月）</span>
+        <span className="text-xs text-[#8b97ab]">近 2 年股價與內部人每月買賣（紅＝淨買、綠＝淨賣；標註框是金額最大的幾個月）{bb.length ? `，「庫」＝庫藏股宣告 ${bb.length} 次` : ""}</span>
         <Pills<Mode> value={mode} onChange={setMode} options={[{ value: "market", label: "集中市場" }, { value: "all", label: "含贈與等" }]} />
       </div>
-      {co.data.px.length > 1 ? <InsiderChart co={co.data} latest={latest} mode={mode} /> : <p className="text-xs text-[#8b97ab]">沒有股價資料。</p>}
+      {co.data.px.length > 1 ? <InsiderChart co={co.data} latest={latest} mode={mode} bb={bb} /> : <p className="text-xs text-[#8b97ab]">沒有股價資料。</p>}
       <div className="mt-3 overflow-x-auto rounded-lg border border-[#243247]">
         <table className="w-full text-sm whitespace-nowrap">
           <thead>
@@ -472,7 +476,7 @@ export default function InsiderDashboard() {
         </div>
       )}
 
-      {tab === "buyback" ? <BuybackTab /> : tab === "recent" ? (
+      {tab === "buyback" ? <BuybackTab latest={d.latest} hasInsider={(c) => c in d.names} /> : tab === "recent" ? (
         <>
           <Note>
             <b>事前申報轉讓</b>：董監事、經理人、大股東要轉讓持股，須在轉讓前 3 天申報，申報後 1 個月內有效（「一般交易」＝在市場上賣出；「洽特定人」＝私下轉給特定對象）。
