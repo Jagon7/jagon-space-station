@@ -129,7 +129,7 @@ function Detail({ code, idx }: { code: string; idx: Index }) {
             <div key={i} className="flex gap-3 text-xs py-1"><span className="font-mono text-slate-400">{e.d}</span><span className="text-[#f59e0b]">{e.t}</span><span className="text-slate-300 truncate">{e.x}</span></div>
           ))}
         </Card>
-        <Card title="內部人與漲停紀錄" href={`/insider?tab=history&stock=${code}`}>
+        <Card title="公司事件與漲停紀錄" href={`/insider?tab=history&stock=${code}`}>
           <div className="text-xs space-y-1.5">
             <div className="text-slate-400">近 2 年內部人大額買賣：{insCases.length ? insCases.slice(0, 3).map((c, i) => (
               <span key={i} className={`ml-2 ${Number(c[2]) > 0 ? "text-[#f05252]" : "text-[#22c55e]"}`}>{String(c[3]).slice(2)}{Number(c[2]) > 0 ? " 買" : " 賣"}</span>)) : <span className="ml-1 text-[#7c8aa0]">無</span>}</div>

@@ -135,8 +135,8 @@ const modules = [
   },
   {
     icon: UserCheck,
-    title: "內部人持股異動",
-    desc: "董監事、經理人、大股東每月在市場買賣多少，疊在股價上看他們在什麼價位進出",
+    title: "公司事件",
+    desc: "內部人持股異動與庫藏股宣告疊在同一條股價時間序列上，看內部人在什麼價位進出、公司何時護盤",
     href: "/insider",
     accent: "#38bdf8",
   },
@@ -204,7 +204,7 @@ const modules = [
     icon: Zap,
     title: "庫藏股追蹤",
     desc: "公司護盤動作即時偵測，信心買進信號精準標記",
-    href: "/buyback",
+    href: "/insider?tab=buyback",
     accent: "#f59e0b",
   },
   {
