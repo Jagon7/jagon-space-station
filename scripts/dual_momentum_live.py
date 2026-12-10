@@ -206,7 +206,7 @@ def step(state: dict, d: str, q: dict, ti: int, px: dict, A: dict) -> dict:
     if g and (me or not state.get("gem")):
         if me:
             state.setdefault("gemHist", []).append([d, g["sig"], g["r"].get("TW"), g["r"].get("US"), g["r"].get("BOND"), g["tbill"]])
-        state["gem"] = g
+        state["gem"] = {**g, "provisional": not me}
     sig = (state.get("gem") or {}).get("sig")
     rows = rank(px, q, d)
     top = {r["code"] for r in rows[:K]}
@@ -265,7 +265,7 @@ def card(state: dict, ev: dict, q: dict, dry: bool):
            f"收盤決定、{nxt}成交", bold=True)
     g, gn = ev.get("gem"), ev.get("gemNow")
     if g:
-        m.kv("資產訊號", f"{LABEL[g['sig']]}（{g['date'][5:].replace('-', '/')} 月底決定）", color="#16A34A" if g["sig"] == "TW" else "#F59E0B")
+        m.kv("資產訊號", f"{LABEL[g['sig']]}（" + ("試行起始日先用當天計算，下次月底確認" if g.get("provisional") else f"{g['date'][5:].replace('-', '/')} 月底決定") + "）", color="#16A34A" if g["sig"] == "TW" else "#F59E0B")
     if gn:
         m.kv("近 12 個月", f"0050 {pct(gn['r'].get('TW'))}・00646 {pct(gn['r'].get('US'))}・00679B {pct(gn['r'].get('BOND'))}・國庫券 {pct(gn['tbill'])}")
         if gn["sig"] != (g or {}).get("sig"):
