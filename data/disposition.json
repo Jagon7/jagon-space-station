@@ -152,6 +152,16 @@
       "market": "上櫃"
     },
     {
+      "code": "8155",
+      "name": "博智",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/11~115/12/17",
+      "endDate": "2026-12-17",
+      "announceDate": "115/12/10",
+      "market": "上櫃"
+    },
+    {
       "code": "5490",
       "name": "同亨",
       "count": 5,
