@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useStaticJson } from "@/lib/static-json";
 import { Empty, Kpi, KpiRow, Note, Pills } from "@/components/data-ui";
 import ExpandTable, { StockCell, type XColumn } from "@/components/ExpandTable";
+import InsiderChart, { type Company } from "./InsiderChart";
 
 // [代號, 名稱, 市場, 董事會日, 目的, 預定股數, 價格下限, 上限, 期間起, 迄, 完畢, 已買回股數, 平均價, 佔股本%, 宣告日收盤, 後1日%, 後5日%, 後20日%, 後60日%, 至今%, 最新收盤]
 export type BB = [string, string, string, string, string, number | null, number | null, number | null, string, string, string,
@@ -33,7 +34,7 @@ function position(r: BB) {
 }
 
 /** 股價走勢＋每次宣告的位置（垂直線）；最近一次的買回價格區間畫虛線 */
-function BuybackChart({ code, rows }: { code: string; rows: BB[] }) {
+export function BuybackChart({ code, rows }: { code: string; rows: BB[] }) {
   const { data, error } = useStaticJson<[string, number][]>(`insider/bb/${code}.json`);
   const [hover, setHover] = useState<number | null>(null);
   const g = useMemo(() => {
@@ -98,10 +99,23 @@ function BuybackChart({ code, rows }: { code: string; rows: BB[] }) {
   );
 }
 
-function CompanyBuyback({ co, after }: { co: Co; after: number[] }) {
+/** 有內部人申報的公司：內部人每月買賣＋庫藏股宣告畫在同一張圖；沒有就只畫股價＋宣告 */
+function CompanyChart({ co, latest, insider }: { co: Co; latest: string | null; insider: boolean }) {
+  const ins = useStaticJson<Company>(insider ? `insider/${co.code}.json` : null);
+  if (insider && !ins.data && !ins.error) return <div className="py-10 text-center text-xs text-[#8b97ab] font-mono">載入中…</div>;
+  if (ins.data && ins.data.px.length > 1) return (
+    <div>
+      <div className="text-xs text-[#8b97ab] mb-2">股價、內部人每月買賣（紅＝淨買、綠＝淨賣）與庫藏股宣告（「庫」）</div>
+      <InsiderChart co={ins.data} latest={latest} mode="market" bb={co.rows} />
+    </div>
+  );
+  return <BuybackChart code={co.code} rows={co.rows} />;
+}
+
+function CompanyBuyback({ co, after, latest, insider }: { co: Co; after: number[]; latest: string | null; insider: boolean }) {
   return (
     <div>
-      <BuybackChart code={co.code} rows={co.rows} />
+      <CompanyChart co={co} latest={latest} insider={insider} />
       <div className="overflow-x-auto mt-3">
         <table className="w-full text-xs whitespace-nowrap">
           <thead className="text-[#8b97ab]">
@@ -138,7 +152,7 @@ function CompanyBuyback({ co, after }: { co: Co; after: number[] }) {
   );
 }
 
-export default function BuybackTab() {
+export default function BuybackTab({ latest = null, hasInsider = () => false }: { latest?: string | null; hasInsider?: (code: string) => boolean }) {
   const { data, error } = useStaticJson<{ after: number[]; rows: BB[] }>("insider/buyback.json");
   const [view, setView] = useState<View>("recent");
   const [support, setSupport] = useState(false);
@@ -207,10 +221,10 @@ export default function BuybackTab() {
       {view === "recent" ? (
         !recent.length ? <Empty>近 30 天沒有符合條件的宣告。</Empty> :
           <ExpandTable<BB> key={`r${support}`} rows={recent} columns={recentCols} rowKey={(r) => `${r[0]}-${r[3]}`} initialSort={{ key: "board", desc: true }}
-            detail={(r) => <CompanyBuyback co={cos.get(r[0])!} after={after} />} />
+            detail={(r) => <CompanyBuyback co={cos.get(r[0])!} after={after} latest={latest} insider={hasInsider(r[0])} />} />
       ) : (
         <ExpandTable<Co> key={`h${support}`} rows={hist} columns={histCols} rowKey={(c) => c.code} initialSort={{ key: "last", desc: true }}
-          detail={(c) => <CompanyBuyback co={c} after={after} />} limit={200} />
+          detail={(c) => <CompanyBuyback co={c} after={after} latest={latest} insider={hasInsider(c.code)} />} limit={200} />
       )}
     </div>
   );

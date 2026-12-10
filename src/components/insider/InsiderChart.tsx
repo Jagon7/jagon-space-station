@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import type { BB } from "./BuybackTab";
 
 // [身分, 姓名, 集中買, 其它增, 集中賣, 其它減, 月底持股]（股）
 export type Row = [string, string, number, number, number, number, number];
@@ -43,7 +44,10 @@ function who(m: Month, side: "b" | "s", mode: Mode) {
   return names.size > 1 ? `${best(top)} 等 ${names.size} 人` : `${best(top)}${top[1] && top[1].length <= 4 ? ` ${top[1]}` : ""}`;
 }
 
-export default function InsiderChart({ co, latest, mode }: { co: Company; latest: string | null; mode: Mode }) {
+const BB_PURPOSE: Record<string, string> = { "1": "轉讓員工", "2": "股權轉換", "3": "護盤" };
+const bbColor = (r: BB) => (r[4] === "3" ? "#f59e0b" : "#a78bfa");
+
+export default function InsiderChart({ co, latest, mode, bb = [] }: { co: Company; latest: string | null; mode: Mode; bb?: BB[] }) {
   const [hover, setHover] = useState<string | null>(null);
 
   const g = useMemo(() => {
@@ -97,8 +101,15 @@ export default function InsiderChart({ co, latest, mode }: { co: Company; latest
     const pTicks = Array.from({ length: 5 }, (_, i) => lo - pad + ((hi + pad - (lo - pad)) * (i + 0.5)) / 5);
     // 尚未申報：最新申報月份之後到今天
     const unrepX = latest ? x(new Date(Date.UTC(+latest.slice(0, 4), +latest.slice(5, 7), 1)).toISOString().slice(0, 10)) : null;
-    return { x, y, path, months, maxAmt, monthW, placed, ticks, pTicks, unrepX };
-  }, [co, latest, mode]);
+    // 庫藏股宣告：圖範圍內的才畫；執行中的畫買回價格區間
+    const xEnd = W - PR;
+    const bbs = bb.filter((r) => r[3] >= start).map((r) => ({
+      r, bx: x(r[3]), by: r[14] != null ? y(r[14]) : null,
+      range: r[10] !== "Y" && r[9] >= TODAY && r[6] != null && r[7] != null
+        ? { x1: Math.min(x(r[8] || r[3]), xEnd - 60), lo: y(r[6]), hi: y(r[7]) } : null,
+    }));
+    return { x, y, path, months, maxAmt, monthW, placed, ticks, pTicks, unrepX, bbs, xEnd };
+  }, [co, latest, mode, bb]);
 
   const baseY = PT + PH + GAP + BH / 2;
   const bar = (v: number) => (v / g.maxAmt) * (BH / 2 - 4);
@@ -112,7 +123,7 @@ export default function InsiderChart({ co, latest, mode }: { co: Company; latest
         {g.unrepX != null && g.unrepX < W - PR && (
           <g>
             <rect x={g.unrepX} y={PT} width={W - PR - g.unrepX} height={PH + GAP + BH} fill="#243247" opacity={0.35} />
-            <text x={(g.unrepX + W - PR) / 2} y={PT + 14} textAnchor="middle" fontSize={11} fill="#64748b">尚未申報</text>
+            <text x={(g.unrepX + W - PR) / 2} y={PT + PH - 6} textAnchor="middle" fontSize={11} fill="#64748b">尚未申報</text>
           </g>
         )}
         {g.pTicks.map((p) => (
@@ -125,6 +136,18 @@ export default function InsiderChart({ co, latest, mode }: { co: Company; latest
           <g key={t.x}>
             <line x1={t.x} x2={t.x} y1={PT} y2={PT + PH + GAP + BH} stroke="#243247" opacity={0.6} />
             <text x={t.x + 3} y={H - 6} fontSize={11} fill="#64748b">{t.label}</text>
+          </g>
+        ))}
+        {/* 庫藏股宣告：垂直虛線＋宣告日收盤點；執行中的價格區間畫水平虛線 */}
+        {g.bbs.map(({ r, bx, by, range }) => (
+          <g key={`bb${r[3]}`}>
+            <line x1={bx} x2={bx} y1={PT + 14} y2={PT + PH} stroke={bbColor(r)} strokeOpacity={0.6} strokeDasharray="3 3" />
+            <rect x={bx - 8} y={PT} width={16} height={14} rx={3} fill={bbColor(r)} fillOpacity={0.9} />
+            <text x={bx} y={PT + 11} textAnchor="middle" fontSize={10} fill="#0d1220" fontWeight={700}>庫</text>
+            {by != null && <rect x={bx - 4.5} y={by - 4.5} width={9} height={9} transform={`rotate(45 ${bx} ${by})`} fill={bbColor(r)} stroke="#0d1220" />}
+            {range && [range.lo, range.hi].filter((yy) => yy >= PT && yy <= PT + PH).map((yy, i) => (
+              <line key={i} x1={range.x1} x2={g.xEnd} y1={yy} y2={yy} stroke={bbColor(r)} strokeOpacity={0.75} strokeDasharray="6 4" />
+            ))}
           </g>
         ))}
         <path d={g.path} fill="none" stroke="#94a3b8" strokeWidth={1.4} />
@@ -173,7 +196,19 @@ export default function InsiderChart({ co, latest, mode }: { co: Company; latest
             <span className="text-[#22c55e]">賣 {Math.round(hm.s / 1000).toLocaleString()} 張{hm.sellAmt ? `（${money(hm.sellAmt)}）` : ""}</span>
           </>
         ) : <span className="text-[#7c8aa0]">滑鼠移到圖上看各月明細</span>}
+        {hm && g.bbs.filter(({ r }) => r[3].slice(0, 7) === hm.ym).map(({ r }) => (
+          <span key={r[3]} className="ml-3" style={{ color: bbColor(r) }}>
+            庫藏股 {Number(r[3].slice(5, 7))}/{Number(r[3].slice(8))} {BB_PURPOSE[r[4]] ?? r[4]} {r[5] != null ? Math.round(r[5] / 1000).toLocaleString() : "—"} 張（{r[6]}～{r[7]}）
+          </span>
+        ))}
       </div>
+      {g.bbs.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-4 text-[11px] text-[#8b97ab]">
+          <span><span className="inline-block px-1 rounded-sm bg-[#f59e0b] text-[#0d1220] font-bold mr-1">庫</span>庫藏股宣告：維護股東權益（護盤）</span>
+          <span><span className="inline-block px-1 rounded-sm bg-[#a78bfa] text-[#0d1220] font-bold mr-1">庫</span>轉讓員工／股權轉換</span>
+          <span><span className="inline-block w-4 border-t border-dashed border-[#f59e0b] mr-1 align-middle" />執行中的買回價格區間</span>
+        </div>
+      )}
     </div>
   );
 }
