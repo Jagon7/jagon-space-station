@@ -34,6 +34,7 @@ import build_active_dd  # noqa: E402
 import build_settlement  # noqa: E402
 import build_us_events  # noqa: E402
 import build_bottom  # noqa: E402
+import build_dual_momentum  # noqa: E402
 import build_daytrade_review  # noqa: E402
 import build_scorecard  # noqa: E402
 import build_home  # noqa: E402
@@ -347,4 +348,5 @@ if __name__ == "__main__":
     build_daytrade_review.build(DATA_DIR, ROOT / "public" / "data")
     build_scorecard.build(DATA_DIR, ROOT / "public" / "data")
     build_bottom.build(DATA_DIR, ROOT / "public" / "data")
+    build_dual_momentum.build(DATA_DIR, ROOT / "public" / "data")
     build_home.build(DATA_DIR, ROOT / "public" / "data")
