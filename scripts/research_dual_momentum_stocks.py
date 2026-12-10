@@ -437,6 +437,28 @@ def volscale_w(eq: dict, target: float = 0.25, n: int = 63, cost: float = 0.0023
     return out, float(np.mean(ws))
 
 
+def volscale_gem(eq: dict, target: float = 0.25, n: int = 63, cost: float = 0.00235, thr: float = 0.05) -> tuple[dict, dict]:
+    """實盤版波動控制：每週最後一個交易日收盤算策略近 n 日實現波動，股票比例 w = min(1, 目標 ÷ 波動)，
+    和現在差 ≥ thr 才調整（|Δw| 扣 0.235%）；沒投入的 1−w 抱 GEM 訊號資產（美股／美債，台股訊號時放現金）。回傳 (淨值, {日期: w})"""
+    ds = sorted(eq)
+    ti = {d: i for i, d in enumerate(G["days"])}
+    r = np.array([eq[ds[i]] / eq[ds[i - 1]] - 1 for i in range(1, len(ds))])
+    v, out, w, ws = 1.0, {ds[0]: 1.0}, 1.0, {}
+    for i in range(1, len(ds)):
+        k = i - 1
+        ws[ds[i - 1]] = w
+        v *= 1 + w * r[k]
+        if k + 1 >= n and G["wk"][ti[ds[i]]]:
+            vol = r[k + 1 - n:k + 1].std() * np.sqrt(245)
+            nw = min(1.0, target / vol) if vol > 0 else 1.0
+            if abs(nw - w) >= thr:
+                v *= 1 - abs(nw - w) * cost
+                w = nw
+        out[ds[i]] = v
+    ws[ds[-1]] = w
+    return with_gem(out, ws), ws
+
+
 def volscale(eq: dict, target: float = 0.20, n: int = 63) -> tuple[dict, float]:
     """動能崩盤保護（Barroso & Santa-Clara 2015 的簡化版）：前 n 天策略實現波動 > 目標 → 持股按比例降低，其餘放現金；
     每天調整、沒算調整的額外成本（偏樂觀）；回傳 (淨值, 平均曝險)"""
@@ -544,6 +566,14 @@ def final():
     # 3 只有個股（不看 GEM）
     e2, t2, x2 = sim({**LIVE_CFG, "mkt": "none"})
     pack("stocks", e2, t2, x2, {"label": "只做台股動能前 10（不看大盤）"})
+    # 3b 只有個股＋波動控制 25%（實盤試行版）
+    ev, ws = volscale_gem(e2, 0.25)
+    pack("volgem", ev, t2, ws, {"label": "台股動能前 10＋波動控制 25%（空餘抱 GEM）", "target": 0.25, "thr": 0.05})
+    rv = []
+    for sd in range(5):
+        e4, _t4, _x4 = sim({**LIVE_CFG, "mkt": "none"}, seed=sd)
+        rv.append(strat_metrics.report(volscale_gem(e4, 0.25)[0])["cagr"])
+    out["randomVol"] = round(float(np.mean(rv)), 1)
     # 4 0050
     pack("bh0050", bench_eq(), None, None, {"label": "0050 買進持有"})
     rnd = []
