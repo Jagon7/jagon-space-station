@@ -401,11 +401,48 @@ def events():
                         ir = next((u for u in re.findall(r"href=['\"](https?://[^'\"]+)", tr) if "twse.com.tw" not in u), None)
                         out["conf"][(dt, c[0])] = [dt, c[0], c[1], label, c[3], c[4][:60], c[5][:300],
                                                    OV + "nas/STR/" + zh if zh else None, OV + "nas/STR/" + en if en else None, ir]
+    # 第二來源：理財寶 money-link 國內法說會時間表（約 1,200 筆、到下個月；資料大多同觀測站，補觀測站漏掉或那個月抓失敗的）
+    mkt = {}
+    for f in sorted((OUT / "revenue").glob("20??-??.json"))[-2:]:
+        for c, v in (json.loads(f.read_text(encoding="utf-8")) or {}).items():
+            mkt[c] = v[2]
+    added = 0
+    for c, dt, name, tm, place, msg in money_link_conf():
+        if (dt, c) in out["conf"]:
+            continue
+        out["conf"][(dt, c)] = [dt, c, name, mkt.get(c, ""), tm, place[:60], msg[:300], None, None, None]
+        added += 1
+    log(f"  money-link 法說會補 {added} 筆")
     doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "confFail": conf_fail}
     for k, v in out.items():
         doc[k] = sorted(v.values())
     write_json(path, doc)
     log(f"  事件：除權息 {len(doc['exdiv'])}、股東會 {len(doc['agm'])}、法說會 {len(doc['conf'])}")
+
+
+ML_URL = "https://www.money-link.com.tw/stxba/imwcontent0.asp?page=INVC1&ID=INVC1"
+
+
+def money_link_conf() -> list[tuple]:
+    """[(代號, 日期, 名稱, 時間, 地點, 相關訊息)]；失敗回空清單（只是補充來源）"""
+    try:
+        r = requests.get(ML_URL, headers={"User-Agent": UA}, timeout=30)
+        r.raise_for_status()
+        t = r.content.decode("cp950", errors="replace")
+    except Exception as e:  # noqa: BLE001
+        log(f"✗ money-link 法說會：{e!r}")
+        return []
+    out = []
+    for seg in t.split("</tr>"):
+        m = re.search(r"<span class='bc'>(\d{4})</span>/(\d\d)/(\d\d)", seg)
+        c = re.search(r'class="listcode"[^>]*>\s*([0-9A-Z]{4,6})\s*<', seg)
+        if not (m and c):
+            continue
+        tds = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", x))).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", seg, re.S)]
+        if len(tds) < 6:
+            continue
+        out.append((c.group(1), f"{m.group(1)}-{m.group(2)}-{m.group(3)}", tds[2].replace(" ", ""), tds[3], tds[4], tds[5]))
+    return out
 
 
 def main():
