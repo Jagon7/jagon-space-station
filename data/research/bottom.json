@@ -1526,11 +1526,11 @@
   "keyRev": false,
   "aboveMa5": false,
   "lowerTail": 0.48,
-  "vix": 21.83,
-  "vixOff": 22.83,
-  "credit20": -0.31,
-  "spx1": 0.48,
-  "soxDD": -35.92,
+  "vix": 20.73,
+  "vixOff": 22.65,
+  "credit20": -0.88,
+  "spx1": 0.01,
+  "soxDD": -30.18,
   "margin": null,
   "fedCut30": false
  }
