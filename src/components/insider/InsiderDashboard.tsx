@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useStaticJson } from "@/lib/static-json";
 import { Empty, Kpi, KpiRow, Note, Pills, SearchBox } from "@/components/data-ui";
+import BuybackTab from "./BuybackTab";
 import InsiderChart, { money, monthSides, type Company, type Mode } from "./InsiderChart";
 
 // 事前申報：[日期, 代號, 公司, 市場, 身分, 姓名, 方式, 一般交易股數, 每日上限, 受讓人, 目前持股, 預定轉讓, 轉讓後, 有效期間, 最新收盤]
@@ -15,7 +16,7 @@ type Recent = [string, string, number, number, number | null, number | null, str
 type Case = [string, string, 1 | -1, string, string, number, number | null, string, number, number | null, number | null];
 type Index = { latest: string | null; months: string[]; names: Record<string, string>; recent: Recent[]; cases: Case[]; transfers: Transfer[] };
 
-type Tab = "recent" | "history";
+type Tab = "recent" | "history" | "buyback";
 type RecentView = "transfer" | "month";
 type Days = "7" | "30" | "90";
 type Method = "all" | "market" | "specific" | "other";
@@ -381,7 +382,7 @@ export default function InsiderDashboard() {
   const router = useRouter();
   const params = useSearchParams();
   const index = useStaticJson<Index>("insider/index.json");
-  const [tab, setTabState] = useState<Tab>(params.get("tab") === "history" ? "history" : "recent");
+  const [tab, setTabState] = useState<Tab>(params.get("tab") === "history" ? "history" : params.get("tab") === "buyback" ? "buyback" : "recent");
   const [view, setView] = useState<RecentView>("transfer");
   const [open, setOpen] = useState<string | null>(params.get("stock"));
   const [search, setSearch] = useState<string | null>(null);
@@ -451,7 +452,7 @@ export default function InsiderDashboard() {
 
       <div className="flex flex-col-reverse sm:flex-row sm:items-end justify-between gap-3 border-b border-[#243247] mb-5">
         <div className="flex gap-6">
-          {([["recent", "近期公告"], ["history", "歷史案例"]] as const).map(([k, label]) => (
+          {([["recent", "近期公告"], ["history", "歷史案例"], ["buyback", "庫藏股"]] as const).map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)}
               className={`pb-3 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors ${tab === k ? "border-[#4f8cff] text-white" : "border-transparent text-[#8b97ab] hover:text-slate-300"}`}>
               {label}
@@ -471,7 +472,7 @@ export default function InsiderDashboard() {
         </div>
       )}
 
-      {tab === "recent" ? (
+      {tab === "buyback" ? <BuybackTab /> : tab === "recent" ? (
         <>
           <Note>
             <b>事前申報轉讓</b>：董監事、經理人、大股東要轉讓持股，須在轉讓前 3 天申報，申報後 1 個月內有效（「一般交易」＝在市場上賣出；「洽特定人」＝私下轉給特定對象）。

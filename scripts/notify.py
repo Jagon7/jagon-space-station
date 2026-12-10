@@ -24,6 +24,7 @@
   --strategy-alert：兩個十日波段策略明日進場名單與到期出場提醒（資料到齊才發，每個交易日一次）
   --turnover-alert：週轉率前 20 名且收漲停的隔日開高走低觀察名單（每個交易日一次；沒有符合的股票就不發）
   --intel-alert：新券商報告，已推過的記在 data/notify/intel-alerted.json（國際類股改由 --morning 盤前快報統一發）
+  --buyback-alert：最新一日宣告庫藏股的公司（沒推過的才推，記在 data/notify/buyback-alerted.json）
   --insider-alert：內部人大額異動快訊（≥1 億），每次資料更新後都跑，沒推過的才推（記錄在 data/notify/insider-alerted.json）
   --check：只檢查最近一個交易日的行情、法人、融資券是否都到齊，結果寫到 GITHUB_OUTPUT（ready、date）
 """
@@ -609,6 +610,51 @@ def insider_alert(dry: bool) -> int:
         state["keys"] = sorted(k for k in seen | {key(t) for t in transfers} if k >= cutoff)
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
+    return 0
+
+
+BUYBACK_STATE = ROOT / "data" / "notify" / "buyback-alerted.json"
+BB_PURPOSE = {"1": "轉讓員工", "2": "股權轉換", "3": "維護股東權益"}
+
+
+def buyback_alert(dry: bool) -> int:
+    """最新一日宣告庫藏股的公司（data/fund/buyback.json → public/data/insider/buyback.json），沒推過的才推。"""
+    rows = (load("insider/buyback.json", {}) or {}).get("rows", [])
+    if not rows:
+        print("沒有庫藏股資料")
+        return 0
+    key = lambda r: f"{r[0]}|{r[3]}"  # noqa: E731  代號|董事會日
+    latest = max(r[3] for r in rows)
+    try:
+        state = json.loads(BUYBACK_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):   # 第一次執行：最新一日以前的都當作推過，避免一次灌爆
+        state = {"keys": [key(r) for r in rows if r[3] < latest]}
+    seen = set(state["keys"])
+    new = [r for r in rows if r[3] == latest and key(r) not in seen]
+    if not new:
+        print(f"沒有新的庫藏股宣告（最新 {latest}）")
+    else:
+        new.sort(key=lambda r: (r[4] != "3", -(r[5] or 0) * (r[20] or 0)))
+        sup = sum(1 for r in new if r[4] == "3")
+        m = Msg(f"🏦 庫藏股宣告 {len(new)} 家｜{latest[5:].replace('-', '/')}", f"其中護盤 {sup} 家" if sup else "",
+                accent="#f59e0b", url=f"{SITE}/insider/?tab=buyback", button="開啟庫藏股頁")
+        m.cols("價格區間", "預定張數")
+        for r in new:
+            px, lo, hi = r[20], r[6], r[7]
+            pos = ("低於區間" if px < lo else "高於上限" if px > hi else f"區間內 {round((px - lo) / (hi - lo or 1) * 100)}%") if None not in (px, lo, hi) else ""
+            amt = (r[5] or 0) * (px or 0)
+            m.stock(r[1], r[0], f"{lo:g}～{hi:g}" if lo is not None and hi is not None else "—", f"{round((r[5] or 0) / 1000):,} 張",
+                    up=r[4] == "3", sub=f"{BB_PURPOSE.get(r[4], r[4])}｜收盤 {px if px is not None else '—'}{'（' + pos + '）' if pos else ''}"
+                    + (f"｜約 {amt / 1e8:.1f} 億" if amt else "") + f"｜期間 {r[8][5:].replace('-', '/')}～{r[9][5:].replace('-', '/')}")
+        m.note("「維護股東權益」通常是護盤；現價低於區間下限，公司可能積極買進。金額＝預定股數 × 最新收盤價")
+        print(m.text())
+        if not dry and not send(m):
+            print("\n（沒有設定任何推播管道，只印出內容）")
+    if not dry:
+        cutoff = (date.today() - timedelta(days=120)).isoformat()
+        state["keys"] = sorted(k for k in seen | {key(r) for r in new} if k.split("|")[1] >= cutoff)
+        BUYBACK_STATE.parent.mkdir(parents=True, exist_ok=True)
+        BUYBACK_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
 
 
@@ -2554,6 +2600,7 @@ def main():
     ap.add_argument("--flush", action="store_true", help="把 NOTIFY_BATCH 批次裡的通知合併成一次推送")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--insider-alert", action="store_true")
+    ap.add_argument("--buyback-alert", action="store_true", help="最新一日宣告庫藏股的公司")
     ap.add_argument("--intel-alert", action="store_true")
     ap.add_argument("--strategy-alert", action="store_true")
     ap.add_argument("--turnover-alert", action="store_true")
@@ -2585,6 +2632,8 @@ def main():
         return check()
     if a.insider_alert:
         return insider_alert(a.dry_run)
+    if a.buyback_alert:
+        return buyback_alert(a.dry_run)
     if a.intel_alert:
         return intel_alert(a.dry_run)
     if a.strategy_alert:
