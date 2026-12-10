@@ -1,31 +1,32 @@
 #!/usr/bin/env python3
 """
-雙動能（試行）：Antonacci《雙動能投資》GEM ＋ 台股個股動能，每天收盤後更新訊號、推薦標的與紙上投組 → Telegram
+雙動能（試行）・波動控制版：台股個股動能前 10 ＋ 25% 目標波動，空出的資金抱資產雙動能（GEM）的 ETF
+每天收盤後更新訊號、推薦標的與紙上投組 → Telegram
 
-規則（回測 scripts/research_dual_momentum.py、research_dual_momentum_stocks.py --final）：
-  1. 資產雙動能（每月最後一個交易日收盤）：比 0050 與 00646（S&P 500）過去 12 個月還原報酬，
-     較強的 > 美國國庫券 12 個月報酬（^IRX 一年平均）→ 抱較強的；否則 → 00679B（美債 20 年）
-  2. 訊號是 0050（台股）→ 買台股個股動能前 10 檔；訊號是 00646／00679B → 個股全賣、整筆資金買那檔 ETF
-  3. 個股：普通股（4 碼）、收盤 ≥ 10 元、20 日平均成交金額 ≥ 1 億、過去 12 個月還原報酬 > 0（個股的絕對動能），
-     依過去 6 個月（126 個交易日）還原報酬排名（相對動能）
-  4. 每週最後一個交易日、每月最後一個交易日收盤檢查：持股掉出前 20 名 → 賣；空位補排名最高、還沒持有的
-     收盤決定 → 下一個交易日開盤成交（開盤漲停買不到 → 換下一檔）；每檔資金＝現金 ÷ 空位數；不設停損（回測停損都變差）
-  成本：股票手續費 0.1425%×6 折（買賣各一次）＋證交稅 0.3%；ETF 證交稅 0.1%
-回測（2012/1～2026/12；台股個股有存活者偏差）：
-  資產雙動能 年化 +16.7%、夏普 0.84、最大回撤 −28%；組合 年化 +20.8%、夏普 0.73、最大回撤 −52%；0050 買進持有 +18.0%／0.97／−34%
-資料：個股價格同 momo_rotation_live.series（yahoo_adj 或 momo_px.json.gz 打底，data/daily 接上）；
-      ETF／^IRX：data/research/dm_live.json（fetch_dm_assets.py --live），最近幾天用 data/daily 收盤接上
-狀態：data/strategy/dual_momentum_live.json；網頁：build_views.build_dual_momentum → public/data/dual_momentum.json
-用法：python scripts/dual_momentum_live.py [--dry-run] [--no-push] [--start 2026-11-02] [--until …]
+規則（回測 scripts/research_dual_momentum_stocks.py --final 的 volgem 版本）：
+  1. 股票部位（不看大盤）：普通股（4 碼）、收盤 ≥ 10 元、20 日平均成交金額 ≥ 1 億、過去 12 個月還原報酬 > 0，
+     依過去 6 個月（126 個交易日）還原報酬排名；每週／每月最後一個交易日收盤檢查，持股掉出前 20 名 → 賣，
+     空位補排名最高、還沒持有的；下一個交易日開盤成交（開盤漲停買不到 → 換下一檔）；不設停損
+  2. 股票比例 w（每週最後一個交易日收盤決定）：w = min(100%, 25% ÷ 股票部位近 63 個交易日年化波動)，
+     和現在差 ≥ 5 個百分點才調整（所有股票等比例加減碼），每檔 ≈ w ÷ 10
+  3. 沒投入的 1−w：資產雙動能（每月最後一個交易日：0050 與 00646 近 12 個月報酬較強的 > 美國國庫券）
+     訊號是美股 → 買 00646；訊號是債券 → 買 00679B；訊號是台股 → 放現金
+  成本：股票手續費 0.1425%×6 折＋證交稅 0.3%；ETF 證交稅 0.1%；比例調整扣 |Δw|×0.235%
+回測（2012/1～2026/12；個股有存活者偏差）：年化 +23.2%、夏普 0.91、最大回撤 −39.7%、平均股票比例 71%；
+  不控波動 +27.5%／0.80／−61%；隨機挑股＋同樣波動控制 +8.2%；0050 買進持有 +18.0%／0.97／−34%
+股票部位的紙上淨值從試行起始日往前 90 個交易日重播（用來算波動），整體投組從起始日開始算
+資料：個股價格同 momo_rotation_live.series；ETF／^IRX：data/research/dm_live.json（fetch_dm_assets.py --live）
+狀態：data/strategy/dual_momentum_live.json；網頁：build_dual_momentum → public/data/dual_momentum.json
+用法：python scripts/dual_momentum_live.py [--dry-run] [--no-push] [--start 2026-12-10] [--until …]
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import statistics as st
 import sys
-from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -36,9 +37,13 @@ DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 STATE = DATA / "strategy" / "dual_momentum_live.json"
 ASSETS = DATA / "research" / "dm_live.json"
 N, K, LIQ, PMIN, R_LEN, ABS_LEN = 10, 20, 1e8, 10.0, 126, 252
+TARGET, VOL_N, THR, WARM = 0.25, 63, 0.05, 90
 FEE, TAX, ETF_TAX = 0.001425 * 0.6, 0.003, 0.001
+W_COST = 0.00235
 ETF = {"TW": ("0050", "0050.TW"), "US": ("00646", "00646.TW"), "BOND": ("00679B", "00679B.TWO")}
-LABEL = {"TW": "台股（買個股動能前 10）", "US": "美股 00646", "BOND": "美債 00679B"}
+IDLE = {"TW": None, "US": "00646", "BOND": "00679B"}
+IDLE_NAME = {None: "現金", "00646": "元大S&P500 00646", "00679B": "元大美債20年 00679B"}
+LABEL = {"TW": "台股", "US": "美股 00646", "BOND": "美債 00679B"}
 KEEP = ABS_LEN + 80
 
 
@@ -123,127 +128,138 @@ def rank(px: dict, q: dict, d: str) -> list[dict]:
     return rows
 
 
-def _fill_px(v) -> float | None:
-    return v[2] if v and v[2] else None
+def _chg(v) -> float | None:
+    """當天收盤漲跌幅"""
+    if not v or not v[5]:
+        return None
+    prev = v[5] - (v[6] or 0)
+    return v[5] / prev - 1 if prev > 0 else None
 
 
-def step(state: dict, d: str, q: dict, ti: int, px: dict, A: dict) -> dict:
-    ev = {"date": d, "filled": [], "sold": [], "skipped": [], "etfIn": None, "etfOut": None}
-    pend = state.get("pending") or {}
-    # 1 開盤：先賣（個股、ETF）後買
+# ------------------------------------------------------------------ 股票部位（100% 投入的紙上帳，用來算波動與選股）
+def sleeve_step(sl: dict, d: str, q: dict, ti: int, px: dict) -> dict:
+    ev = {"filled": [], "sold": [], "skipped": []}
+    pend = sl.get("pending") or {}
     for o in pend.get("sell", []):
-        p = state["pos"].pop(o["code"], None)
+        p = sl["pos"].pop(o["code"], None)
         if not p:
             continue
         v = q.get(o["code"])
-        op = _fill_px(v)
+        op = v[2] if v and v[2] else None
         prev = (v[5] - (v[6] or 0)) if v and v[5] else None
         val = p["val"] * (op / prev) if op and prev else p["val"]
         cash_in = val * (1 - FEE - TAX)
-        state["cash"] += cash_in
+        sl["cash"] += cash_in
         t = {"code": o["code"], "name": p["name"], "in": p["date"], "out": d, "days": ti - p["ti"], "ret": round((cash_in / p["cost"] - 1) * 100, 2), "why": o["why"]}
-        state["trades"].append(t)
+        sl["trades"].append(t)
         ev["sold"].append(t)
-    e = state.get("etf")
-    if pend.get("etfSell") and e:
-        v = q.get(e["code"])
-        op = _fill_px(v)
-        prev = (v[5] - (v[6] or 0)) if v and v[5] else None
-        val = e["val"] * (op / prev) if op and prev else e["val"]
-        cash_in = val * (1 - FEE - ETF_TAX)
-        state["cash"] += cash_in
-        t = {"code": e["code"], "name": e["name"], "in": e["date"], "out": d, "days": ti - e["ti"], "ret": round((cash_in / e["cost"] - 1) * 100, 2), "why": "資產雙動能換檔", "etf": True}
-        state["trades"].append(t)
-        ev["etfOut"] = t
-        state["etf"] = None
-    if pend.get("etfBuy") and not state.get("etf"):
-        code = pend["etfBuy"]
-        v = q.get(code)
-        op = _fill_px(v)
-        if op and state["cash"] > 0:
-            amt = state["cash"]
-            state["cash"] = 0.0
-            state["etf"] = {"code": code, "name": v[0], "date": d, "ti": ti, "open": op, "cost": amt, "val": amt * (1 - FEE) * v[5] / op}
-            ev["etfIn"] = {"code": code, "name": v[0], "open": op}
-    slots = N - len(state["pos"])
+    slots = N - len(sl["pos"])
     for o in pend.get("buy", []):
-        if slots <= 0 or state["cash"] <= 1e-6:
+        if slots <= 0 or sl["cash"] <= 1e-6:
             break
         c = o["code"]
         v = q.get(c)
-        if c in state["pos"] or not v or not v[2] or not v[5]:
+        if c in sl["pos"] or not v or not v[2] or not v[5]:
             continue
         prev = v[5] - (v[6] or 0)
         if prev > 0 and v[2] >= prev * 1.095:
             ev["skipped"].append({"code": c, "name": v[0], "why": "開盤漲停"})
             continue
-        amt = state["cash"] / slots
-        state["cash"] -= amt
-        state["pos"][c] = {"name": v[0], "date": d, "ti": ti, "open": v[2], "cost": amt, "val": amt * (1 - FEE) * v[5] / v[2]}
+        amt = sl["cash"] / slots
+        sl["cash"] -= amt
+        sl["pos"][c] = {"name": v[0], "date": d, "ti": ti, "open": v[2], "cost": amt, "val": amt * (1 - FEE) * v[5] / v[2]}
         ev["filled"].append({"code": c, "name": v[0], "open": v[2]})
         slots -= 1
-    # 2 收盤估值
     new = {x["code"] for x in ev["filled"]}
-    for c, p in state["pos"].items():
-        v = q.get(c)
-        if c in new or not v or not v[5]:
-            continue
-        prev = v[5] - (v[6] or 0)
-        if prev > 0:
-            p["val"] *= v[5] / prev
-    e = state.get("etf")
-    if e and not ev["etfIn"]:
-        v = q.get(e["code"])
-        if v and v[5]:
-            prev = v[5] - (v[6] or 0)
-            if prev > 0:
-                e["val"] *= v[5] / prev
-    nav = state["cash"] + sum(p["val"] for p in state["pos"].values()) + (e["val"] if e else 0)
-    state["nav"].append([d, round(nav, 5)])
-    # 3 收盤：訊號、排名、決定明天的單
+    for c, p in sl["pos"].items():
+        g = _chg(q.get(c))
+        if c not in new and g is not None:
+            p["val"] *= 1 + g
+    nav = sl["cash"] + sum(p["val"] for p in sl["pos"].values())
+    sl["nav"].append([d, round(nav, 6)])
+    rows = rank(px, q, d)
+    top = {r["code"] for r in rows[:K]}
+    check = is_month_end(d) or is_week_end(d) or not sl.get("init")
+    sl["init"] = True
+    sells, buys = [], []
+    if check:
+        rk = {r["code"]: r["rank"] for r in rows}
+        sells = [{"code": c, "why": f"掉出前 {K}（{'第 ' + str(rk[c]) + ' 名' if c in rk else '已不符合資格'}）"} for c in sl["pos"] if c not in top]
+        free = N - len(sl["pos"]) + len(sells)
+        buys = [{"code": r["code"]} for r in rows if r["code"] not in sl["pos"]][:free + 5] if free > 0 else []
+    free = N - len(sl["pos"]) + len(sells)
+    sl["pending"] = {"date": d, "sell": sells, "buy": buys, "free": free}
+    ev.update({"check": check, "rows": rows, "top": top, "sells": sells, "buys": buys, "free": free, "nav": nav})
+    return ev
+
+
+def vol_of(sl: dict) -> float | None:
+    v = [x[1] for x in sl["nav"][-(VOL_N + 1):]]
+    if len(v) < VOL_N + 1:
+        return None
+    r = [v[i] / v[i - 1] - 1 for i in range(1, len(v))]
+    return st.pstdev(r) * math.sqrt(245)
+
+
+def want_w(vol: float | None) -> float | None:
+    return None if not vol else min(1.0, TARGET / vol)
+
+
+# ------------------------------------------------------------------ 整體投組
+def step(state: dict, d: str, q: dict, ti: int, px: dict, A: dict) -> dict:
+    sl = state["sleeve"]
+    ev = sleeve_step(sl, d, q, ti, px)
+    ev.update({"date": d, "ti": ti, "wChg": None, "idleChg": None})
+    pend = state.get("pending") or {}
+    # 1 開盤：股票比例、閒置資產換檔
+    if pend.get("w") is not None and pend["w"] != state["w"]:
+        state["navP"] *= 1 - abs(pend["w"] - state["w"]) * W_COST
+        ev["wChg"] = [state["w"], pend["w"]]
+        state["w"] = pend["w"]
+    if "idle" in pend and pend["idle"] != state["idle"]:
+        if state["idle"] or pend["idle"]:
+            state["navP"] *= 1 - (1 - state["w"]) * ((FEE + ETF_TAX) * (state["idle"] is not None) + FEE * (pend["idle"] is not None))
+        ev["idleChg"] = [state["idle"], pend["idle"]]
+        state["idle"] = pend["idle"]
+        state["idleSince"] = d
+    # 2 收盤估值：w × 股票部位報酬 ＋ (1−w) × 閒置資產報酬
+    sn = sl["nav"]
+    rs = sn[-1][1] / sn[-2][1] - 1 if len(sn) > 1 and sn[-2][1] > 0 else 0.0
+    ri = (_chg(q.get(state["idle"])) or 0.0) if state["idle"] else 0.0
+    state["navP"] *= 1 + state["w"] * rs + (1 - state["w"]) * ri
+    state["nav"].append([d, round(state["navP"], 6)])
+    # 3 收盤：GEM（月底）、波動與股票比例（週末）
     g = gem_at(A, d)
     me, we = is_month_end(d), is_week_end(d)
-    if g and (me or not state.get("gem")):
+    first = not state.get("gem")
+    if g and (me or first):
         if me:
             state.setdefault("gemHist", []).append([d, g["sig"], g["r"].get("TW"), g["r"].get("US"), g["r"].get("BOND"), g["tbill"]])
         state["gem"] = {**g, "provisional": not me}
+    vol = vol_of(sl)
+    ww = want_w(vol)
+    npend = {"date": d}
+    if (we or me) and ww is not None:
+        if not state.get("wSet") or abs(ww - state["w"]) >= THR:
+            npend["w"] = round(ww, 4)
+            state["wSet"] = True
     sig = (state.get("gem") or {}).get("sig")
-    rows = rank(px, q, d)
-    top = {r["code"] for r in rows[:K]}
-    check = me or we
-    sells, buys, etf_sell, etf_buy = [], [], False, None
-    if check and sig:
-        if sig == "TW":
-            if state.get("etf"):
-                etf_sell = True
-            rk = {r["code"]: r["rank"] for r in rows}
-            for c in state["pos"]:
-                if c not in top:
-                    sells.append({"code": c, "why": f"掉出前 {K}（{'第 ' + str(rk[c]) + ' 名' if c in rk else '已不符合資格'}）"})
-            free = N - len(state["pos"]) + len(sells)
-            buys = [{"code": r["code"]} for r in rows if r["code"] not in state["pos"]][:free + 5] if free > 0 else []
-        else:
-            sells = [{"code": c, "why": f"資產雙動能轉為{LABEL[sig]}"} for c in state["pos"]]
-            want = ETF[sig][0]
-            if state.get("etf") and state["etf"]["code"] != want:
-                etf_sell = True
-            if not state.get("etf") or etf_sell:
-                etf_buy = want
-    if etf_sell and sig == "TW" and not buys:
-        buys = [{"code": r["code"]} for r in rows if r["code"] not in state["pos"]][:N + 5]
-    free = N - len(state["pos"]) + len(sells) if sig == "TW" else 0
-    state["pending"] = {"date": d, "sell": sells, "buy": buys, "etfSell": etf_sell, "etfBuy": etf_buy, "free": free}
-    # 4 預告：下一個交易日是不是檢查日（提早一天通知）
+    if sig and (me or first) and IDLE[sig] != state["idle"]:
+        npend["idle"] = IDLE[sig]
+    state["pending"] = npend
+    state["vol"] = None if vol is None else round(vol, 4)
+    # 4 預告：下一個交易日是檢查日
     d1 = ML.next_td(d)
     pre = None
-    if not check and (is_week_end(d1) or is_month_end(d1)):
+    if not ev["check"] and (is_week_end(d1) or is_month_end(d1)):
         pre = {"d1": d1, "month": is_month_end(d1),
-               "drop": [{"code": c, "rank": next((r["rank"] for r in rows if r["code"] == c), None)} for c in state["pos"] if c not in top] if sig == "TW" else [],
-               "cand": [r["code"] for r in rows if r["code"] not in state["pos"]][:6] if sig == "TW" else [],
-               "gemNow": g}
-    state["view"] = {"date": d, "gemNow": g, "rows": rows[:30], "nRows": len(rows), "check": check, "monthEnd": me, "pre": pre}
-    ev.update({"check": check, "monthEnd": me, "gem": state.get("gem"), "gemNow": g, "rows": rows[:K], "sells": sells, "buys": buys,
-               "etfSell": etf_sell, "etfBuy": etf_buy, "free": free, "nav": nav, "pre": pre, "ti": ti})
+               "drop": [{"code": c, "rank": next((r["rank"] for r in ev["rows"] if r["code"] == c), None)} for c in sl["pos"] if c not in ev["top"]],
+               "cand": [r["code"] for r in ev["rows"] if r["code"] not in sl["pos"]][:6], "gemNow": g,
+               "w": None if ww is None else round(ww, 4), "wChange": ww is not None and abs(ww - state["w"]) >= THR}
+    state["view"] = {"date": d, "gemNow": g, "rows": ev["rows"][:30], "nRows": len(ev["rows"]), "check": ev["check"], "monthEnd": me, "pre": pre,
+                     "vol": state["vol"], "wWant": None if ww is None else round(ww, 4)}
+    ev.update({"monthEnd": me, "weekEnd": we, "gem": state.get("gem"), "gemNow": g, "rows": ev["rows"][:K], "pre": pre, "vol": vol, "wWant": ww,
+               "pend": npend, "navP": state["navP"]})
     return ev
 
 
@@ -251,59 +267,74 @@ def pct(x, nd=1) -> str:
     return "—" if x is None else f"{x * 100:+.{nd}f}%"
 
 
+def wp(x) -> str:
+    return f"{x * 100:.0f}%"
+
+
 def card(state: dict, ev: dict, q: dict, dry: bool):
     from line_flex import Msg
     d = ev["date"]
     d1 = ML.next_td(d)
     nxt = ML.fmt(d1) + " 開盤"
+    sl = state["sleeve"]
     kind = "月底檢查" if ev["monthEnd"] else "週檢查" if ev["check"] else "預告" if ev["pre"] else "成交回報"
     nav0 = state["nav"][0][1] if state["nav"] else 1
-    m = Msg(("【測試】" if dry else "") + f"🧭 雙動能（試行）{kind}",
-            f"{d[5:].replace('-', '/')} 收盤・紙上投組 {ev['nav'] / nav0 * 100 - 100:+.1f}%（{state['nav'][0][0][5:].replace('-', '/')} 起）", accent="#0EA5E9")
-    m.line("✅ 進場條件：每月最後一個交易日比 0050 和 00646（S&P500）近 12 個月報酬，較強的贏過美國國庫券 → 抱它，否則抱 00679B 美債；"
-           "抱台股時買「近 12 個月漲、近 6 個月漲最多」的前 10 檔（股價 ≥ 10、日均成交 ≥ 1 億），每週最後一個交易日檢查，掉出前 20 名就換；"
+    m = Msg(("【測試】" if dry else "") + f"🧭 雙動能・波動控制（試行）{kind}",
+            f"{d[5:].replace('-', '/')} 收盤・紙上投組 {ev['navP'] / nav0 * 100 - 100:+.1f}%（{state['nav'][0][0][5:].replace('-', '/')} 起）", accent="#0EA5E9")
+    m.line("✅ 進場條件：股票買「近 12 個月漲、近 6 個月漲最多」的前 10 檔（股價 ≥ 10、日均成交 ≥ 1 億），每週最後一個交易日檢查，掉出前 20 名就換；"
+           "股票比例＝25% ÷ 股票近 3 個月年化波動（最多 100%，差 5 個百分點以上才調）；沒投入的錢看資產雙動能：美股 → 00646、債券 → 00679B、台股 → 現金；"
            f"收盤決定、{nxt}成交", bold=True)
+    w, idle = state["w"], state["idle"]
+    pend = ev["pend"]
+    nw, ni = pend.get("w", w), pend.get("idle", idle)
+    m.kv("現在配置", f"股票 {wp(w)}（每檔約 {w * 10:.1f}%）・{IDLE_NAME[idle]} {wp(1 - w)}")
+    m.kv("股票波動", ("—（資料不足）" if ev["vol"] is None else f"近 63 日年化 {ev['vol'] * 100:.0f}% → 目標比例 {wp(ev['wWant'])}"))
     g, gn = ev.get("gem"), ev.get("gemNow")
     if g:
-        m.kv("資產訊號", f"{LABEL[g['sig']]}（" + ("試行起始日先用當天計算，下次月底確認" if g.get("provisional") else f"{g['date'][5:].replace('-', '/')} 月底決定") + "）", color="#16A34A" if g["sig"] == "TW" else "#F59E0B")
+        m.kv("資產訊號", f"{LABEL[g['sig']]} → 閒置資金放{IDLE_NAME[IDLE[g['sig']]]}（" + ("試行起始日先用當天計算，月底確認" if g.get("provisional") else f"{g['date'][5:].replace('-', '/')} 月底決定") + "）",
+             color="#16A34A" if g["sig"] == "TW" else "#F59E0B")
     if gn:
         m.kv("近 12 個月", f"0050 {pct(gn['r'].get('TW'))}・00646 {pct(gn['r'].get('US'))}・00679B {pct(gn['r'].get('BOND'))}・國庫券 {pct(gn['tbill'])}")
-        if gn["sig"] != (g or {}).get("sig"):
-            m.line(f"⚠ 如果今天就是月底，訊號會變成「{LABEL[gn['sig']]}」（月底才確認）", color="#DC2626", bold=True)
-    todo = [f"賣 {(q.get(x['code']) or [x['code']])[0]}" for x in ev["sells"]]
-    e = state.get("etf")
-    if ev["etfSell"] and e:
-        todo.append(f"賣 {e['name']} {e['code']}")
-    if ev["etfBuy"]:
-        todo.append(f"全部資金買 {(q.get(ev['etfBuy']) or [ev['etfBuy']])[0]} {ev['etfBuy']}")
+        if g and gn["sig"] != g["sig"]:
+            m.line(f"⚠ 如果今天就是月底，資產訊號會變成「{LABEL[gn['sig']]}」（月底才確認）", color="#DC2626", bold=True)
+    todo = []
+    if w == 0 and nw > 0:
+        keep = [c for c in sl["pos"] if c not in {x["code"] for x in ev["sells"]}]
+        todo.append(f"開始建倉：股票 {wp(nw)}，" + "、".join(sl["pos"][c]["name"] for c in keep) + f" 各約 {nw * 10:.1f}%")
+    elif nw != w:
+        todo.append(f"股票從 {wp(w)} {'加碼' if nw > w else '減碼'}到 {wp(nw)}（每檔 {w * 10:.1f}% → {nw * 10:.1f}%）")
+    if ni != idle:
+        todo.append(f"閒置資金從{IDLE_NAME[idle]}換成{IDLE_NAME[ni]}")
+    elif nw != w and idle:
+        todo.append(f"{IDLE_NAME[idle]}調到 {wp(1 - nw)}")
+    if w > 0:
+        todo += [f"賣 {(q.get(x['code']) or [x['code']])[0]}" for x in ev["sells"]]
     if ev["buys"] and ev["free"] > 0:
-        todo += [f"買 {(q.get(b['code']) or [b['code']])[0]}" for b in ev["buys"][:ev["free"]]]
-    if ev["check"]:
+        todo += [f"買 {(q.get(b['code']) or [b['code']])[0]}（{nw * 10:.1f}%）" for b in ev["buys"][:ev["free"]]] if nw > 0 else []
+    if ev["check"] or todo:
         m.section(f"📋 {nxt}要做")
-        if todo:
-            m.line("、".join(todo), bold=True)
-        else:
-            m.line("不用動", color="#64748B")
-    if ev["sold"] or ev["filled"] or ev["skipped"] or ev["etfIn"] or ev["etfOut"]:
+        m.line("、".join(todo) if todo else "不用動", bold=bool(todo), color="#0F172A" if todo else "#64748B")
+    if ev["sold"] or ev["filled"] or ev["skipped"] or ev["wChg"] or ev["idleChg"]:
         m.section("今天開盤成交")
-        for t in ev["sold"] + ([ev["etfOut"]] if ev["etfOut"] else []):
+        if ev["wChg"]:
+            m.line(f"股票比例 {wp(ev['wChg'][0])} → {wp(ev['wChg'][1])}")
+        if ev["idleChg"]:
+            m.line(f"閒置資金 {IDLE_NAME[ev['idleChg'][0]]} → {IDLE_NAME[ev['idleChg'][1]]}")
+        for t in ev["sold"]:
             m.stock(t["name"], t["code"], f"賣 {t['ret']:+.1f}%", f"{t['days']} 天", up=t["ret"] > 0, sub=t["why"])
-        for t in ev["filled"] + ([ev["etfIn"]] if ev["etfIn"] else []):
+        for t in ev["filled"]:
             m.stock(t["name"], t["code"], "買進", f"開盤 {t['open']:g}")
         for t in ev["skipped"]:
             m.line(f"⏭ {t['name']} {t['code']}：{t['why']}，改買下一檔", color="#64748B")
-    m.section("持有")
+    m.section(f"股票持有（各約 {w * 10:.1f}%）")
     rk = {r["code"]: r["rank"] for r in ev["rows"]}
     sell_codes = {s["code"]: s["why"] for s in ev["sells"]}
-    if e:
-        ret = e["val"] / e["cost"] - 1
-        m.stock(e["name"], e["code"], f"{ret * 100:+.1f}%", f"{ev['ti'] - e['ti']} 天", up=ret > 0, sub=f"{e['date'][5:].replace('-', '/')} 買・資產雙動能")
-    for c, p in sorted(state["pos"].items(), key=lambda kv: kv[1]["date"]):
+    for c, p in sorted(sl["pos"].items(), key=lambda kv: kv[1]["date"]):
         ret = p["val"] / p["cost"] - 1
         sub = f"{p['date'][5:].replace('-', '/')} 買・排名 {rk.get(c, f'{K} 名外')}" + (f"・{nxt}賣：{sell_codes[c]}" if c in sell_codes else "")
         m.stock(p["name"], c, f"{ret * 100:+.1f}%", f"{ev['ti'] - p['ti']} 天", up=ret > 0, sub=sub)
-    if not e and not state["pos"]:
-        m.line("空手")
+    if not sl["pos"]:
+        m.line("還沒有持股")
     if ev["check"] and ev["buys"] and ev["free"] > 0:
         m.section(f"{nxt}買進（{ev['free']} 檔，其餘備位）")
         for k, b in enumerate(ev["buys"]):
@@ -311,28 +342,35 @@ def card(state: dict, ev: dict, q: dict, dry: bool):
             v = q.get(b["code"]) or [""]
             m.stock(v[0], b["code"], f"6 個月 {pct(r['r6'], 0)}" if r else "", "買" if k < ev["free"] else "備位",
                     sub=f"12 個月 {pct(r['r12'], 0)}・收盤 {r['close']:g}・日均 {r['val20'] / 1e8:.1f} 億" if r else "")
-        m.line("開盤漲停買不到就換備位；每檔資金＝現金 ÷ 空位數", color="#64748B")
+        m.line(f"開盤漲停買不到就換備位；每檔約占總資金 {nw * 10:.1f}%", color="#64748B")
     pre = ev.get("pre")
     if pre:
         m.section(f"🔔 預告：{ML.fmt(pre['d1'])} 收盤{'月底＋' if pre['month'] else ''}週檢查，隔天開盤成交")
+        if pre.get("w") is not None:
+            m.line(f"・股票比例以今天算是 {wp(pre['w'])}（現在 {wp(w)}）" + ("，會調整" if pre["wChange"] else "，差不到 5 個百分點不調"))
         if pre["month"] and pre.get("gemNow"):
-            m.line(f"・資產訊號用明天收盤確認，以今天算是「{LABEL[pre['gemNow']['sig']]}」")
+            m.line(f"・資產訊號用明天收盤確認，以今天算是「{LABEL[pre['gemNow']['sig']]}」→ 閒置資金放{IDLE_NAME[IDLE[pre['gemNow']['sig']]]}")
         if pre["drop"]:
             m.line("・目前掉出前 20 名的持股（明天收盤還在 20 名外就賣）：" + "、".join(
-                f"{state['pos'][x['code']]['name']}（{'第 ' + str(x['rank']) + ' 名' if x['rank'] else '已不符合'}）" for x in pre["drop"]))
-        elif state["pos"]:
+                f"{sl['pos'][x['code']]['name']}（{'第 ' + str(x['rank']) + ' 名' if x['rank'] else '已不符合'}）" for x in pre["drop"]))
+        elif sl["pos"]:
             m.line("・目前持股都在前 20 名內")
-        if pre["cand"] and (pre["drop"] or len(state["pos"]) < N):
+        if pre["cand"] and (pre["drop"] or len(sl["pos"]) < N):
             m.line("・可能補進（依今天排名）：" + "、".join((q.get(c) or [c])[0] for c in pre["cand"]))
     if ev["check"]:
         m.section(f"本週個股動能前 {K} 名（6 個月漲幅）")
         m.line("、".join(f"{r['rank']}.{r['name']}{r['r6'] * 100:+.0f}%" for r in ev["rows"]) or "沒有符合的股票")
-    tr = [t for t in state["trades"] if not t.get("etf")]
+    tr = [t for t in sl["trades"] if t["out"] >= state["start"]]
     if tr:
         m.kv("試行累計", f"{len(tr)} 筆・勝率 {sum(t['ret'] > 0 for t in tr) / len(tr) * 100:.0f}%・每筆平均 {st.mean(t['ret'] for t in tr):+.1f}%")
-    m.note("回測 2012～2026：資產雙動能 年化 +16.7%、夏普 0.84、回撤 −28%；組合（加個股）年化 +20.8%、夏普 0.73、回撤 −52%；"
-           "0050 買進持有 +18.0%／0.97／−34%（雙動能沒有贏過 0050，主要是少跌）。個股有存活者偏差。紙上試行、不會下單")
+    m.note("回測 2012～2026：年化 +23.2%、夏普 0.91、最大回撤 −40%、平均股票比例 71%；隨機挑股＋同樣波動控制只有 +8.2%；"
+           "0050 買進持有 +18.0%／0.97／−34%。2025、2026 兩年輸 0050。個股有存活者偏差。紙上試行、不會下單")
     return m
+
+
+def new_state(start: str) -> dict:
+    return {"version": "vol25", "start": start, "w": 0.0, "idle": None, "idleSince": None, "navP": 1.0, "nav": [], "pending": {}, "gem": None, "gemHist": [],
+            "vol": None, "wSet": False, "lastRun": None, "sleeve": {"cash": 1.0, "pos": {}, "pending": {}, "trades": [], "nav": []}}
 
 
 def main():
@@ -348,29 +386,38 @@ def main():
     if not days:
         print("沒有每日行情")
         return 1
+    idx = {d: i for i, (d, _) in enumerate(days)}
     state = ML._load(STATE, None)
-    if a.start or not state:
-        start = a.start or days[-1][0]
-        state = {"start": start, "cash": 1.0, "pos": {}, "etf": None, "pending": {}, "trades": [], "nav": [], "gem": None, "gemHist": [], "lastRun": None}
-        todo = [x for x in days if x[0] >= start]
+    warm = []
+    if a.start or not state or state.get("version") != "vol25":
+        start = a.start or (state or {}).get("start") or days[-1][0]
+        start = next((d for d, _ in days if d >= start), days[-1][0])
+        state = new_state(start)
+        i0 = idx[start]
+        warm = days[max(0, i0 - WARM):i0]
+        todo = days[i0:]
+        print(f"新開始 {start}：股票部位往前重播 {len(warm)} 天（{warm[0][0] if warm else '—'} 起）")
     else:
         todo = [x for x in days if x[0] > (state.get("lastRun") or "")]
     if not todo:
         print(f"{days[-1][0]} 已處理過")
         return 0
-    px = ML.series(days, max(ML.KEEP, KEEP) + len(todo))
+    px = ML.series(days, max(ML.KEEP, KEEP) + len(todo) + len(warm))
     A = asset_series(days)
-    idx = {d: i for i, (d, _) in enumerate(days)}
+    multi = len(todo) + len(warm) > 1
+
+    def upto(d):
+        return {c: [x for x in s if x[0] <= d][-(KEEP + 5):] for c, s in px.items()} if multi else px
+    for d, j in warm:
+        sleeve_step(state["sleeve"], d, j["q"], idx[d], upto(d))
     ev = None
     first = not state["nav"]
     for d, j in todo:
-        # 只用到 d 為止的價格
-        pxd = {c: [x for x in s if x[0] <= d][-(KEEP + 5):] for c, s in px.items()} if len(todo) > 1 else px
-        ev = step(state, d, j["q"], idx[d], pxd, A)
+        ev = step(state, d, j["q"], idx[d], upto(d), A)
         state["lastRun"] = d
-        print(f"{d}：淨值 {ev['nav']:.4f}，訊號 {(ev['gem'] or {}).get('sig')}，ETF {(state.get('etf') or {}).get('code')}，持股 {len(state['pos'])}，"
-              f"賣 {[s['code'] for s in ev['sells']]}，買 {[b['code'] for b in ev['buys'][:ev['free']]]}{'（檢查日）' if ev['check'] else ''}")
-    act = ev["check"] or ev["pre"] or ev["sold"] or ev["filled"] or ev["etfIn"] or ev["etfOut"] or first
+        print(f"{d}：淨值 {ev['navP']:.4f}，股票 {state['w']:.0%}（波動 {state['vol']}），閒置 {state['idle']}，持股 {len(state['sleeve']['pos'])}，"
+              f"賣 {[s['code'] for s in ev['sells']]}，買 {[b['code'] for b in ev['buys'][:ev['free']]]}，下單 {ev['pend']}{'（檢查日）' if ev['check'] else ''}")
+    act = ev["check"] or ev["pre"] or ev["sold"] or ev["filled"] or ev["wChg"] or ev["idleChg"] or len(ev["pend"]) > 1 or first
     if act:
         m = card(state, ev, days[-1][1]["q"], a.dry_run)
         print(m.text())
@@ -378,7 +425,9 @@ def main():
             import notify
             notify.send_telegram(m)
     if not a.dry_run:
-        state["trades"] = state["trades"][-500:]
+        sl = state["sleeve"]
+        sl["trades"] = sl["trades"][-500:]
+        sl["nav"] = sl["nav"][-400:]
         state["nav"] = state["nav"][-2000:]
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(state, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

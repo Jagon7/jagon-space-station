@@ -17,7 +17,7 @@ const modules = [
   {
     icon: Compass,
     title: "雙動能",
-    desc: "《雙動能投資》GEM 搬到台股：每月比 0050／美股／國庫券決定抱台股、美股或美債，抱台股時買個股動能前 10 檔，推播 Telegram",
+    desc: "《雙動能投資》搬到台股＋波動控制：個股動能前 10 檔、股票比例依波動每週調整，空出的錢依資產雙動能抱美股／美債 ETF，推播 Telegram",
     href: "/dual-momentum",
     accent: "#38bdf8",
   },
