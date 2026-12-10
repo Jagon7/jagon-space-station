@@ -79,6 +79,15 @@ jobs:
         env:
           JSS_DATA_DIR: ./data
 
+      - name: Revenue / self-reported earnings alert (營收、自結開很好 → Telegram)
+        if: always() && steps.fetch.conclusion != 'cancelled'
+        run: TZ=Asia/Taipei python3 scripts/fund_alert.py --revenue --self
+        continue-on-error: true
+        env:
+          JSS_DATA_DIR: ./data
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
       - name: Fetch institutional investors and futures
         if: always() && steps.fetch.conclusion != 'cancelled'
         run: |
