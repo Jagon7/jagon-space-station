@@ -562,7 +562,7 @@ def insider_alert(dry: bool) -> int:
         state = {"keys": [key(t) for t in transfers if t[0] < day], "month": month}
     seen = set(state["keys"])
 
-    m = Msg("🚨 內部人大額異動", "金額 ≥ 1 億", accent="#f59e0b", url=f"{SITE}/insider/", button="開啟內部人頁")
+    m = Msg("🚨 內部人大額異動", "金額 ≥ 1 億", accent="#f59e0b", url=f"{SITE}/insider/", button="開啟公司事件頁")
     # 1) 事前申報轉讓：同一天同一家合計（只算會賣出的方式）
     # 只看最近 14 天的申報：transfers 保留 120 天，比已推紀錄的保存期長，不限制的話舊申報會被當成新的
     recent_from = (date.today() - timedelta(days=14)).isoformat()
@@ -637,7 +637,7 @@ def buyback_alert(dry: bool) -> int:
         new.sort(key=lambda r: (r[4] != "3", -(r[5] or 0) * (r[20] or 0)))
         sup = sum(1 for r in new if r[4] == "3")
         m = Msg(f"🏦 庫藏股宣告 {len(new)} 家｜{latest[5:].replace('-', '/')}", f"其中護盤 {sup} 家" if sup else "",
-                accent="#f59e0b", url=f"{SITE}/insider/?tab=buyback", button="開啟庫藏股頁")
+                accent="#f59e0b", url=f"{SITE}/insider/?tab=buyback", button="開啟公司事件頁")
         m.cols("價格區間", "預定張數")
         for r in new:
             px, lo, hi = r[20], r[6], r[7]

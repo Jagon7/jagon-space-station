@@ -25,6 +25,7 @@ type MinAmt = "1e7" | "1e8" | "1e9";
 type HistSort = "amount" | "recent";
 
 const RED = "text-[#f05252]", GREEN = "text-[#22c55e]";
+const BB_CUT = new Date(Date.now() + 8 * 3600e3 - 30 * 86400e3).toISOString().slice(0, 10);   // 近 30 天庫藏股宣告
 const ym = (s: string | null) => (s ? `${s.slice(0, 4)}/${Number(s.slice(5, 7))}` : "—");
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const lots = (v: number) => (v ? Math.round(v / 1000).toLocaleString() : "—");
@@ -386,6 +387,7 @@ export default function InsiderDashboard() {
   const router = useRouter();
   const params = useSearchParams();
   const index = useStaticJson<Index>("insider/index.json");
+  const bbData = useStaticJson<{ rows: BB[] }>("insider/buyback.json");
   const [tab, setTabState] = useState<Tab>(params.get("tab") === "history" ? "history" : params.get("tab") === "buyback" ? "buyback" : "recent");
   const [view, setView] = useState<RecentView>("transfer");
   const [open, setOpen] = useState<string | null>(params.get("stock"));
@@ -404,8 +406,9 @@ export default function InsiderDashboard() {
     if (!index.data) return [];
     const m = new Map<string, string>(Object.entries(index.data.names));
     for (const t of index.data.transfers) if (!m.has(t[1])) m.set(t[1], t[2]);
+    for (const b of bbData.data?.rows ?? []) if (!m.has(b[0])) m.set(b[0], b[1]);
     return [...m.entries()].map(([code, name]) => ({ code, name }));
-  }, [index.data]);
+  }, [index.data, bbData.data]);
 
   if (!index.data) {
     return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{index.error ? "資料載入失敗，請稍後重新整理。" : "載入中…"}</div>;
@@ -414,6 +417,9 @@ export default function InsiderDashboard() {
   if (!d.latest && !d.transfers.length) return <Empty>內部人持股異動資料還在回補中，稍後就會出現。</Empty>;
   const lastT = d.transfers[0]?.[0];
   const recentT = d.transfers.filter((t) => lastT && Date.parse(lastT) - Date.parse(t[0]) < 7 * 86400e3);
+  const bbRows = bbData.data?.rows ?? [];
+  const bb30 = [...new Map(bbRows.filter((r) => r[3] >= BB_CUT).map((r) => [r[0], r])).values()];
+  const bbLast = bbRows[0]?.[3];
   const searchName = search ? suggestions.find((s) => s.code === search)?.name ?? search : "";
   // 近 7 天同一天同一家合計 ≥ 1 億的賣出型申報（贈與、信託不算），與每日推播的內部人快訊同一標準
   const bigMap = new Map<string, { d: string; code: string; name: string; amt: number; n: number }>();
@@ -433,7 +439,8 @@ export default function InsiderDashboard() {
         <Kpi label="最新事前申報" value={lastT ? md(lastT) : "—"} sub={`近 7 天 ${new Set(recentT.map((t) => t[1])).size} 家`} />
         <Kpi label="近 7 天預定市場賣出" value={money(recentT.filter((t) => methodKind(t[6]) === "market").reduce((s, t) => s + t[11] * (t[14] ?? 0), 0))} color="text-[#22c55e]" sub="以最新收盤估" />
         <Kpi label={`${ym(d.latest)} 內部人淨買／淨賣`} value={<><span className={RED}>{d.recent.filter((r) => r[2] > r[3]).length}</span><span className="text-[#7c8aa0] mx-1">/</span><span className={GREEN}>{d.recent.filter((r) => r[3] > r[2]).length}</span></>} unit="家" />
-        <Kpi label="歷史案例" value={d.cases.length} unit="次" sub={`${Object.keys(d.names).length} 家有紀錄`} />
+        <Kpi label="近 30 天庫藏股宣告" value={bb30.length} unit="家" color="text-[#f59e0b]"
+          sub={`其中護盤 ${bb30.filter((r) => r[4] === "3").length} 家${bbLast ? `・最新 ${md(bbLast)}` : ""}`} />
       </KpiRow>
 
       {big.length > 0 && (
@@ -456,7 +463,7 @@ export default function InsiderDashboard() {
 
       <div className="flex flex-col-reverse sm:flex-row sm:items-end justify-between gap-3 border-b border-[#243247] mb-5">
         <div className="flex gap-6">
-          {([["recent", "近期公告"], ["history", "歷史案例"], ["buyback", "庫藏股"]] as const).map(([k, label]) => (
+          {([["recent", "內部人近期申報"], ["buyback", "庫藏股宣告"], ["history", "歷史案例"]] as const).map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)}
               className={`pb-3 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors ${tab === k ? "border-[#4f8cff] text-white" : "border-transparent text-[#8b97ab] hover:text-slate-300"}`}>
               {label}
@@ -494,7 +501,8 @@ export default function InsiderDashboard() {
       ) : (
         <>
           <Note>
-            過去 2 年內部人在集中市場較大規模的買進／賣出，一家公司一列，顯示金額最大的一次與之後股價表現；點開看每一次案例、股價圖與每月明細。
+            過去 2 年內部人在集中市場較大規模的買進／賣出，一家公司一列，顯示金額最大的一次與之後股價表現。
+            點開看從案例到現在的股價時間序列：內部人每月買賣均價與金額、庫藏股宣告（「庫」標記、宣告日收盤、執行中的買回價格區間）都畫在同一張圖上，下方是每月明細。
             申報只有股數，金額以當月平均收盤價估算。
           </Note>
           <HistoryList data={d} open={open} setOpen={setOpen} />
