@@ -28,6 +28,7 @@ const navItems: NavItem[] = [
     label: "波段",
     children: [
       { label: "十日波段策略", href: "/strategy" },
+      { label: "雙動能", href: "/dual-momentum" },
       { label: "族群點火", href: "/theme-ignite" },
       { label: "分點買賣超", href: "/broker" },
       { label: "公司事件（內部人・庫藏股）", href: "/insider" },
