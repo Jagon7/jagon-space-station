@@ -6,7 +6,7 @@ import { useWatchlist } from "@/lib/watchlist";
 import { Kpi, KpiRow, Note, Pills, SortTable, type Column } from "@/components/data-ui";
 
 type Sig = "TW" | "US" | "BOND";
-type Gem = { date: string; from: string; r: Partial<Record<Sig, number>>; tbill: number; best: Sig; sig: Sig; spread: number; edge: number };
+type Gem = { provisional?: boolean; date: string; from: string; r: Partial<Record<Sig, number>>; tbill: number; best: Sig; sig: Sig; spread: number; edge: number };
 type Row = { code: string; name: string; r6: number; r12: number; r1: number; close: number; val20: number; rank: number };
 type Pos = { code: string; name: string; date: string; ret: number; w: number | null };
 type Trade = { code: string; name: string; in: string; out: string; days: number; ret: number; why: string; etf?: boolean };
@@ -115,7 +115,7 @@ export default function DualMomentumDashboard() {
     <>
       <KpiRow>
         <Kpi label="資產訊號（月底決定）" value={g ? SHORT[g.sig] : "—"} color={g?.sig === "TW" ? "text-[#f05252]" : "text-[#f59e0b]"}
-          sub={g ? `${md(g.date)}` : undefined} />
+          sub={g ? (g.provisional ? `${md(g.date)} 暫定` : md(g.date)) : undefined} />
         <Kpi label="近 12 個月 0050／00646" value={gn ? `${pct(gn.r.TW, 0)}／${pct(gn.r.US, 0)}` : "—"}
           sub={gn ? `國庫券 ${pct(gn.tbill)}` : undefined} />
         <Kpi label="符合資格的個股" value={data.nRows ?? "—"} unit="檔" sub="12 個月漲、日均 ≥ 1 億" />
