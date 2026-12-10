@@ -60,6 +60,12 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+      - name: Conference call alert (法說講很好 → Telegram)
+        continue-on-error: true
+        run: TZ=Asia/Taipei python3 scripts/fund_alert.py --conf
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Market risk alert (VIX, credit spreads, tech implied CDS)
         continue-on-error: true
         run: TZ=Asia/Taipei python3 scripts/notify.py --risk-alert
