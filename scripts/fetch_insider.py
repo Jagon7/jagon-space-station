@@ -348,6 +348,9 @@ def main():
     for p in tdir.glob("*.json"):
         for r in read_json(p, []):
             want.setdefault(r[0], r[2])
+    # 宣告過庫藏股的公司（內部人頁「庫藏股」分頁的股價走勢）
+    for r in read_json(OUT.parent / "fund" / "buyback.json", []):
+        want.setdefault(r[0], "otc" if r[2] == "上櫃" else "sii")
     n_px = 0
     for code, mk in sorted(want.items()):
         if time.time() > deadline + 900:
@@ -358,7 +361,9 @@ def main():
             continue
         px = fetch_price(code, mk)
         if px:
-            write_json(pp, {"t": today.isoformat(), "d": px})
+            # Yahoo 只給近 2 年：保留舊檔更早的日子，歷史案例的股價走勢才不會消失
+            keep = [x for x in (old or {}).get("d", []) if x[0] < px[0][0]]
+            write_json(pp, {"t": today.isoformat(), "d": keep + px})
             n_px += 1
         time.sleep(0.3)
     log(f"股價更新 {n_px} 檔（共 {len(want)} 檔）")

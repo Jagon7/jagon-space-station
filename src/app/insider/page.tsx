@@ -6,7 +6,7 @@ export default function InsiderPage() {
   return (
     <PageShell
       title="內部人持股異動"
-      subtitle="董監事、經理人與大股東每個月在市場上買賣了多少股票：疊在股價走勢上，看他們在什麼價位進出、誰在買誰在賣。"
+      subtitle="董監事、經理人與大股東每個月在市場上買賣了多少股票：疊在股價走勢上，看他們在什麼價位進出、誰在買誰在賣；公司宣告庫藏股（買回自家股票）也在這裡。"
       badge="Insider Trading"
     >
       <Suspense fallback={<div className="py-16 text-center text-sm text-[#8b97ab] font-mono">載入中…</div>}>

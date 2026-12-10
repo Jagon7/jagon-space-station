@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from datetime import date, timedelta
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
@@ -257,6 +258,53 @@ def build_insider():
         "transfers": transfers,
     }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"內部人持股異動：{len(names)} 家、案例 {len(case_rows)}、事前申報 {len(transfers)} 筆、最新 {latest} → public/data/insider")
+    build_buyback_views(out, load_px)
+
+
+BUYBACK_AFTER = (1, 5, 20, 60)   # 宣告後第 N 個交易日
+
+
+def build_buyback_views(out: Path, load_px):
+    """庫藏股宣告（data/fund/buyback.json，每天累積、不刪）→ insider/buyback.json＋insider/bb/<代號>.json（股價走勢）。
+    宣告後漲跌：以董事會當天（沒開盤就往前找）收盤為基準，董事會多在盤後決議，所以第 1 天＝隔天的反應。"""
+    rows = json.loads((DATA_DIR / "fund" / "buyback.json").read_text(encoding="utf-8")) if (DATA_DIR / "fund" / "buyback.json").exists() else []
+    iso = lambda roc: (lambda m: f"{int(m[1]) + 1911}-{m[2]}-{m[3]}" if m else "")(re.match(r"(\d+)/(\d+)/(\d+)", roc or ""))  # noqa: E731
+    (out / "bb").mkdir(parents=True, exist_ok=True)
+    res, first = [], {}
+    for r in rows:
+        d = iso(r[3])
+        if d:
+            first[r[0]] = min(first.get(r[0], d), d)
+    pxs = {c: load_px(c) for c in first}
+    # Yahoo 股價每 3 天才更新：用每日行情（data/daily，q[代號][5]＝收盤）補到最新
+    for f in sorted((DATA_DIR / "daily").glob("20*.json"))[-10:]:
+        try:
+            q = json.loads(f.read_text(encoding="utf-8")).get("q", {})
+        except (OSError, ValueError):
+            continue
+        for c, px in pxs.items():
+            v = q.get(c)
+            if v and len(v) > 5 and v[5] and (not px or px[-1][0] < f.stem):
+                px.append([f.stem, v[5]])
+    for r in rows:
+        code, d = r[0], iso(r[3])
+        px = pxs.get(code) or []
+        i = max((k for k, x in enumerate(px) if x[0] <= d), default=None)
+        base = px[i][1] if i is not None else None
+        after = [round((px[i + n][1] / base - 1) * 100, 1) if i is not None and base and i + n < len(px) else None for n in BUYBACK_AFTER]
+        last = px[-1][1] if px else None
+        now = round((last / base - 1) * 100, 1) if base and last else None
+        res.append([code, r[1], r[2], d, r[4], r[5], r[6], r[7], iso(r[8]), iso(r[9]), r[10], r[11], r[12], r[13], base] + after + [now, last])
+    for c, px in pxs.items():
+        if px:
+            lo = (date.fromisoformat(first[c]) - timedelta(days=90)).isoformat()
+            (out / "bb" / f"{c}.json").write_text(json.dumps([x for x in px if x[0] >= lo], separators=(",", ":")), encoding="utf-8")
+    res.sort(key=lambda x: x[3], reverse=True)
+    (out / "buyback.json").write_text(json.dumps({
+        # [代號, 名稱, 市場, 董事會日, 目的, 預定股數, 價格下限, 上限, 期間起, 迄, 完畢, 已買回股數, 平均價, 佔股本%, 宣告日收盤, 後1日%, 後5日%, 後20日%, 後60日%, 至今%, 最新收盤]
+        "after": list(BUYBACK_AFTER), "rows": res,
+    }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"庫藏股宣告：{len(res)} 筆、{len(first)} 家（有股價 {sum(1 for v in pxs.values() if v)} 家） → public/data/insider/buyback.json")
 
 
 def build_flow_validation():
