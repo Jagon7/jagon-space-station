@@ -65,6 +65,10 @@ def prep():
     with np.errstate(invalid="ignore", divide="ignore"):
         G["rv6"], G["rv12"] = G["r6"] / vol, G["r12"] / vol
     G["hi250x"] = pd.DataFrame(C).rolling(250, min_periods=225).max().to_numpy()
+    G["r3"] = ret(63)
+    r6s = np.full_like(C, np.nan)
+    r6s[131:] = C[126:-5] / C[:-131] - 1   # 6 個月但跳過最近 5 天（避開短期反轉）
+    G["r6s"] = r6s
     G["wk"] = G["lastwd"]
     days = G["days"]
     G["me"] = np.array([i + 1 < len(days) and days[i + 1][:7] != d[:7] for i, d in enumerate(days)])
@@ -86,6 +90,65 @@ def gem_assets():
     fx = raw["TWD=X"]
     return {"TW": RD.ffill(raw["0050.TW"], cal), "US": RD.twd(raw["^SP500TR"], fx, cal),
             "IEF": RD.twd(raw["IEF"], fx, cal), "TLT": RD.twd(raw["TLT"], fx, cal)}, RD.tbill_12m(raw["^IRX"], cal)
+
+
+def gem_variant(kind: str) -> list:
+    """資產層級訊號的變體（都用還原／總報酬價格；月底決定）
+    base   12 個月報酬，較強的 > 國庫券 → 抱它，否則 TLT（書中原版）
+    adm    加速雙動能：1／3／6 個月報酬平均（Accelerating Dual Momentum），較強的 > 0 → 抱它，否則 TLT
+    blend  3／6／12 個月報酬平均，較強的 > 國庫券
+    sma    較強的（12 個月）而且收盤在 10 個月（210 日）均線上 → 抱它，否則 TLT
+    vote   1／3／6／12 個月四個回看期各投一票（較強且 > 國庫券），最多票的資產"""
+    A, tb = gem_assets()
+    days = G["days"]
+    sig, cur = [], None
+    def r(k, d, n, t):
+        p = days[t - n]
+        return A[k][d] / A[k][p] - 1 if d in A[k] and p in A[k] else None
+    for t, d in enumerate(days):
+        if G["me"][t] and t >= 252:
+            h = tb.get(d, 0)
+            rr = {k: {n: r(k, d, n, t) for n in (21, 63, 126, 252)} for k in ("TW", "US")}
+            if all(v is not None for x in rr.values() for v in x.values()):
+                if kind == "base":
+                    sc = {k: rr[k][252] for k in rr}; thr = h
+                elif kind == "adm":
+                    sc = {k: (rr[k][21] + rr[k][63] + rr[k][126]) / 3 for k in rr}; thr = 0.0
+                elif kind == "blend":
+                    sc = {k: (rr[k][63] + rr[k][126] + rr[k][252]) / 3 for k in rr}; thr = h
+                elif kind == "sma":
+                    sc = {k: rr[k][252] for k in rr}; thr = h
+                if kind == "vote":
+                    votes = {"TW": 0, "US": 0, "TLT": 0}
+                    for n in (21, 63, 126, 252):
+                        b = max(rr, key=lambda k: rr[k][n])
+                        votes[b if rr[b][n] > h * n / 252 else "TLT"] += 1
+                    cur = max(votes, key=lambda k: (votes[k], k == "TLT"))
+                else:
+                    b = max(sc, key=sc.get)
+                    ok = sc[b] > thr
+                    if kind == "sma":
+                        ks = [days[t - i] for i in range(210) if days[t - i] in A[b]]
+                        ok = ok and A[b][d] > np.mean([A[b][x] for x in ks])
+                    cur = b if ok else "TLT"
+        sig.append(cur)
+    return sig
+
+
+def gem_only(sig: list) -> dict:
+    """只做資產層級：月底收盤訊號、隔一個交易日收盤換（同 research_dual_momentum delay=1），換一次扣 0.27%"""
+    A, days = G["gemA"], G["days"]
+    t0 = next(i for i, d in enumerate(days) if d >= START)
+    v, out = 1.0, {}
+    for t in range(t0, len(days)):
+        a, a0 = sig[t - 2], sig[t - 3]
+        d, p = days[t], days[t - 1]
+        if a in A and d in A[a] and p in A[a]:
+            v *= A[a][d] / A[a][p]
+        if a != a0:
+            v *= 1 - 0.0027
+        out[d] = v
+    return out
 
 
 def gem_prep():
@@ -118,14 +181,26 @@ def mkt_on(cfg, t) -> bool:
         return bool(G["tw"][t] > G["twma200"][t])
     if m == "gem":
         return G["gem"][t] == "TW"
+    if m.startswith("gem_"):
+        return G[m][t] == "TW"
     if m == "both60":
         return bool(G["bull_both60"][t])
     raise ValueError(m)
 
 
 def candidates(cfg, t, rnd=None) -> list[int]:
-    sc = G["rsraw"][t] if cfg["score"] == "rs" else G[cfg["score"]][t]
+    if cfg["score"] == "mix":   # 3／6／12 個月報酬在股池內的百分位平均
+        ok0 = G["univ"][t] & (G["r12"][t] > 0)
+        sc = np.full(len(G["codes"]), np.nan)
+        ix = np.where(ok0 & ~np.isnan(G["r3"][t]) & ~np.isnan(G["r6"][t]))[0]
+        if len(ix):
+            rk = sum(pd.Series(G[k][t][ix]).rank(pct=True).to_numpy() for k in ("r3", "r6", "r12")) / 3
+            sc[ix] = rk
+    else:
+        sc = G["rsraw"][t] if cfg["score"] == "rs" else G[cfg["score"]][t]
     ok = G["univ"][t] & (G["r12"][t] > 0) & ~np.isnan(sc)
+    if cfg.get("ma"):
+        ok &= G["C"][t] > G[f"ma{cfg['ma']}"][t]
     if cfg.get("liq", 1e8) > 1e8:
         ok &= G["val20"][t] >= cfg["liq"]
     if cfg.get("nearhi"):
@@ -199,7 +274,19 @@ def sim(cfg, seed=None):
             for s in pos:
                 if s not in topk:
                     want_sell.add(s)
-            want_buy = [s for s in cand if s not in pos][:N * 3]
+            want_buy = [s for s in cand if s not in pos]
+            if cfg.get("seccap"):
+                cnt = {}
+                for s0 in pos:
+                    if s0 not in want_sell:
+                        cnt[G["sec"][s0]] = cnt.get(G["sec"][s0], 0) + 1
+                wb = []
+                for s0 in want_buy:
+                    if cnt.get(G["sec"][s0], 0) < cfg["seccap"]:
+                        wb.append(s0)
+                        cnt[G["sec"][s0]] = cnt.get(G["sec"][s0], 0) + 1
+                want_buy = wb
+            want_buy = want_buy[:N * 3]
     return eq, trades, expo
 
 
@@ -220,7 +307,7 @@ def with_bond(eq: dict, expo: dict) -> dict:
     return out
 
 
-def with_gem(eq: dict, expo: dict) -> dict:
+def with_gem(eq: dict, expo: dict, key: str = "gem") -> dict:
     """沒持股的現金改抱 GEM 訊號的資產（US＝00646、TLT＝00679B）"""
     A, days = G["gemA"], G["days"]
     ti = {d: i for i, d in enumerate(days)}
@@ -229,7 +316,7 @@ def with_gem(eq: dict, expo: dict) -> dict:
     for i, d in enumerate(ds):
         if i:
             p = ds[i - 1]
-            a = G["gem"][ti[p]]
+            a = G[key][ti[p]]
             br = A[a][d] / A[a][p] - 1 if a in ("US", "TLT") and d in A[a] and p in A[a] else 0.0
             v *= 1 + eq[d] / eq[p] - 1 + (1 - expo[p]) * br
         out[d] = v
@@ -331,6 +418,95 @@ SUMMARY = ROOT / "data" / "research" / "dual_momentum_summary.json"
 LIVE_CFG = dict(score="r6", N=10, buf=2, mkt="gem", stop=0, freq="wm")   # 每週最後交易日＋每月最後交易日檢查
 
 
+def volscale_w(eq: dict, target: float = 0.25, n: int = 63, cost: float = 0.00235) -> tuple[dict, float]:
+    """實際可做的版本：只在每週最後一個交易日收盤調整持股比例（隔天生效），調整量 |Δw| 扣 0.235%（買賣成本平均）"""
+    ds = sorted(eq)
+    ti = {d: i for i, d in enumerate(G["days"])}
+    r = np.array([eq[ds[i]] / eq[ds[i - 1]] - 1 for i in range(1, len(ds))])
+    v, out, ws, w = 1.0, {ds[0]: 1.0}, [], 1.0
+    for i in range(1, len(ds)):
+        k = i - 1
+        v *= 1 + w * r[k]
+        ws.append(w)
+        if k + 1 >= n and G["wk"][ti[ds[i]]]:
+            vol = r[k + 1 - n:k + 1].std() * np.sqrt(245)
+            nw = min(1.0, target / vol) if vol > 0 else 1.0
+            v *= 1 - abs(nw - w) * cost
+            w = nw
+        out[ds[i]] = v
+    return out, float(np.mean(ws))
+
+
+def volscale(eq: dict, target: float = 0.20, n: int = 63) -> tuple[dict, float]:
+    """動能崩盤保護（Barroso & Santa-Clara 2015 的簡化版）：前 n 天策略實現波動 > 目標 → 持股按比例降低，其餘放現金；
+    每天調整、沒算調整的額外成本（偏樂觀）；回傳 (淨值, 平均曝險)"""
+    ds = sorted(eq)
+    r = np.array([eq[ds[i]] / eq[ds[i - 1]] - 1 for i in range(1, len(ds))])
+    v, out, ws = 1.0, {ds[0]: 1.0}, []
+    for i in range(1, len(ds)):
+        k = i - 1
+        w = 1.0
+        if k >= n:
+            vol = r[k - n:k].std() * np.sqrt(245)
+            w = min(1.0, target / vol) if vol > 0 else 1.0
+        ws.append(w)
+        v *= 1 + w * r[k]
+        out[ds[i]] = v
+    return out, float(np.mean(ws))
+
+
+def v4():
+    """第二輪優化：資產訊號變體、個股分數、產業上限、站上均線、波動控制"""
+    prep()
+    def line(lab, e, tr=None, extra=""):
+        r = strat_metrics.report(e, tr)
+        ps = " ".join(f"{k}:{v['cagr']:+.0f}/{v['mdd']:.0f}/{v['sharpe']:.2f}" for k, v in parts(e).items())
+        n = f" {r['perYear']:.0f}筆/年" if tr else ""
+        print(f"  {lab:28s} 年化 {r['cagr']:5.1f}% 夏普 {r['sharpe']:.2f} DD {r['mdd']:5.1f}% 最長DD {r['mddDays']:4d}天{n}{extra} | {ps}")
+    print("== A 資產層級訊號（只抱 0050／S&P500／TLT）")
+    for k in ("base", "adm", "blend", "sma", "vote"):
+        G[f"gem_{k}"] = gem_variant(k)
+        sw = sum(1 for i in range(1, len(G["days"])) if G["days"][i] >= START and G[f"gem_{k}"][i] != G[f"gem_{k}"][i - 1])
+        e = gem_only(G[f"gem_{k}"])
+        line(k, e, extra=f" 換{sw / 14.9:.1f}次/年")
+    if "--c" in sys.argv:
+        tests_only_c = True
+    else:
+        tests_only_c = False
+    print("== B 組合（GEM＋個股前 10，每週＋月底檢查）")
+    base = dict(LIVE_CFG)
+    tests = [("基準（r6、GEM base）", {}),
+             ("GEM 改 adm", {"mkt": "gem_adm"}), ("GEM 改 blend", {"mkt": "gem_blend"}), ("GEM 改 sma", {"mkt": "gem_sma"}), ("GEM 改 vote", {"mkt": "gem_vote"}),
+             ("分數 r6 跳過最近一週", {"score": "r6s"}), ("分數 3/6/12 月百分位平均", {"score": "mix"}),
+             ("同產業最多 3 檔", {"seccap": 3}), ("同產業最多 2 檔", {"seccap": 2}),
+             ("個股要站上 50 日線", {"ma": 50}), ("個股要站上 200 日線", {"ma": 200}),
+             ("持股 15 檔、掉出 30 名換", {"N": 15}), ("持股 20 檔、掉出 40 名換", {"N": 20})]
+    for lab, ch in ([] if tests_only_c else tests):
+        cfg = {**base, **ch}
+        e, tr, ex = sim(cfg)
+        key = cfg["mkt"] if cfg["mkt"] != "gem" else "gem"
+        line(lab, with_gem(e, ex, key), tr)
+    print("== C 波動控制（組合基準淨值再套）")
+    e, tr, ex = sim(base)
+    eg = with_gem(e, ex)
+    for tg in (0.15, 0.20, 0.25, 0.30):
+        ev, w = volscale(eg, tg)
+        line(f"目標波動 {tg:.0%}（每天調）", ev, extra=f" 平均曝險{w * 100:.0f}%")
+        ev, w = volscale_w(eg, tg)
+        line(f"目標波動 {tg:.0%}（每週調、扣成本）", ev, extra=f" 平均曝險{w * 100:.0f}%")
+    for n in (21, 126):
+        ev, w = volscale_w(eg, 0.25, n)
+        line(f"25%、波動回看 {n} 天", ev, extra=f" 平均曝險{w * 100:.0f}%")
+    e2, t2, x2 = sim({**base, "mkt": "none"})
+    ev, w = volscale_w(e2, 0.25)
+    line("不看 GEM、只做個股＋25%", ev, extra=f" 平均曝險{w * 100:.0f}%")
+    e3, t3, x3 = sim({**base, "score": "mix"})
+    ev, w = volscale_w(with_gem(e3, x3), 0.25)
+    line("mix 分數＋25%", ev, extra=f" 平均曝險{w * 100:.0f}%")
+    ev = gem_only(G["gem_base"]); ev2, w = volscale_w(ev, 0.15)
+    line("資產 GEM＋15%", ev2, extra=f" 平均曝險{w * 100:.0f}%")
+
+
 def final():
     """網頁／推播用的回測摘要：4 個版本的完整數值（strat_metrics）＋每月淨值"""
     import research_dual_momentum as RD
@@ -410,6 +586,8 @@ def main():
 if __name__ == "__main__":
     if "--final" in sys.argv:
         final()
+    elif "--v4" in sys.argv:
+        v4()
     elif "--v3" in sys.argv:
         v3()
     elif "--v2" in sys.argv:
