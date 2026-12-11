@@ -167,6 +167,9 @@ def gem_prep():
                 cur = best if r[best] > tb.get(d, 0) else "TLT"   # 台灣可買 00679B（美債 20 年）
         sig.append(cur)
     G["gem"] = sig
+    tw = A["TW"]
+    G["tw50_12"] = np.array([tw[d] / tw[days[t - 252]] - 1 if t >= 252 and d in tw and days[t - 252] in tw else np.nan
+                             for t, d in enumerate(days)])
 
 
 def mkt_on(cfg, t) -> bool:
@@ -179,6 +182,8 @@ def mkt_on(cfg, t) -> bool:
         return bool(G["tw12"][t] > 0 and G["otc12"][t] > 0)
     if m == "tw200":
         return bool(G["tw"][t] > G["twma200"][t])
+    if m == "tw50":   # 書附錄 B 絕對動能：0050 還原（含息）過去 12 個月報酬 > 0（台幣現金當無風險）
+        return bool(G["tw50_12"][t] > 0)
     if m == "gem":
         return G["gem"][t] == "TW"
     if m.startswith("gem_"):
