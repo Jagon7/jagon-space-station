@@ -19,6 +19,7 @@ import build_chips  # noqa: E402
 import build_signals  # noqa: E402
 import build_intel  # noqa: E402
 import build_fund_radar  # noqa: E402
+import build_weekly_review  # noqa: E402
 import build_strategy  # noqa: E402
 import build_turnover  # noqa: E402
 import build_risk  # noqa: E402
@@ -348,6 +349,7 @@ if __name__ == "__main__":
     build_settlement.build(DATA_DIR, ROOT / "public" / "data")
     build_us_events.build(DATA_DIR, ROOT / "public" / "data")
     build_daytrade_review.build(DATA_DIR, ROOT / "public" / "data")
+    build_weekly_review.build(DATA_DIR, ROOT / "public" / "data")
     build_scorecard.build(DATA_DIR, ROOT / "public" / "data")
     build_bottom.build(DATA_DIR, ROOT / "public" / "data")
     build_dual_momentum.build(DATA_DIR, ROOT / "public" / "data")

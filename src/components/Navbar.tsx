@@ -45,6 +45,7 @@ const navItems: NavItem[] = [
       { label: "空族群弱勢", href: "/group-weak" },
       { label: "台指期當沖", href: "/tx-daytrade" },
       { label: "當沖復盤", href: "/daytrade-review" },
+      { label: "復盤檢討", href: "/weekly-review" },
       { label: "策略總表", href: "/scorecard" },
     ],
   },
