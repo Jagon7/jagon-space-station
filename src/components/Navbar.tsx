@@ -44,9 +44,13 @@ const navItems: NavItem[] = [
       { label: "85g 當沖策略", href: "/85g" },
       { label: "空族群弱勢", href: "/group-weak" },
       { label: "台指期當沖", href: "/tx-daytrade" },
-      { label: "當沖復盤", href: "/daytrade-review" },
-      { label: "復盤檢討", href: "/weekly-review" },
+    ],
+  },
+  {
+    label: "策略總表與檢討",
+    children: [
       { label: "策略總表", href: "/scorecard" },
+      { label: "復盤檢討", href: "/weekly-review" },
     ],
   },
   {

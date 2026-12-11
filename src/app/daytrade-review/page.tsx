@@ -1,10 +1,11 @@
 import PageShell from "@/components/PageShell";
-import DaytradeReviewDashboard from "@/components/strategy/DaytradeReviewDashboard";
+import ReviewHub from "@/components/strategy/ReviewHub";
 
+// 舊網址：和「復盤檢討」同一頁，預設打開當沖每日復盤
 export default function Page() {
   return (
-    <PageShell title="當沖復盤" subtitle="85g 開高走低、高當沖比＋開高走低、漲停隔日黑K 等當沖策略：每天推薦的標的收盤後逐檔檢討是否如預期，累積實績，並每週用最新資料回測修正參數。" badge="Day-Trade Review">
-      <DaytradeReviewDashboard />
+    <PageShell title="復盤檢討" subtitle="每週策略檢討（所有上線策略）＋當沖每日復盤：打了什麼標的、績效、回撤、夏普、怎麼改善、優化點。" badge="Review">
+      <ReviewHub initial="daily" />
     </PageShell>
   );
 }

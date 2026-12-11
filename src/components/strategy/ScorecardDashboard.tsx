@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { useStaticJson } from "@/lib/static-json";
 import { Note } from "@/components/data-ui";
@@ -128,6 +128,11 @@ function Detail({ r }: { r: Row }) {
 export default function ScorecardDashboard() {
   const { data, error } = useStaticJson<Data>("scorecard.json");
   const [sel, setSel] = useState<string>("luLock");
+  const detailRef = useRef<HTMLDivElement>(null);
+  const pick = (k: string) => {   // 點策略 → 換內容並自動捲到下面的詳細資訊
+    setSel(k);
+    requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
   const cur = data.rows.find((r) => r.key === sel) ?? data.rows[0];
   const lu = data.luLock;
@@ -157,7 +162,7 @@ export default function ScorecardDashboard() {
             {["策略", "結論", "夏普", "每筆平均", "勝率", "最大回撤", "每年報酬", "每年筆數", "持倉", "資金"].map((h) => <th key={h} className="px-3 py-2 text-left font-normal">{h}</th>)}
           </tr></thead>
           <tbody>{data.rows.map((r) => (
-            <tr key={r.key} onClick={() => setSel(r.key)} className={`cursor-pointer border-b border-[#1a2436] hover:bg-[#141c2e] ${r.key === cur.key ? "bg-[#141c2e]" : ""}`}>
+            <tr key={r.key} onClick={() => pick(r.key)} className={`cursor-pointer border-b border-[#1a2436] hover:bg-[#141c2e] ${r.key === cur.key ? "bg-[#141c2e]" : ""}`}>
               <td className="px-3 py-2 text-slate-200">{r.name}</td>
               <td className="px-3 py-2"><span className={`rounded px-1.5 py-px ${vcls(r.verdict)}`}>{r.verdict}</span></td>
               <td className="px-3 py-2 font-mono text-slate-200">{r.sharpe?.toFixed(2) ?? "—"}</td>
@@ -172,7 +177,7 @@ export default function ScorecardDashboard() {
         </table>
       </section>
 
-      <Detail r={cur} />
+      <div ref={detailRef} className="scroll-mt-20"><Detail r={cur} /></div>
 
       <Note>
         口徑：當沖類每筆固定 1 單位、本金＝「9 成的日子夠用」的筆數、不複利，扣成本 0.23%，停損昨收 +7.5%；波段類本金＝同時持股的 p90；
