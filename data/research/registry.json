@@ -335,6 +335,102 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dm_abs_0050": {
+   "name": "絕對動能（書附錄 B）・台股 0050",
+   "kind": "asset",
+   "verdict": "小量試行",
+   "date": "2026-12-11",
+   "sharpe": 0.7732016689636715,
+   "ann": 12.469196386015401,
+   "mdd": -28.401939261490263,
+   "n": 8,
+   "oosSharpe": 0.9847406488766978,
+   "script": "scripts/research_dm_absolute.py",
+   "doc": "docs/research/dm_abs_0050.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "dm_abs_6040": {
+   "name": "絕對動能（書附錄 B）・60/40 股債（0050／長期美債）",
+   "kind": "asset",
+   "verdict": "小量試行",
+   "date": "2026-12-11",
+   "sharpe": 0.6791163537152686,
+   "ann": 7.400196084508859,
+   "mdd": -19.534402236183034,
+   "n": 23,
+   "oosSharpe": 0.9001921812604329,
+   "script": "scripts/research_dm_absolute.py",
+   "doc": "docs/research/dm_abs_6040.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "dm_abs_parity5": {
+   "name": "絕對動能（書附錄 B）・書中平價投組 5 資產（台幣計）",
+   "kind": "asset",
+   "verdict": "小量試行",
+   "date": "2026-12-11",
+   "sharpe": 0.44211412013950585,
+   "ann": 4.621176054328502,
+   "mdd": -19.725132357127173,
+   "n": 57,
+   "oosSharpe": 0.5057702142470857,
+   "script": "scripts/research_dm_absolute.py",
+   "doc": "docs/research/dm_abs_parity5.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "dm_abs_parity6": {
+   "name": "絕對動能（書附錄 B）・台灣版平價投組 6 資產（加 0050）",
+   "kind": "asset",
+   "verdict": "小量試行",
+   "date": "2026-12-11",
+   "sharpe": 0.6079270256802771,
+   "ann": 6.069023598478918,
+   "mdd": -20.225398326374734,
+   "n": 65,
+   "oosSharpe": 0.7985660988150243,
+   "script": "scripts/research_dm_absolute.py",
+   "doc": "docs/research/dm_abs_parity6.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }

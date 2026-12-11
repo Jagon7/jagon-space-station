@@ -19,7 +19,9 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data")) / "research" / "dm_assets.json"
 SYMS = ["^SP500TR", "^GSPC", "SPY", "EFA", "ACWX", "VEU", "AGG", "TLT", "IEF", "BIL", "^IRX", "TWD=X",
-        "^TWII", "0050.TW", "006208.TW", "00646.TW", "00662.TW", "00679B.TWO", "00687B.TW", "00719B.TW"]
+        "^TWII", "0050.TW", "006208.TW", "00646.TW", "00662.TW", "00679B.TWO", "00687B.TW", "00719B.TW",
+        # 附錄 B（絕對動能、平價投組）：信用債、REIT、黃金、高收益債、商品；台灣掛牌對應：黃金 00635U、REIT 00712、投資級公司債 00720B
+        "LQD", "VNQ", "GLD", "HYG", "GSG", "VUSTX", "VGSIX", "00635U.TW", "00712.TW", "00720B.TWO"]
 LIVE_SYMS = ["0050.TW", "00646.TW", "00679B.TWO", "^IRX"]
 UA = {"User-Agent": "Mozilla/5.0"}
 
