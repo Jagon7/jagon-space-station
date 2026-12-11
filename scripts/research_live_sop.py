@@ -341,7 +341,7 @@ JOBS = {
     "exhaust": (Spec(id="live_exhaust", name="早盤力竭反轉（盤中當沖空）", kind="daytrade", hypothesis="散戶擁擠股早盤急拉後量能衰竭，追價買盤用完就回落",
                      universe="散戶擁擠（週轉前 50、當沖比 ≥ 60%）或高週轉（週轉前 20、當沖比 ≥ 30%）", entry="開盤後到 09:00+last 分鐘內出現力竭型態就空",
                      exit="13:25 前回補", stop="昨收 +7.5%", sizing="每筆 1 單位", execution="1 分 K 訊號出現的下一分鐘開盤成交；開高 ≥ 3% 不做",
-                     data=["data/research/intraday_1m（2023-12 起，只有熱門股，有選樣偏差）"], start="2023-12-01", is_end="2025-06-30",
+                     data=["data/research/intraday_1m（2020-03 起，只有熱門股，有選樣偏差）"], start="2020-03-01", is_end="2023-12-31",
                      params={"last": SC.EX_LAST}, grid={"last": [20, 30, 45, 60]}, cost="stock_daytrade", capital_note="每筆 1 單位",
                      live="上線（盤中推播）", script="scripts/research_live_sop.py", oos_clean=False), ex_run, False),
     "exdiv": (Spec(id="live_exdiv", name="除息黑K放空（波段 4 天）", kind="swing", hypothesis="高殖利率股除息前被買高，除息後填息買盤不足，短線回落",
@@ -399,7 +399,7 @@ TXB = ("不適用存活者偏差（台指期）。資金口徑：每口用期交
 BIAS = {
     "bottom": "不適用存活者偏差（加權指數，不含息）；隨機對照是 2012 起隨機日期買加權，跟訊號期間（2005 起）不完全一樣",
     "theme": "族群用現在的成分股 → 有存活者與後見偏差（現在強的族群成員才被放進來）；隨機對照是隨機日期買加權（市值加權），跟族群等權不完全可比",
-    "exhaust": "1 分 K 只有熱門股（選樣偏差）；只有 2023-12 起",
+    "exhaust": "1 分 K 只有候選股（散戶擁擠／高週轉）＋其他研究要的熱門股；2020-03 起；只有現在還掛牌的股票（存活者偏差）",
     **{k: TXB for k in ("txTrial", "txRegime", "txNight", "txRebound")},
 }
 
