@@ -159,6 +159,11 @@
 
 ## 9. 定期重算與下架
 
+- 每週六（`.github/workflows/weekly-review.yml` → `scripts/weekly_review.py`，結果推 Telegram、存 `docs/research/weekly/`）：
+  - 當週實盤：推播過的實際結果（當沖 journal、台指期 journal、雙動能／輪動淨值）；
+  - 同一套規則重播：當週出場、近 60 天 vs 全期，近 60 天每筆平均低於全期 2 個標準誤 → ⚠ 偏離；
+  - 參數優化建議：鄰近參數全期與近 250 天夏普都高 ≥ 10%、全期仍過門檻 → 建議，**使用者確認才換**
+    （當沖另由 `daytrade_lab.py tune` 自動調，使用者指定固定的不調）。
 - 每季：
   - 用最新資料重跑 `python scripts/research_<id>.py`；
   - 判定掉到「不建議」→ 報告使用者，由使用者決定是否下架。

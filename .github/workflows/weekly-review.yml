@@ -1,0 +1,49 @@
+name: Weekly Strategy Review
+
+# 每週六 13:43（台灣時間）：上線中的策略用當週實盤檢討＋同一套規則重播＋參數優化建議（scripts/weekly_review.py）
+# 排在 fetch.yml 週六 10:13（含 daytrade_lab.py tune）之後；結果推 Telegram、存 docs/research/weekly
+on:
+  schedule:
+    - cron: '43 5 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests numpy
+      - name: Review and push Telegram
+        run: TZ=Asia/Taipei python3 -u scripts/weekly_review.py
+        env:
+          JSS_DATA_DIR: ./data
+          PYTHONPATH: .
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          for f in data/research/weekly docs/research/weekly; do [ -e "$f" ] && git add "$f"; done; true
+          git diff --staged --quiet && exit 0
+          git commit -m "research: weekly review"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            git pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
+          done
+          exit 1

@@ -5,7 +5,7 @@
 輸出 data/research/intraday_1m/<YYYY-MM>.json.gz {"日期|代號": [前一天收盤, [[分, 開, 高, 低, 收, 量(張)], ...]]}
   分＝0 是 09:00（K 棒時間已換成開始時間）；價格用「相對前一天收盤」的萬分之一（例 +523＝+5.23%）；沒資料記 null
 新到舊抓，已有的跳過；永豐每天有流量上限，剩不到 60MB 就停（下次接著抓）
-在 GitHub Actions 跑（research.yml job=intraday）；用法：python scripts/fetch_intraday_1m.py [--minutes 300]
+在 GitHub Actions 跑（research.yml job=intraday／intraday_ex）；用法：python scripts/fetch_intraday_1m.py [--minutes 300] [--need 清單檔]
 """
 from __future__ import annotations
 
@@ -41,12 +41,13 @@ def save_month(ym: str, doc: dict):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", type=float, default=300)
+    ap.add_argument("--need", default=str(NEED), help="清單檔（預設 intraday_need.json；早盤力竭往前補用 intraday_need_exhaust.json）")
     a = ap.parse_args()
     if not os.environ.get("SHIOAJI_API_KEY"):
         log("沒有永豐金鑰，略過")
         return 0
     deadline = time.time() + a.minutes * 60
-    need = json.loads(NEED.read_text(encoding="utf-8"))
+    need = json.loads(Path(a.need).read_text(encoding="utf-8"))
     months: dict[str, dict] = {}
     for d, _, _ in need:
         if d[:7] not in months:

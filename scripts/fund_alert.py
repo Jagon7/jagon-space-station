@@ -469,6 +469,42 @@ def card_conf(rows: list[dict], dry: bool):
     return m
 
 
+def conf_bad_hits(today: str) -> list[dict]:
+    """公告雷達（build_fund_radar）判讀「差」的法說：近一年法說樂觀程度後 15%，或比上一次法說掉 ≥ 0.3；只看近 2 天"""
+    import build_fund_radar as R
+    cut = (date.fromisoformat(today) - timedelta(days=2)).isoformat()
+    rows = [r for r in R.conf_rows(today, rev_hist()) if r["verdict"] == "差" and r["date"] >= cut]
+    for r in rows:
+        r["key"] = f"confbad:{r['date']}:{r['code']}"
+    return rows
+
+
+def card_conf_bad(rows: list[dict], dry: bool):
+    from line_flex import Msg
+    m = Msg(("【測試】" if dry else "") + "🥶 法說講得差", f"{len(rows)} 家", accent="#16A34A")
+    m.line("✅ 條件：法說樂觀程度（正面字 − 負面字）在近一年法說後 15%，或比同一家上一次法說掉 ≥ 0.3", bold=True)
+    for r in rows[:10]:
+        prev = f"上次 {r['prev']['date'][5:].replace('-', '/')} {r['prev']['tone']:.2f} → 這次 {r['tone']:.2f}" if r.get("prev") and r["prev"]["tone"] is not None and r["tone"] is not None else f"樂觀程度 {r['tone']:.2f}" if r["tone"] is not None else "樂觀程度 不知道"
+        m.stock(r["name"], r["code"], f"負面 {r['neg']}／正面 {r['pos']}", r["date"][5:].replace("-", "/"), up=False,
+                sub=prev + (f"・新的負面字：{'、'.join(r['newNeg'])}" if r.get("newNeg") else "") + (f"・月營收年增 {pct(r['revYoy'])}" if r.get("revYoy") is not None else ""))
+        for x in r.get("bad", [])[:1]:
+            m.line("－ " + x[:100], color="#475569")
+    m.note("關鍵字計分，不是逐字稿語意判讀；網頁：公告雷達")
+    return m
+
+
+def merge(cards: list, dry: bool):
+    """多個字卡併成一張「📣 公告雷達」"""
+    from line_flex import Msg
+    if len(cards) == 1:
+        return cards[0]
+    m = Msg(("【測試】" if dry else "") + "📣 公告雷達", "、".join(c.title.replace("【測試】", "") for c in cards), accent="#DC2626")
+    for c in cards:
+        m.section(c.title.replace("【測試】", ""), c.subtitle)
+        m.items += c.items
+    return m
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--revenue", action="store_true")
@@ -497,6 +533,11 @@ def main():
         jobs.append(("self", rows, card_self))
     if a.conf:
         jobs.append(("conf", conf_hits(today), card_conf))
+        try:
+            jobs.append(("confbad", conf_bad_hits(today), card_conf_bad))
+        except Exception as ex:  # noqa: BLE001
+            print(f"法說講得差：失敗 {ex}")
+    cards, commit = [], []
     for kind, rows, mk in jobs:
         sp = STATE_DIR / f"fund-alerted-{kind}.json"
         first = not sp.exists()
@@ -507,19 +548,24 @@ def main():
         if new and first and not a.dry_run:
             print(f"  第一次執行：只記錄 {len(new)} 筆，不推")
         elif new:
-            m = mk(new, a.dry_run)
-            print(m.text())
-            if not a.dry_run:
-                import notify
-                ok = bool(notify.send_telegram(m))
-                if not ok:
-                    print("  Telegram 送不出去，下次再推")
-        if a.dry_run:
-            continue
-        if ok:
+            cards.append(mk(new, a.dry_run))
+        commit.append((sp, sent, new, bool(new and first)))
+    ok = True
+    if cards:
+        m = merge(cards, a.dry_run)
+        print(m.text())
+        if not a.dry_run:
+            import notify
+            ok = bool(notify.send_telegram(m))
+            if not ok:
+                print("  Telegram 送不出去，下次再推")
+    if a.dry_run:
+        return 0
+    cut = (date.fromisoformat(today) - timedelta(days=500)).isoformat()
+    for sp, sent, new, first_run in commit:
+        if ok or first_run:
             for r in new:
                 sent[r["key"]] = today
-        cut = (date.fromisoformat(today) - timedelta(days=500)).isoformat()
         sp.parent.mkdir(parents=True, exist_ok=True)
         sp.write_text(json.dumps({"sent": {k: v for k, v in sent.items() if v >= cut}}, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
