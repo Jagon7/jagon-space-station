@@ -3,7 +3,7 @@
 研究用：上市＋上櫃個股日線（Yahoo，2011 起），含還原權息收盤
 代號清單：data/daily 最新一天的上市（.TW）＋上櫃（.TWO）個股（4 碼、不含 0 開頭的 ETF）→ 只有現在還掛牌的（下市股缺，有存活者偏差）
 存 data/research/yahoo_adj/<代號>.json：{"code","mkt"(0 上市/1 上櫃),"d": [[日期, 開, 高, 低, 收, 量(股), 還原收盤], ...]}
-已抓過且到最近一週的不重抓；用法：python scripts/fetch_yahoo_adj.py（YAHOO_PERIOD1＝起始 unix 秒數，預設 2011 年）
+已抓過且到最近一週的不重抓；用法：python scripts/fetch_yahoo_adj.py（YAHOO_PERIOD1＝起始 unix 秒數，預設 2011 年；YAHOO_MAX_AGE＝資料最後一天距今幾天內就不重抓，預設 7）
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def one(code: str, mkt: int) -> str:
     if fp.exists():
         try:
             last = json.loads(fp.read_text(encoding="utf-8"))["d"][-1][0]
-            if (datetime.now().date() - datetime.fromisoformat(last).date()).days <= 7:
+            if (datetime.now().date() - datetime.fromisoformat(last).date()).days <= int(os.environ.get("YAHOO_MAX_AGE") or 7):
                 return "略過"
         except (ValueError, KeyError, IndexError):
             pass

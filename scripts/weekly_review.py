@@ -105,6 +105,12 @@ def live(a: str, b: str) -> dict:
     return out
 
 
+def _err(t: str) -> str:
+    """錯誤訊息只留最後一行例外（traceback 的 ^^^ 沒有意義）"""
+    ls = [x.strip() for x in (t or "").splitlines() if x.strip() and not set(x.strip()) <= set("^~ ")]
+    return (ls[-1] if ls else "不知道")[:200]
+
+
 # ------------------------------------------------------------------ ② 重播（每個策略開一個子程序：早盤力竭要 8GB）
 def one(name: str, a: str, b: str, opt: bool) -> dict:
     import research_live_sop as L
@@ -157,7 +163,7 @@ def replay(names: list[str], a: str, b: str, opt: bool) -> dict:
             p = subprocess.run([sys.executable, "-u", __file__, "--one", n, "--from", a, "--to", b] + ([] if opt else ["--no-opt"]),
                                capture_output=True, text=True, timeout=3600)
             line = [x for x in p.stdout.splitlines() if x.startswith("@@")]
-            out[n] = json.loads(line[-1][2:]) if line else {"error": (p.stderr or p.stdout)[-300:]}
+            out[n] = json.loads(line[-1][2:]) if line else {"error": _err(p.stderr or p.stdout)}
         except subprocess.TimeoutExpired:
             out[n] = {"error": "逾時"}
         print(f"  {n}：{'失敗 ' + out[n]['error'][:100] if 'error' in out[n] else '完成'}", flush=True)
