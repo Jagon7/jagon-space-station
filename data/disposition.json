@@ -2,36 +2,6 @@
   "date": "2026-12-10",
   "data": [
     {
-      "code": "2313",
-      "name": "華通",
-      "count": 1,
-      "condition": "連續三次",
-      "period": "115/12/04～115/12/10",
-      "endDate": "2026-12-10",
-      "announceDate": "115/12/03",
-      "market": "上市"
-    },
-    {
-      "code": "6908",
-      "name": "宏碁遊戲-創",
-      "count": 1,
-      "condition": "連續三次",
-      "period": "115/12/04～115/12/10",
-      "endDate": "2026-12-10",
-      "announceDate": "115/12/03",
-      "market": "上市"
-    },
-    {
-      "code": "7717",
-      "name": "萊德光電-KY",
-      "count": 3,
-      "condition": "連續3個營業日",
-      "period": "115/12/04~115/12/10",
-      "endDate": "2026-12-10",
-      "announceDate": "115/12/03",
-      "market": "上櫃"
-    },
-    {
       "code": "8996",
       "name": "高力",
       "count": 1,
