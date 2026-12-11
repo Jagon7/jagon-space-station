@@ -1237,7 +1237,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if exc:
         bt = (ex.get("backtest") or {}).get("all") or {}
         m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", f"{len(exc)} 檔")
-        m.line("✅ 進場條件：開高 < 3%（右欄價格以上不做）；09:30 前拉高 ≥ 2%、最高在 +3～+9% 之後，"
+        m.line("✅ 進場條件：開高 < 3%（右欄價格以上不做）；09:45 前拉高 ≥ 2%、最高在 +3～+9% 之後，"
                "第一根 5 分 K 收盤跌破前一根低點 → 空（Telegram 即時推）；停損昨收 +7.5%；13:25 前回補", bold=True)
         m.cols("昨收", "開在這價以上不做")
         EX_MAX = 12   # 盤中才觸發的監看名單：只列週轉排名前 12（系統會自動盯全部）
@@ -1249,9 +1249,9 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
                         f"最高要到 {c['hiLo']:g}～{c['hiHi']:g}・漲到 {c['stopCap']:g} 回補（昨收 +7.5%）")
         if ex_rest:
             m.note(f"其他 {len(ex_rest)} 檔（系統一樣會盤中偵測、有訊號才推）：" + "、".join(c["name"] for c in ex_rest[:20]) + ("…" if len(ex_rest) > 20 else ""))
-        m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:30 前開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
+        m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:45 前開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
                "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 Telegram）；停損昨收 +7.5%、13:25 前回補。"
-               + (f"1 分 K 回測（2025/6 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
+               + (f"1 分 K 回測（2020/3 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
     lu = load_data("strategy/limitup_lock.json", {}) or {}
     luc = (lu.get("cand") or []) if lu.get("next") == today.isoformat() and lu.get("ready") else []
     if luc:

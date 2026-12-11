@@ -7,11 +7,11 @@
   B 高週轉：週轉率前 20 名、當沖比 ≥ 30%（A 已列的不重複）
 明天：
   開盤就空（原散戶擁擠做法）2025/6 起已經不賺（−0.1～+0.1%），所以一律等盤中訊號；開高 ≥ 3% 的不做（只 +0.15%）
-  09:30 前（2026-12-06 起，之前到 10:00）：開盤後拉高 ≥ 2%（昨收的 2%）、最高漲幅 +3%～+9%（還沒漲停），之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空
+  09:45 前（2026-12-11 起；12-06～12-11 到 09:30、之前到 10:00）：開盤後拉高 ≥ 2%（昨收的 2%）、最高漲幅 +3%～+9%（還沒漲停），之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空
   停損：昨收 +DT_STOP%（所有策略一律 +7.5%）；13:25 前回補
 回測：A ＋0.72%／筆（397 筆，勝 56%，t 3.3）；B ＋0.58%（909 筆，t 3.9）；合併、開高 ≥ 3% 不做 ＋0.63%（979 筆，勝 53%，t 3.9，每天約 3 筆）
-      09:30 前出現的訊號較好（＋0.77%）；參數（拉高門檻、觀察到幾點、停損方式）前後微調都在 ＋0.5～＋0.6%，不是湊出來的
-      只有 1 年半資料（2024 年 1 分 K 補完後做樣本外驗證）
+      2020-03～2026-12 制式回測（docs/research/live_exhaust.md）：09:45 前每筆 +0.66%、勝率 60%、3,083 筆、夏普 2.92；
+      樣本內 2020～2023 夏普 3.31、樣本外 2024 起 2.53；觀察到 09:30／10:00 夏普 2.38／2.62
 不做：明天處置中、今天暫停先賣後買
 """
 from __future__ import annotations
@@ -58,9 +58,9 @@ def build(data_dir: Path, public_dir: Path):
     ok = [x for x in cand if not x["noShort"] and not x["disposed"]]
     out = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "asof": tv.get("asof"), "next": tv.get("next"),
            "rule": {"crowdTop": CROWD_TOP, "crowdDt": CROWD_DT, "top": TOP, "topDt": TOP_DT, "minValYi": MIN_VAL, "gapMax": GAP_MAX, "stop": DT_STOP},
-           "backtest": {"A": {"avg": 0.73, "n": 356, "win": 61}, "B": {"avg": 0.59, "n": 555, "win": 60},
-                        "all": {"avg": 0.64, "n": 911, "win": 60},
-                        "period": "2024-01～2026-12", "note": "1 分 K 回測、只做 09:30 前的訊號、停損昨收 +7.5%、扣成本 0.23%；2024 每筆 +0.17%、2025 +0.31%、2026 +1.52%（research_dt_sop.py 2026-12-06）"},
+           "backtest": {"A": {"avg": 0.76, "n": 1118, "win": 63}, "B": {"avg": 0.60, "n": 1965, "win": 59},
+                        "all": {"avg": 0.66, "n": 3083, "win": 60},
+                        "period": "2020-03～2026-12", "note": "1 分 K 回測、只做 09:45 前的訊號、停損昨收 +7.5%、扣成本 0.23%；夏普 2.92、最大回撤 −16.7%；逐年 2020 +75%、2021 +95%、2022 +71%、2023 +55%、2024 +30%、2025 +35%、2026 +144%（docs/research/live_exhaust.md 2026-12-11）"},
            "cand": ok, "excluded": [x for x in cand if x["noShort"] or x["disposed"]]}
     (public_dir / "exhaust.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"散戶擁擠＋力竭反轉：{out['asof']} 收盤，明天 {out['next']} 候選 {len(ok)} 檔（散戶擁擠 {sum(x['tier'] == 'A' for x in ok)} 檔）")

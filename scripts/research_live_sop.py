@@ -342,7 +342,7 @@ JOBS = {
                      universe="散戶擁擠（週轉前 50、當沖比 ≥ 60%）或高週轉（週轉前 20、當沖比 ≥ 30%）", entry="開盤後到 09:00+last 分鐘內出現力竭型態就空",
                      exit="13:25 前回補", stop="昨收 +7.5%", sizing="每筆 1 單位", execution="1 分 K 訊號出現的下一分鐘開盤成交；開高 ≥ 3% 不做",
                      data=["data/research/intraday_1m（2020-03 起，只有熱門股，有選樣偏差）"], start="2020-03-01", is_end="2023-12-31",
-                     params={"last": SC.EX_LAST}, grid={"last": [20, 30, 45, 60]}, cost="stock_daytrade", capital_note="每筆 1 單位",
+                     params={"last": SC.EX_LAST}, grid={"last": [30, 45, 60]}, cost="stock_daytrade", capital_note="每筆 1 單位",
                      live="上線（盤中推播）", script="scripts/research_live_sop.py", oos_clean=False), ex_run, False),
     "exdiv": (Spec(id="live_exdiv", name="除息黑K放空（波段 4 天）", kind="swing", hypothesis="高殖利率股除息前被買高，除息後填息買盤不足，短線回落",
                    universe="殖利率 ≥ 4%、除息前 20 日均成交 ≥ 5000 萬、除息前 30 天總公司淨買超 ≥ 2%", entry="除息日開盤空", exit="第 4 個交易日收盤補",
