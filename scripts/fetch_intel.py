@@ -39,6 +39,7 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 S = requests.Session()
 S.headers.update({"User-Agent": UA})
 KEEP_DAYS = 180
+CONF_KEEP_DAYS = 400   # 法說新聞留久一點：公告雷達要跟上一次、去年同期法說比
 
 # ---------------------------------------------------------------- 美股與國際標的
 US_TICKERS = {
@@ -711,7 +712,8 @@ def main():
     log(f"法說會新聞：共 {len(confs)} 則")
     now = datetime.now(TPE).isoformat(timespec="minutes")
     save(rp, {"updatedAt": now, "items": sorted((r for r in reports.values() if r["date"] >= cutoff), key=lambda r: r["date"], reverse=True)})
-    save(cp, {"updatedAt": now, "items": sorted((c for c in confs.values() if c["date"] >= cutoff), key=lambda c: c["date"], reverse=True)})
+    ccut = (datetime.now(TPE) - timedelta(days=CONF_KEEP_DAYS)).date().isoformat()
+    save(cp, {"updatedAt": now, "items": sorted((c for c in confs.values() if c["date"] >= ccut), key=lambda c: c["date"], reverse=True)})
 
     if not a.skip_us:
         up = OUT / "us.json"

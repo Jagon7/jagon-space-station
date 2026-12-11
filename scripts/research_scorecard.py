@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 OUT = DATA / "research" / "scorecard.json"
 DT_COST = 0.23
+EX_FROM = "2023-12"   # 早盤力竭從哪個月開始算（1 分 K 往前補完後改 2020-03）
 EX_LAST = 30   # 早盤力竭：只做 09:30 前進場的訊號（使用者 2026-12-06 指定；之前是 10:00 前）
 FROM = "2012-01-01"
 PARTS = (("2012-18", "2012", "2019"), ("2019-22", "2019", "2023"), ("2023+", "2023", "2100"))
@@ -208,7 +209,7 @@ def exhaust_trades():
     # 候選（build_exhaust）：A 散戶擁擠＝週轉前 50、當沖比 ≥ 60%、收漲沒漲停、收紅K；B 高週轉＝週轉前 20、當沖比 ≥ 30%
     byd = defaultdict(list)
     for r in cs.rows_all():
-        if r["d"] >= "2023-12" and r["turn"] and r["dt"] is not None:
+        if r["d"] >= EX_FROM and r["turn"] and r["dt"] is not None:
             byd[r["d"]].append(r)
     cand = set()
     for d, xs in byd.items():

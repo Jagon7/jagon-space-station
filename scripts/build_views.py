@@ -18,6 +18,7 @@ import build_fund  # noqa: E402
 import build_chips  # noqa: E402
 import build_signals  # noqa: E402
 import build_intel  # noqa: E402
+import build_fund_radar  # noqa: E402
 import build_strategy  # noqa: E402
 import build_turnover  # noqa: E402
 import build_risk  # noqa: E402
@@ -329,6 +330,7 @@ if __name__ == "__main__":
     build_fund.build(DATA_DIR, ROOT / "public" / "data")
     build_chips.build(DATA_DIR, ROOT / "public" / "data")
     build_intel.build(DATA_DIR, ROOT / "public" / "data")
+    build_fund_radar.build(DATA_DIR, ROOT / "public" / "data")
     build_strategy.build(DATA_DIR, ROOT / "public" / "data")
     build_turnover.build(DATA_DIR, ROOT / "public" / "data")
     build_risk.build(DATA_DIR, ROOT / "public" / "data")
