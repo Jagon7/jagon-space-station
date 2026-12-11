@@ -52,16 +52,6 @@
       "market": "上市"
     },
     {
-      "code": "3529",
-      "name": "力旺",
-      "count": 4,
-      "condition": "連續3個營業日",
-      "period": "115/12/09~115/12/15",
-      "endDate": "2026-12-15",
-      "announceDate": "115/12/08",
-      "market": "上櫃"
-    },
-    {
       "code": "4577",
       "name": "達航科技",
       "count": 4,
@@ -129,6 +119,26 @@
       "period": "115/12/11~115/12/17",
       "endDate": "2026-12-17",
       "announceDate": "115/12/10",
+      "market": "上櫃"
+    },
+    {
+      "code": "3051",
+      "name": "力特",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/14～115/12/18",
+      "endDate": "2026-12-18",
+      "announceDate": "*115/12/11",
+      "market": "上市"
+    },
+    {
+      "code": "3529",
+      "name": "力旺",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/14~115/12/18",
+      "endDate": "2026-12-18",
+      "announceDate": "115/12/11",
       "market": "上櫃"
     },
     {
