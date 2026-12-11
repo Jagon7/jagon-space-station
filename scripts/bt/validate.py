@@ -52,6 +52,21 @@ def metrics(res: Result, start: str | None = None, end: str | None = None) -> di
     return M.from_daily_pnl({d: res.pnl[d] for d in ds}, res.capital, tr)
 
 
+def parts_for(spec: Spec, full: dict | None) -> tuple:
+    """子期間：spec.parts 有給就用；資料從 2015 前開始用 2012-18／2019-22／2023+；較短的資料切成三等份"""
+    if spec.parts:
+        return tuple(spec.parts)
+    if not full or full["from"] < "2015-01-01":
+        return PARTS
+    from datetime import date
+    a, b = date.fromisoformat(full["from"]), date.fromisoformat(full["to"])
+    k = (b - a) / 3
+    cut = [a, a + k, a + 2 * k, b]
+    one = date(2000, 1, 2) - date(2000, 1, 1)
+    return tuple((f"{cut[i]:%Y-%m}～{cut[i + 1]:%Y-%m}", cut[i].isoformat(), (cut[i + 1] if i == 2 else cut[i + 1] - one).isoformat())
+                 for i in range(3))
+
+
 def annual(m: dict | None) -> float | None:
     """年化（複利曲線用 cagr，固定本金用每年報酬佔本金）"""
     if not m:
@@ -87,7 +102,7 @@ def run_pipeline(spec: Spec, run, n_random: int = 5, walk_forward: bool = False,
     S["is"] = _short(metrics(base, spec.start, spec.is_end))
     S["oos"] = _short(metrics(base, _next_day(spec.is_end)))
     log("[3/8] 子期間")
-    S["parts"] = {nm: _short(metrics(base, a, b)) for nm, a, b in PARTS}
+    S["parts"] = {nm: _short(metrics(base, a, b)) for nm, a, b in parts_for(spec, full)}
     log("[4/8] 成本加倍")
     r2, why = _try(run, spec.params, cost_mult=2.0)
     S["cost2"] = _short(metrics(r2)) if r2 else None
