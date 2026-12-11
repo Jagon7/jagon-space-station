@@ -6,6 +6,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # 策略研究與回測回報規則（使用者規定，所有策略、包含舊策略重新回報時都適用）
 
+**流程一律照 `docs/BACKTEST_SOP.md`**：用 `scripts/bt/` 框架（Spec 先寫死假設與樣本內外切點 → run() → `bt.run_pipeline` 八步驗證 → `bt.report` 產生 `docs/research/<id>.md` 並登記 `data/research/registry.json`）。新研究從 `scripts/research_template.py` 複製；成本一律用 `bt/costs.py`、上線門檻一律用 `bt/validate.py` 的 GATE，不要各自寫數字。
+
 一律用繁體中文回答。數據拿不到就寫「不知道」，不要猜、不要套數字。
 
 每個策略回報時，**最前面先給結論和下面這張數值表**，然後才是細節：

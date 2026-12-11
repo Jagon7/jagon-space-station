@@ -1,0 +1,28 @@
+{
+ "items": {
+  "dual_momentum_vol": {
+   "name": "雙動能・波動控制（台股動能前 10＋25% 目標波動）",
+   "kind": "rotation",
+   "verdict": "小量試行",
+   "date": "2026-12-11",
+   "sharpe": 0.9056195780454532,
+   "ann": 23.1759152280959,
+   "mdd": -39.698535746522786,
+   "n": 774,
+   "oosSharpe": 0.9036928622725207,
+   "script": "scripts/research_dm_vol_sop.py",
+   "doc": "docs/research/dual_momentum_vol.md",
+   "live": "試行中（2026-12-10 起，scripts/dual_momentum_live.py，每天收盤 Telegram）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  }
+ }
+}
