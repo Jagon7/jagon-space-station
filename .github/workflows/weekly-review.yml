@@ -17,7 +17,7 @@ concurrency:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,6 +26,25 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install requests numpy
+      # 股票類策略重播要用 yahoo_adj 日線（2011 起、約 600MB，不進 git）：用 Actions 快取，每週補到最新
+      - name: Restore Yahoo daily cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data/research/yahoo_adj
+          key: yahoo-adj-${{ github.run_id }}
+          restore-keys: yahoo-adj-
+      - name: Update Yahoo daily (adjusted, since 2011)
+        continue-on-error: true
+        timeout-minutes: 100
+        run: YAHOO_MAX_AGE=1 python3 -u scripts/fetch_yahoo_adj.py
+        env:
+          JSS_DATA_DIR: ./data
+      - name: Save Yahoo daily cache
+        if: always() && hashFiles('data/research/yahoo_adj/2330.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/research/yahoo_adj
+          key: yahoo-adj-${{ github.run_id }}
       - name: Review and push Telegram
         run: TZ=Asia/Taipei python3 -u scripts/weekly_review.py
         env:
