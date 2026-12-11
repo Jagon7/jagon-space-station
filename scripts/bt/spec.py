@@ -29,6 +29,7 @@ class Spec:
     capital_note: str = ""       # 預計使用資金說明
     live: str = ""               # 上線程式／試行狀態（沒有寫「未上線」）
     script: str = ""             # 研究程式路徑
+    parts: list = field(default_factory=list)   # 子期間 [(名稱, 起日, 迄日)]；空＝自動
     oos_clean: bool = True       # 樣本外真的沒看過？（看過全期結果才定規則 → False，報告會註明，實盤試行才算真正樣本外）
     notes: list[str] = field(default_factory=list)
 
