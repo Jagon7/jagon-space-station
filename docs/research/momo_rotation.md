@@ -94,7 +94,7 @@
 - 2026 年至 12/4 +137%
 - 試行 2026-12-04 起到 12-11 沒有買進：櫃買指數在季線下，濾網擋新倉
 
-上線狀態：試行中（scripts/momo_rotation_live.py，平日收盤後 Telegram）
+上線狀態：試行中（scripts/momo_rotation_live.py，2026-12-12 起加 40% 波動控制，平日收盤後 Telegram）
 
 ## 附錄：優化組合比較（同一套口徑）
 

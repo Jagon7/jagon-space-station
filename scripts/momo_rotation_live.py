@@ -10,6 +10,11 @@
   賣出：持有滿 20 個交易日；或每週二收盤檢查時掉出前 20 名（週二休市就用那週下一個交易日）
   補進：有空位、而且加權指數和櫃買指數都在 60 日線（季線）上才買新股；跌破不強制出清，持股照上面規則出場
   成本：手續費 0.1425% × 6 折（買賣各一次）＋證交稅 0.3%
+  波動控制（2026-12-12 使用者決定加入，docs/research/momo_rotation.md）：
+    股票部位＝min(100%, 40% ÷ 策略近 63 個交易日年化波動)；每週最後一個交易日收盤算、差 ≥ 5 個百分點才調，隔天開盤調整
+    沒放股票的部分放現金。紙上投組本身（state.nav）照原規則滿倉記帳，波動控制後的淨值另記在 state.vol.nav
+    試行剛開始、自己的報酬不到 63 天 → 前面用回測（同一套規則）的每日報酬補（state.vol.seed）
+    回測：年化 +39%、夏普 1.20、最大回撤 −39%（原版 +44%／1.19／−54%）
 回測（2012/1～2026/12，大台股、還原權息；Yahoo 只有現在還掛牌的股票 → 有存活者偏差）：
   週二檢查：年化 +44%、最大回撤 −54%、夏普 1.19；但檢查日不同（10 種起點）年化 +29～+52%、中位 +37%，夏普中位 1.04，
   最大回撤 −38～−57%（中位 −46%）；同一批合格股票隨機挑約 +16% → 先試行、記帳，累積實際結果
@@ -40,6 +45,8 @@ N, H, K, LIQ, PMIN, NHW, NHR, MA_LEN, R_LEN, MKT_MA = 5, 20, 20, 1e8, 10.0, 250,
 CHECK_WD = 1   # 週二
 FEE, TAX = 0.001425 * 0.6, 0.003
 KEEP = NHW + NHR + 60   # 快取保留天數
+VOL_TGT, VOL_N, VOL_THR = 0.40, 63, 0.05   # 波動控制：目標年化波動、回看天數、調整門檻
+SEED = Path(__file__).resolve().parent / "momo_vol_seed.json"   # 回測（試行規則）2026-09-03～12-03 每日報酬，補試行前的波動
 
 
 def _load(p: Path, default=None):
@@ -268,6 +275,43 @@ def step(state: dict, d: str, q: dict, ti: int, px: dict, mk: dict) -> dict:
     return ev
 
 
+def last_wd(d: str) -> bool:
+    """這週最後一個交易日？"""
+    return _wk(next_td(d)) != _wk(d)
+
+
+def vol_est(state: dict) -> tuple[float | None, float]:
+    """(策略近 63 日年化波動, 建議股票部位)"""
+    v = state.get("vol") or {}
+    nav = [x[1] for x in state["nav"]]
+    rets = [x[1] for x in v.get("seed", [])] + [nav[i] / (nav[i - 1] if i else 1.0) - 1 for i in range(len(nav))]
+    if len(rets) < VOL_N:
+        return None, v.get("w", 1.0)
+    sd = st.pstdev(rets[-VOL_N:]) * 245 ** 0.5
+    return sd, (min(1.0, VOL_TGT / sd) if sd > 0 else 1.0)
+
+
+def vol_step(state: dict, d: str, ev: dict):
+    """波動控制：先用今天的部位算淨值，週末最後一個交易日收盤決定下週部位"""
+    v = state.setdefault("vol", {})
+    if "seed" not in v:
+        sd = _load(SEED, []) or []
+        v.update(seed=[x for x in sd if x[0] < state["start"]][-(VOL_N - 1):], w=1.0, nav=[], adj=[])
+    nav = state["nav"]
+    r = nav[-1][1] / (nav[-2][1] if len(nav) > 1 else 1.0) - 1
+    w = v["w"]
+    val = (v["nav"][-1][1] if v["nav"] else 1.0) * (1 + w * r)
+    sd, nw = vol_est(state)
+    ev["vol"] = {"w": w, "sd": sd, "nw": nw, "adj": False}
+    if last_wd(d) and sd is not None and abs(nw - w) >= VOL_THR:
+        val *= 1 - abs(nw - w) * (FEE + (FEE + TAX)) / 2   # 調整的那部分付半邊成本（和回測一樣）
+        v["w"] = nw
+        v["adj"].append([d, round(w, 3), round(nw, 3), round(sd, 4)])
+        ev["vol"]["adj"] = True
+    v["nav"].append([d, round(val, 5)])
+    ev["vol"]["nav"] = val
+
+
 def card(state: dict, ev: dict, q: dict, dry: bool):
     from line_flex import Msg
     d = ev["date"]
@@ -277,9 +321,17 @@ def card(state: dict, ev: dict, q: dict, dry: bool):
     nxt = fmt(d1) + " 開盤" if d1 else nxt
     title = ("【測試】" if dry else "") + ("🚀 動能輪動（試行）週檢查" if ev["check"] else "🚀 動能輪動（試行）")
     nav0 = state["nav"][0][1] if state["nav"] else 1
-    m = Msg(title, f"{d[5:].replace('-', '/')} 收盤・紙上投組淨值 {ev['nav'] / nav0 * 100 - 100:+.1f}%（{state['nav'][0][0][5:].replace('-', '/')} 起）", accent="#7C3AED")
+    vo = ev.get("vol") or {}
+    m = Msg(title, f"{d[5:].replace('-', '/')} 收盤・淨值（含波動控制）{vo.get('nav', 1) * 100 - 100:+.1f}%・滿倉版 {ev['nav'] / nav0 * 100 - 100:+.1f}%"
+                   f"（{state['nav'][0][0][5:].replace('-', '/')} 起）", accent="#7C3AED")
     m.line("✅ 規則：最近 5 天創一年新高、站上 50 日線、20 日均成交 ≥ 1 億的股票，依 20 日漲幅排名，持有前 5 名；"
-           f"持有滿 {H} 天或每週二檢查掉出前 {K} 名就賣；加權和櫃買都在季線上才買新股（跌破不強制賣）；收盤決定、{nxt}成交", bold=True)
+           f"持有滿 {H} 天或每週二檢查掉出前 {K} 名就賣；加權和櫃買都在季線上才買新股（跌破不強制賣）；收盤決定、{nxt}成交；"
+           f"波動控制：股票部位＝40% ÷ 策略近 63 日年化波動（最多 100%），每週最後一個交易日收盤調整", bold=True)
+    if vo:
+        w_now = (state.get("vol") or {}).get("w", 1.0)
+        sdtxt = f"近 63 日年化波動 {vo['sd'] * 100:.0f}%" if vo.get("sd") is not None else "波動資料不足"
+        m.kv("股票部位", f"{w_now * 100:.0f}%（{sdtxt}；每檔＝淨值 × {w_now * 100:.0f}% ÷ {N}）",
+             color="#DC2626" if vo.get("adj") else None)
     tw, ot = ev["tw"], ev["otc"]
     if tw and ot:
         f = lambda x: f"{x[0]:,.0f}（季線 {x[1]:,.0f}，{'上' if x[0] > x[1] else '下'}）"  # noqa: E731
@@ -289,6 +341,8 @@ def card(state: dict, ev: dict, q: dict, dry: bool):
     todo = [f"賣 {(q.get(x['code']) or [x['code']])[0]}" for x in ev["sells"]]
     if ev["bull"] and ev["free"] > 0:
         todo += [f"買 {(q.get(b['code']) or [b['code']])[0]}" for b in ev["buys"][:ev["free"]]]
+    if vo.get("adj"):
+        todo.append(f"波動控制：股票部位 {vo['w'] * 100:.0f}% → {vo['nw'] * 100:.0f}%（每檔持股{'減' if vo['nw'] < vo['w'] else '加'}到淨值 × {vo['nw'] * 100:.0f}% ÷ {N}）")
     m.section(f"📋 {nxt}要做")
     if todo:
         m.line("、".join(todo), bold=True)
@@ -325,11 +379,14 @@ def card(state: dict, ev: dict, q: dict, dry: bool):
         m.line("開盤漲停買不到就換備位；每檔資金＝總淨值 ÷ 5", color="#64748B")
     elif ev["free"] > 0 and not ev["bull"]:
         m.line(f"有 {ev['free']} 個空位，但大盤不是多頭 → 不買", color="#64748B")
+    if pre.get("volchk"):
+        m.section(f"🔔 預告：{fmt(d1)} 收盤調整波動控制部位")
+        m.line(f"・照今天的資料估：股票部位 {pre['volchk'][0] * 100:.0f}% → {pre['volchk'][1] * 100:.0f}%，{fmt(d2)} 開盤調整")
     if pre.get("exp") or pre.get("drop") or pre.get("chk"):
         m.section(f"🔔 預告：{fmt(d2)} 開盤可能要做")
         for c in pre["exp"]:
             m.line(f"・{state['pos'][c]['name']} {c}：{fmt(d1)} 收盤持有滿 {H} 天 → {fmt(d2)} 開盤賣（確定）")
-        if pre["chk"]:
+        if pre.get("chk"):
             m.line(f"・{fmt(d1)} 收盤週檢查" + ("：目前掉出前 20 名的持股，明天收盤還在 20 名外就賣" if pre["drop"] else "：目前持股都在前 20 名內"))
             for x in pre["drop"]:
                 m.line(f"　{state['pos'][x['code']]['name']} {x['code']}（今天{'第 ' + str(x['rank']) + ' 名' if x['rank'] else '已不符合資格'}）")
@@ -344,7 +401,8 @@ def card(state: dict, ev: dict, q: dict, dry: bool):
     tr = state["trades"]
     if tr:
         m.kv("試行累計", f"{len(tr)} 筆・勝率 {sum(t['ret'] > 0 for t in tr) / len(tr) * 100:.0f}%・每筆平均 {st.mean(t['ret'] for t in tr):+.1f}%")
-    m.note("回測 2012～2026：週二檢查年化 +44%、最大回撤 −54%、夏普 1.19；檢查日改週一～週五年化 +29～+44%（中位 +39%）、回撤 −38～−54%；"
+    m.note("加 40% 波動控制回測：年化 +39%、最大回撤 −39%、夏普 1.20（不控制 +44%／−54%／1.19）。"
+           "回測 2012～2026：週二檢查年化 +44%、最大回撤 −54%、夏普 1.19；檢查日改週一～週五年化 +29～+44%（中位 +39%）、回撤 −38～−54%；"
            "同一批股票隨機挑約 +16%。平均抱 10 天、9 成是週檢查掉出前 20 換掉；單筆勝率 4 成多，靠少數大賺撐起來；不設停損（回測加固定／移動停損都變差）；"
            "有存活者偏差，實際會比較差。紙上試行、不會下單")
     return m
@@ -380,12 +438,19 @@ def main():
     for d, j in todo:
         ev = step(state, d, j["q"], idx[d], px, mk)
         ev["ti"] = idx[d]
+        vol_step(state, d, ev)
         state["lastRun"] = d
         print(f"{d}：淨值 {ev['nav']:.4f}，持股 {len(state['pos'])}，賣 {[s['code'] for s in ev['sells']]}，買 {[b['code'] for b in ev['buys'][:ev['free']]]}"
               f"{'（週檢查）' if ev['check'] else ''}{'' if ev['bull'] else '（非多頭）'}")
     first = len(state["nav"]) == len(todo)
     pre = ev.get("pre") or {}
+    if pre.get("d1") and last_wd(pre["d1"]) and not last_wd(ev["date"]):   # 明天是週末前最後一天 → 預告部位
+        sd, nw = vol_est(state)
+        w = (state.get("vol") or {}).get("w", 1.0)
+        if sd is not None and abs(nw - w) >= VOL_THR:
+            pre["volchk"] = (w, nw)
     act = (ev["check"] or ev["sold"] or ev["filled"] or ev["sells"] or (ev["buys"] and ev["free"] > 0) or first
+           or (ev.get("vol") or {}).get("adj") or pre.get("volchk")
            or pre.get("exp") or pre.get("drop") or (pre.get("chk") and (state["pos"] or ev["bull"])))
     if act:
         m = card(state, ev, days[-1][1]["q"], a.dry_run)

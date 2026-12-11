@@ -3,7 +3,7 @@
 新研究範本：複製成 scripts/research_<代號>.py，照 docs/BACKTEST_SOP.md 的順序填
 
 步驟（不要跳）：
-  1 先填 SPEC（假設、規則、資料、樣本內切點 is_end、參數範圍 grid）→ commit，之後 is_end 不能動
+  1 先填 SPEC（交易想法 idea、經濟意涵 economics、假設、規則、資料、樣本內切點 is_end、參數範圍 grid）→ commit，之後 is_end 不能動
   2 寫 run(params, cost_mult=1.0, seed=None) → bt.Result
        訊號只能用「當時已經知道」的資料（收盤後才知道的，最快隔天開盤成交）
        成本一律 bt.costs.cost(SPEC.cost, cost_mult)；成交規則用 bt.fills（漲停買不到、跳空停損用開盤價）
@@ -25,7 +25,9 @@ SPEC = Spec(
     id="template",
     name="範本策略",
     kind="swing",                                   # daytrade／swing／rotation／futures／asset
-    hypothesis="（為什麼會賺錢：誰在犯錯、什麼結構性原因）",
+    idea="（交易想法，白話：看到什麼現象、打算怎麼交易）",
+    economics="（經濟意涵：誰在虧錢給你、為什麼不會馬上被套利掉、什麼情況會失效）",
+    hypothesis="（一句話：上面兩項的濃縮）",
     universe="（例：普通股、股價 ≥ 10、20 日均成交 ≥ 1 億）",
     entry="（例：收盤創 60 日新高，隔天開盤買）",
     exit="（例：持有 10 天或跌破 20 日線）",

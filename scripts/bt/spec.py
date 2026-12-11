@@ -32,6 +32,8 @@ class Spec:
     parts: list = field(default_factory=list)   # 子期間 [(名稱, 起日, 迄日)]；空＝自動
     oos_clean: bool = True       # 樣本外真的沒看過？（看過全期結果才定規則 → False，報告會註明，實盤試行才算真正樣本外）
     notes: list[str] = field(default_factory=list)
+    idea: str = ""               # 交易想法：看到什麼現象、打算怎麼交易（一般人聽得懂的白話）
+    economics: str = ""          # 經濟意涵：誰在虧錢給你、為什麼不會馬上被套利掉、什麼情況會失效
 
 
 @dataclass
