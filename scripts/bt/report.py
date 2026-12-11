@@ -1,7 +1,7 @@
 """
 制式報告（AGENTS.md「策略研究與回測回報規則」的順序）：
-  1 結論 → 2 關鍵數值表 → 3 回測框架與資料檢核 → 4 驗證結果（樣本內外、子期間、成本、參數、隨機、滾動、門檻）
-  → 5 十個優化點（沒測的標「未測」）→ 6 應用與歷史案例
+  1 結論 → 2 關鍵數值表 → 3 交易想法與經濟意涵 → 4 交易策略框架、資料時長與資料檢核
+  → 5 驗證結果（樣本內外、子期間、成本、參數、隨機、滾動、門檻）→ 6 十個優化點（沒測的標「未測」）→ 7 應用與歷史案例
 輸出：docs/research/<id>.md、data/research/reports/<id>.json，並登記到 data/research/registry.json
 """
 from __future__ import annotations
@@ -52,8 +52,15 @@ def build(out: dict, conclusion: str, optimizations: list[tuple[str, str]], appl
           f"| 年化報酬 | {_p(annual(f))} |",
           f"| 每年筆數 | {_p(f.get('perYear'), 0, '', False)}（共 {t.get('n', '不知道')} 筆） |",
           f"| 逐年報酬 | {yr or '不知道'} |", ""]
-    L += ["## 3. 回測框架與資料檢核", "",
-          f"- 假設：{sp['hypothesis']}",
+    yrs = f.get("years")
+    if yrs is None and f.get("from") and f.get("to"):
+        yrs = (date.fromisoformat(f["to"]) - date.fromisoformat(f["from"])).days / 365.25
+    L += ["## 3. 交易想法與經濟意涵", "",
+          f"- **交易想法**：{sp.get('idea') or '不知道（沒寫）'}",
+          f"- **經濟意涵**：{sp.get('economics') or '不知道（沒寫）'}",
+          f"- **一句話假設**：{sp['hypothesis']}", ""]
+    L += ["## 4. 交易策略框架、資料時長與資料檢核", "",
+          f"- 資料時長：{f.get('from', sp['start'])}～{f.get('to', '不知道')}" + (f"（約 {yrs:.1f} 年）" if yrs else ""),
           f"- 標的：{sp['universe']}",
           f"- 進場：{sp['entry']}；出場：{sp['exit']}；部位：{sp['sizing']}",
           f"- 期間：{f.get('from', sp['start'])}～{f.get('to', '不知道')}；樣本內 ≤ {sp['is_end']}、之後樣本外"
@@ -64,7 +71,7 @@ def build(out: dict, conclusion: str, optimizations: list[tuple[str, str]], appl
           f"- 偏差：{survivorship or '不知道'}",
           f"- 實盤／重播比對：{live_check or '沒有'}",
           f"- 參數：{json.dumps(sp['params'], ensure_ascii=False)}", ""]
-    L += ["## 4. 驗證結果", "", "| 區段 | 年化 | 夏普 | 最大回撤 | 筆數 | 每筆平均 |", "|---|---|---|---|---|---|",
+    L += ["## 5. 驗證結果", "", "| 區段 | 年化 | 夏普 | 最大回撤 | 筆數 | 每筆平均 |", "|---|---|---|---|---|---|",
           _row(f"樣本內（≤ {sp['is_end']}）", S["is"]), _row("樣本外", S["oos"])]
     for k, v in (S.get("parts") or {}).items():
         L.append(_row(f"子期間 {k}", v))
@@ -84,12 +91,12 @@ def build(out: dict, conclusion: str, optimizations: list[tuple[str, str]], appl
         L.append(f"| {c['name']} | {'✅' if c['ok'] else '❌' if c['ok'] is False else '未測'} | {c['detail']} |")
     for k, why in (out.get("untested") or {}).items():
         L.append(f"| {k} | 未測 | {why} |")
-    L += ["", "## 5. 10 個優化點", ""]
+    L += ["", "## 6. 10 個優化點", ""]
     opts = list(optimizations)
     while len(opts) < 10:
         opts.append(("（待補）", "未測"))
     L += [f"{i}. {a}：{b}" for i, (a, b) in enumerate(opts[:10], 1)]
-    L += ["", "## 6. 怎麼應用、歷史案例", "", application, ""]
+    L += ["", "## 7. 怎麼應用、歷史案例", "", application, ""]
     L += [f"- {c}" for c in (cases or ["不知道（沒有整理）"])]
     L += ["", f"上線狀態：{sp['live'] or '未上線'}", ""]
     return "\n".join(L)

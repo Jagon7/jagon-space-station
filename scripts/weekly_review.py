@@ -89,7 +89,7 @@ def live(a: str, b: str) -> dict:
                   "d60": _stat([v[key]["pts"] for d, v in sorted(sj.items())[-60:] if (v.get(key) or {}).get("pts")])}
     for k, (nm, f) in EXTRA.items():
         doc = _load(ROOT / "data" / "strategy" / f, {}) or {}
-        nav = doc.get("nav") or []
+        nav = (doc.get("vol") or {}).get("nav") or doc.get("nav") or []   # 動能輪動：用含 40% 波動控制的淨值（2026-12-12 起）
         nav = nav if isinstance(nav, list) else sorted(nav.items())
         before = [x for x in nav if x[0] < a]
         inwk = [x for x in nav if a <= x[0] <= b]

@@ -468,7 +468,7 @@
    "oosSharpe": 1.1451826043671929,
    "script": "scripts/research_momo_sop.py",
    "doc": "docs/research/momo_rotation.md",
-   "live": "試行中（scripts/momo_rotation_live.py，平日收盤後 Telegram）",
+   "live": "試行中（scripts/momo_rotation_live.py，2026-12-12 起加 40% 波動控制，平日收盤後 Telegram）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,

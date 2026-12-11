@@ -46,7 +46,7 @@ SPEC = Spec(
           "mkt": ["block", "exit", "none"], "vol": [0, 0.3, 0.4], "ens": [0, 1]},
     cost="stock_swing",
     capital_note="5 檔、每檔約總資金 1/5",
-    live="試行中（scripts/momo_rotation_live.py，平日收盤後 Telegram）",
+    live="試行中（scripts/momo_rotation_live.py，2026-12-12 起加 40% 波動控制，平日收盤後 Telegram）",
     script="scripts/research_momo_sop.py",
     oos_clean=False,
     notes=["規則是看過 2012～2026 全期、跑過五輪參數才定的 → 樣本外不乾淨，以實盤試行紀錄為準",
