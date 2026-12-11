@@ -8,7 +8,7 @@ type MenuItem = { label: string; href: string; badge?: string };
 type NavItem  = { label: string; href?: string; children?: MenuItem[] };
 
 const navItems: NavItem[] = [
-  { label: "任務首頁", href: "/" },
+  { label: "首頁", href: "/" },
   {
     label: "即時戰情",
     children: [
@@ -74,7 +74,7 @@ const navItems: NavItem[] = [
     ],
   },
   {
-    label: "籌碼雷達",
+    label: "籌碼",
     children: [
       { label: "融資融券", href: "/margin" },
       { label: "券差偵察", href: "/short" },
@@ -86,7 +86,7 @@ const navItems: NavItem[] = [
       { label: "ETF 持股",       href: "/etf-flow" },
     ],
   },
-  { label: "情報截收", href: "/announcements" },
+  { label: "情報", href: "/announcements" },
   { label: "自選股", href: "/watchlist" },
   { label: "個股查詢", href: "/search" },
   { label: "資料健檢", href: "/health" },
@@ -157,13 +157,13 @@ export default function Navbar() {
                 {item.children ? (
                   <button
                     onClick={() => setOpenMenu(openMenu === item.label ? null : item.label)}
-                    className="flex items-center gap-1 px-3 py-1.5 text-sm text-slate-400 hover:text-white transition-colors rounded-md hover:bg-white/5"
+                    className="flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-sm text-slate-400 hover:text-white transition-colors rounded-md hover:bg-white/5"
                   >
                     {item.label}
                     <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openMenu === item.label ? "rotate-180" : ""}`} />
                   </button>
                 ) : (
-                  <Link href={item.href!} className="px-3 py-1.5 text-sm text-slate-400 hover:text-white transition-colors rounded-md hover:bg-white/5 block">
+                  <Link href={item.href!} className="whitespace-nowrap px-3 py-1.5 text-sm text-slate-400 hover:text-white transition-colors rounded-md hover:bg-white/5 block">
                     {item.label}
                   </Link>
                 )}
@@ -176,7 +176,7 @@ export default function Navbar() {
           <div className="hidden md:flex items-center gap-3">
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[#4f8cff]/20 bg-[#4f8cff]/5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#4f8cff] animate-pulse" />
-              <span className="text-[11px] text-[#4f8cff] font-mono tracking-wide">訊號接收中</span>
+              <span className="whitespace-nowrap text-[11px] text-[#4f8cff] font-mono tracking-wide">訊號接收中</span>
             </div>
           </div>
 

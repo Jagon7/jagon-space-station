@@ -431,6 +431,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dm_dual_stocks": {
+   "name": "雙動能・台股完整版（0050 絕對動能＋個股 12 個月相對動能）",
+   "kind": "rotation",
+   "verdict": "不建議",
+   "date": "2026-12-11",
+   "sharpe": 0.32512347025030985,
+   "ann": 5.369279294442264,
+   "mdd": -64.04450439839833,
+   "n": 349,
+   "oosSharpe": 0.5286448071614127,
+   "script": "scripts/research_dm_dual_stocks.py",
+   "doc": "docs/research/dm_dual_stocks.md",
+   "live": "未上線（研究；現行試行是 dual_momentum_vol）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
