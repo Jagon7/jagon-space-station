@@ -33,6 +33,8 @@ N_DAILY, N_RANK = 60, 100
 
 def _pct_rank(xs: list[float], v: float) -> float | None:
     xs = [x for x in xs if x is not None]
+    if v is None:   # 當天缺值（例：上櫃融資資料還沒出來）→ 不排名，不要讓整個 build 掛掉
+        return None
     return round(sum(x <= v for x in xs) / len(xs) * 100) if xs else None
 
 
