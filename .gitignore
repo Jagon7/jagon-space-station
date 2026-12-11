@@ -57,3 +57,6 @@ data/research/theme_px.json.gz
 data/research/momo_px.json.gz
 data/research/dm_assets.json
 data/research/dm_live.json
+
+# 研究用價格快取（scripts/research_px.py）
+/data/research/px_cache.npz
