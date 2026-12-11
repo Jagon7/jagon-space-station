@@ -109,7 +109,7 @@ def sw_sim(sig: np.ndarray, score: np.ndarray, H: int = 5, N: int = 10, cost_mul
     """sig[t,j]：第 t 天收盤成立；N 個等權格子，複利；stop：進場價 −x（碰到低點就出，跳空穿過用開盤）；gate[t]：False 的日子不開新倉
     entry="open"：t+1 開盤買（還原價），第 1 天＝t+1；entry="close"：t 收盤集合競價買（收盤漲停排不到 → 不買），第 1 天＝t+1
     exit="close"：第 H 天收盤賣；exit="open"：第 H 天開盤賣（隔日沖 H=1：買在收盤、隔天開盤賣）"""
-    O, H_, L, A, K, BAD = G["O"], G["H"], G["L"], G["A"], G["K"], G["BAD"]
+    O, L, A, K, BAD = G["O"], G["L"], G["A"], G["K"], G["BAD"]
     F = feats()
     with np.errstate(invalid="ignore"):
         Oa, La = O * K, L * K
