@@ -3,7 +3,7 @@
 每週復盤檢討（每週六）：上線中的每個策略一份報告 → 網頁「復盤檢討」（/weekly-review）＋Telegram＋docs/research/weekly/<日期>.md
 
 每個策略：
-  ① 打了什麼標的：當週實盤（推播後的實際結果：當沖 journal、台指期 journal、雙動能／輪動換股）＋同一套規則重播的當週交易
+  ① 打了什麼標的：當週實盤（推播後的實際結果：當沖 journal、台指期 journal、動能輪動換股）＋同一套規則重播的當週交易
   ② 績效：當週筆數、每筆平均、勝率、合計；近 60 天、近 250 天、全期的夏普與最大回撤 DD（research_live_sop 同一套規則重播）
   ③ 怎麼改善（規則式診斷，依據都寫出來）：
        近 60 天每筆比全期低 2 個標準誤以上 → ⚠ 偏離；近 60 天夏普 < 0；當週停損比例比全期高 15 個百分點以上；
@@ -31,7 +31,7 @@ DOC = ROOT / "docs" / "research" / "weekly"
 
 # 重播策略 ↔ 實盤紀錄的鍵
 LIVE_KEY = {"g85": "g85", "dtFade": "dtFade", "luLock": "luLock", "gWeak": "gWeak", "txRegime": "txRegime", "txTrial": "txTrial", "txRebound": "txRebound"}
-EXTRA = {"dualMomentum": ("雙動能・波動控制", "dual_momentum_live.json"), "momoRotation": ("動能輪動（試行）", "momo_rotation_live.json")}
+EXTRA = {"momoRotation": ("動能輪動（試行）", "momo_rotation_live.json")}   # 雙動能 2026-12-12 取消
 
 
 def _load(p: Path, d=None):
@@ -236,7 +236,7 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
         L = lv.get(k) or {}
         imp = ["淨值紀錄不到一週，還不能檢討"] if L.get("weekRet") is None else [f"當週淨值 {L['weekRet']:+.2f}%"]
         reps.append({"key": k, "name": nm_, "kind": "rotation", "status": "試行", "live": L, "replay": None, "improve": imp,
-                     "optimize": ["參數檢討看季度重算（docs/research/dual_momentum_vol.md），每週只看執行"]})
+                     "optimize": ["參數檢討看 docs/research/momo_rotation.md（SOP 重算），每週只看執行"]})
     return reps
 
 

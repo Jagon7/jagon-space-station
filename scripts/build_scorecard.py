@@ -74,7 +74,8 @@ def build(data_dir: Path, public_dir: Path):
                  "main": c.get("main"), "top1": c.get("top1"), "score": c.get("score"), "stop": c.get("stop")} for c in lu.get("cand", [])]
     doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "rows": rows,
            "luLock": {"next": lu.get("next"), "asof": lu.get("asof"), "params": lu.get("params"), "cand": cand},
-           "removed": [{"name": "高週轉＋漲停放空（tvLimit）", "date": "2026-12-06", "why": "全期夏普 0.27、最大回撤 −68%，使用者決定刪除"}]}
+           "removed": [{"name": "高週轉＋漲停放空（tvLimit）", "date": "2026-12-06", "why": "全期夏普 0.27、最大回撤 −68%，使用者決定刪除"},
+                       {"name": "雙動能・波動控制（試行）", "date": "2026-12-12", "why": "使用者決定取消，專注動能輪動"}]}
     (public_dir / "scorecard.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     ok = xlsx(doc, public_dir / "strategies.xlsx")
     print(f"策略總表：{len(rows)} 個策略" + ("、Excel 已產生" if ok else "、沒有 openpyxl，Excel 略過"))

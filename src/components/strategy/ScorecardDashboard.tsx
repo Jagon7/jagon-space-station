@@ -182,7 +182,7 @@ export default function ScorecardDashboard() {
       <Note>
         口徑：當沖類每筆固定 1 單位、本金＝「9 成的日子夠用」的筆數、不複利，扣成本 0.23%，停損昨收 +7.5%；波段類本金＝同時持股的 p90；
         台指期報酬與回撤都換算成當時保證金的 %。夏普＝每日報酬平均 ÷ 標準差 × √245。
-        已刪除：{data.removed.map((x) => `${x.name}（${x.date}，${x.why}）`).join("；")}。結算策略沒有回測（不知道）；動能輪動試行中，尚未用本口徑重算。
+        已刪除：{data.removed.map((x) => `${x.name}（${x.date}，${x.why}）`).join("；")}。結算策略沒有回測（不知道）；動能輪動（試行）已用本口徑重算：夏普 1.19、回撤 −53.9%（docs/research/momo_rotation.md）。
       </Note>
     </div>
   );
