@@ -3,7 +3,7 @@ import {
   TrendingUp, BarChart2, Shield, DollarSign,
   FileText, Calendar, ArrowDownUp, Zap, Activity,
   PieChart, Search, Layers, Ticket, Users,
-  UserCheck, Star, Filter, Landmark, LineChart, Globe, Newspaper, Mic, Crosshair, RotateCw, Gauge, CalendarClock, Compass,
+  UserCheck, Star, Filter, Landmark, LineChart, Globe, Newspaper, Mic, Crosshair, RotateCw, Gauge, CalendarClock,
 } from "lucide-react";
 
 const modules = [
@@ -13,13 +13,6 @@ const modules = [
     desc: "出量做多、輿情籌碼兩個策略的明日進場名單、持有中部位與到期出場，每天推播 LINE",
     href: "/strategy",
     accent: "#f05252",
-  },
-  {
-    icon: Compass,
-    title: "雙動能",
-    desc: "《雙動能投資》搬到台股＋波動控制：個股動能前 10 檔、股票比例依波動每週調整，空出的錢依資產雙動能抱美股／美債 ETF，推播 Telegram",
-    href: "/dual-momentum",
-    accent: "#38bdf8",
   },
   {
     icon: CalendarClock,
