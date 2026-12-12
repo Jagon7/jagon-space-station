@@ -116,6 +116,15 @@ class PreopenLive:
             ok = [c for c in pool if g[c] <= GAP_BUY and sim[c] > (self.limdn.get(c) or 0) * 1.005]
             ok.sort(key=lambda c: g[c])
             self.panic = [{"code": c, "gap": round(g[c], 2), "sim": sim[c], "limit": floor_tick(self.ref[c] * (1 - LIM))} for c in ok[:TOPN]]
+        SS = ctx = None
+        try:   # 因子評分（strat_score.py，2026-12-12）：恐慌開盤只排序（每組都賺）；連跌開低 < 0 分不建議（回測 < 0 分每筆 −0.17%）
+            import strat_score as SS
+            ctx = SS.Ctx(datetime.now(TPE).date().isoformat())
+            for x in self.panic:
+                x["score"] = SS.score("panic", x["code"], ctx)
+            self.panic.sort(key=lambda x: -x["score"]["score"])
+        except Exception as e:  # noqa: BLE001
+            self.log(f"恐慌開盤評分失敗：{e}")
         self.rec["panic"] = self.panic
         mcs = []
         for c, x in self.mc.items():
@@ -130,8 +139,16 @@ class PreopenLive:
                 st = "試撮 ≤ 限價 → 大概會成交"
             else:
                 st = "試撮高於限價 → 大概不會成交（不用追）"
+            sc = None
+            if SS and ctx:
+                try:
+                    sc = SS.score("mcpre", c, ctx)
+                    if sc["status"] == "no":
+                        st = f"分數 {sc['score']:+d} 低於門檻 → 建議刪單（{'・'.join(sc['parts'])}）；" + st
+                except Exception as e:  # noqa: BLE001
+                    self.log(f"連跌開低評分失敗：{e}")
             mcs.append({"code": c, "name": x.get("name"), "sim": p, "gap": None if p is None or not ref else round((p / ref - 1) * 100, 2),
-                        "limit": lim, "status": st, "tier": x.get("tier")})
+                        "limit": lim, "status": st, "tier": x.get("tier"), "score": sc})
         self.rec["mc"] = mcs
         if not self.send or (not self.panic and not mcs):
             return
@@ -144,17 +161,21 @@ class PreopenLive:
                 m.section("恐慌開盤搶反彈", f"{len(self.panic)} 檔")
                 m.line(f"✅ 進場條件：已符合（前 200 大 {share:.0%} 試撮跌 ≥ 2%，門檻 30%）→ 09:00 前掛「限價買」＝右欄（參考價 −4%）；"
                        "開盤價 ≤ 限價才用開盤價成交，沒成交就刪單不追；成交的 13:25 前賣出（當沖）", bold=True)
-                m.cols("試撮", "限價買")
                 for x in self.panic:
-                    m.stock(self.names.get(x["code"], x["code"]), x["code"], f"{x['sim']:g}（{x['gap']:+.1f}%）", f"{x['limit']:g}", color="#E5484D")
+                    r = x.get("score") or {}
+                    m.plan(self.names.get(x["code"], x["code"]), x["code"], "多（當沖）", "09:00 前掛單（開盤成交）", f"買 {x['limit']:g}（參考價 −4%）",
+                           "13:25 前", "市價賣出", "不設停損（回測不設）", score=(f"{r['score']:+d} 分".replace("-", "−") if r else ""), color="#E5484D",
+                           why=f"試撮 {x['sim']:g}（{x['gap']:+.1f}%）" + (f"・{'・'.join(r['parts'])}" if r.get("parts") else ""))
                 m.line("回測（只用前 200 大、開盤價成交、一天 5 檔，2014～2026）：每筆 +1.85%、勝率 64%、夏普 1.31；"
                        "試撮和實際開盤價的差距還在記錄，先小量", color="#64748B")
             if mcs:
                 m.section("連跌開低（昨晚名單）", f"{len(mcs)} 檔")
                 m.line("✅ 進場條件：昨晚名單已掛限價買（參考價 −4%）；試撮在跌停 → 刪單；09:00 沒成交 → 刪單", bold=True)
-                for x in mcs:
-                    m.stock(("🅰 " if x.get("tier") == "A" else "") + (x["name"] or x["code"]), x["code"],
-                            "—" if x["sim"] is None else f"{x['sim']:g}（{x['gap']:+.1f}%）", f"{x['limit']:g}", color="#16A34A", sub=x["status"])
+                for x in sorted(mcs, key=lambda x: -((x.get("score") or {}).get("score", 0))):
+                    r = x.get("score") or {}
+                    m.plan(("🅰 " if x.get("tier") == "A" else "") + (x["name"] or x["code"]), x["code"], "多（當沖）", "09:00 前已掛單", f"買 {x['limit']:g}（參考價 −4%）",
+                           "13:25 前", "市價賣出", "不設停損（回測不設）", score=(f"{r['score']:+d} 分".replace("-", "−") if r else ""), color="#16A34A",
+                           why=("試撮 —" if x["sim"] is None else f"試撮 {x['sim']:g}（{x['gap']:+.1f}%）") + f"・{x['status']}")
             m.note("只查行情，不會下單；09:00:45 會再推實際開盤價和成交狀況")
             self.send(m)
         except Exception as e:  # noqa: BLE001

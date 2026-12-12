@@ -106,11 +106,26 @@ def card(doc: dict):
     m.line("✅ 進場條件：明天 08:30～08:59 掛「限價買」＝右欄價格（昨收 −4%）→ 開盤價 ≤ 限價才會用開盤價成交；"
            "08:59 看試撮：在跌停價 → 刪單（開跌停的不做）；09:00 開盤沒成交 → 刪單，不追；成交的 13:25 前賣出（當沖）", bold=True)
     m.line("🅰 ＝融資餘額近 3 天減少 ≥ 15%（斷頭賣壓已經出來，2022 起每筆 +3.9%、勝率 65%）；其他每筆約 +0～1%", color="#0F172A")
-    m.cols("近 3 日", "限價買（開盤前）")
-    for z in sorted(cand, key=lambda z: (z["tier"] != "A", z["drop3"])):
+    try:   # 因子評分（strat_score.py，2026-12-12）：前一晚 VIX、昨天量比；< 0 分不建議（回測 < 0 分每筆 −0.17%）。VIX 要明早才知道
+        import strat_score as SS
+        ctx = SS.Ctx(nx)
+        for z in cand:
+            z["_score"] = SS.score("mcpre", z["code"], ctx)
+    except Exception as e:  # noqa: BLE001
+        print(f"連跌開低評分失敗：{e}")
+    sg = lambda n: "0" if n == 0 else f"{n:+d}".replace("-", "−")  # noqa: E731
+    for z in sorted(cand, key=lambda z: (-(z.get("_score") or {}).get("hi", 0), z["tier"] != "A", z["drop3"])):
         mc = "—" if z.get("marginChg3") is None else f"{z['marginChg3']:+.0f}%"
-        m.stock(("🅰 " if z["tier"] == "A" else "") + z["name"], z["code"], f"{z['drop3']:+.1f}%", f"{z['limit']:g}", color="#16A34A",
-                sub=f"昨收 {z['close']:g}・融資 3 日 {mc}・20 日均成交 {z['valueYi']:g} 億")
+        r = z.get("_score") or {}
+        sc = (f"{sg(r['score'])} 分" + ("⏳" if r["missing"] else "")) if r else ""
+        note = ("・".join(r["parts"]) if r.get("parts") else "") + (f"；明早 VIX ≥ 24.6 加 1、≤ 15.7 減 1（{sg(r['lo'])}～{sg(r['hi'])} 分）" if r.get("missing") else "")
+        if r.get("status") == "no":
+            note += "；低於門檻 → 不建議掛"
+        m.plan(("🅰 " if z["tier"] == "A" else "") + z["name"], z["code"], "多（當沖）", "08:30～08:59 掛單", f"買 {z['limit']:g}（昨收 −4%）", "13:25 前", "市價賣出",
+               "不設停損（回測 −5% 停損較差）", score=sc, color="#16A34A",
+               why="・".join(x for x in (f"近 3 日 {z['drop3']:+.1f}%・融資 3 日 {mc}", note) if x))
+    m.note("順位分數＝前一晚 VIX（≥ 24.6 +1、≤ 15.7 −1）、昨天量比（≤ 0.84 +1、≥ 1.73 −1）；≥ 0 分才做。回測：≥ 0 分每筆 +2.45%／+1.75%（樣本內／外）、"
+           "< 0 分 +0.04%／−0.55%")
     if doc.get("skipped"):
         m.line("處置中不列（不能現股當沖）：" + "、".join(f"{z['name']}" for z in doc["skipped"]), color="#64748B")
     bt = doc.get("backtest") or BT
