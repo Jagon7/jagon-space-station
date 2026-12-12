@@ -10,7 +10,7 @@
 優化（這次加測）：
   vol   波動控制：股票比例＝min(1, 目標 ÷ 策略近 63 日年化波動)，每週調整、差 ≥ 5 個百分點才調，調整扣 |Δw|×半邊成本
   ens   5 個檢查日分倉：資金分 5 份，各自在週一～週五檢查（消除「哪天檢查」的運氣，之前發現檢查日不同年化 +29～+52%）
-用法：python scripts/research_momo_sop.py [--extra]（--extra：另印 vol／ens 組合比較）
+用法：python scripts/research_momo_sop.py [--extra|--md]（--extra：另印 vol／ens 組合比較；--md：用存好的結果重新產生報告）
 """
 from __future__ import annotations
 
@@ -31,6 +31,12 @@ SPEC = Spec(
     id="momo_rotation",
     name="動能輪動（創新高＋20 日漲幅前 5 檔，週二換股）",
     kind="rotation",
+    idea="每週找最近 5 天內創一年新高、站在 50 日線上的股票，依近 20 天漲幅排名，買最強的 5 檔；抱滿 20 天、或掉出前 20 名就換；"
+         "加權和櫃買都在季線上才買新股；策略波動太高時等比例減碼（40% 目標波動）。",
+    economics="動能（強者恆強）是全世界股市最穩定的異常報酬之一：投資人對好消息反應不足（分析師、法人慢慢上修），追高的資金又把趨勢延續。"
+              "誰給你錢：太早賣出強勢股的人（賺了就想賣的處分效應），以及後來才追進的資金。為什麼沒被套利掉：動能在空頭反轉時會大崩"
+              "（2022、2023-01 回撤 −54%），換手成本高（證交稅 0.3%），大資金在中小型動能股進出困難。什麼情況會失效：大盤反轉向下、"
+              "急殺後的反彈期（過去的弱勢股反而漲最多）→ 所以加大盤季線濾網與波動控制。",
     hypothesis="創新高、短期最強的股票在之後幾週續強（動能／反應不足）；換到更強的股票讓資金一直放在動能最強處（Minervini 買高賣更高）",
     universe="普通股（4 碼）、收盤 ≥ 10 元、20 日均成交 ≥ 1 億；資格：近 5 天內收盤創 250 日新高且在 MA50 上",
     entry="依近 20 日漲幅排名，有空位且加權、櫃買都在季線上 → 買排名最高、還沒持有的；隔天開盤成交",
@@ -146,7 +152,14 @@ def main():
     if "--extra" in sys.argv:
         print("\n".join(extra()))
         return
-    out = run_pipeline(SPEC, run, n_random=5, walk_forward=False)
+    import json
+    rp = report.DATA / "research" / "reports" / f"{SPEC.id}.json"
+    if "--md" in sys.argv and rp.exists():
+        out = json.loads(rp.read_text(encoding="utf-8"))
+        out["spec"] = SPEC.__dict__
+        _prep()
+    else:
+        out = run_pipeline(SPEC, run, n_random=5, walk_forward=False)
     dc, sv = data_check()
     md = report.build(out, conclusion=CONCL, optimizations=OPT, application=APP, cases=CASES, data_check=dc, survivorship=sv,
                       live_check=LIVE_CHECK)
@@ -167,6 +180,11 @@ OPT = [
     ("5 個檢查日分倉（資金分 5 份，各在週一～週五檢查）", "+39.1%／1.14／−41.7%；加 40% 波動控制 +35.2%／1.13／−32.6%"),
     ("停損（固定 −7%～−20%、移動 −10%～−20%）", "都變差（research_momo_rotation 第五輪）"),
     ("收盤買、隔天開盤賣（吃隔夜漲幅）", "前次研究 8 組有 6 組變好、平均 +3 個百分點；未用 SOP 重測"),
+    ("前一天加權跌 ≥ 1% 不買新股（第二輪新想法）", "未測（當沖空單發現大跌後隔天的開高最容易回落；動能股隔天開盤買可能也買在反彈高點）"),
+    ("同產業最多 2 檔（第二輪新想法）", "未測（2026 年持股常集中在 AI 供應鏈，族群一起回檔時回撤放大）"),
+    ("用台指期避險取代賣股票的波動控制（第二輪新想法）", "未測（波動太高時放空台指期，不用賣股票、省證交稅 0.3%）"),
+    ("排除前一天融資買進佔成交 ≥ 15% 的（第二輪新想法）", "未測（當沖空單發現散戶融資追進的強勢股比較會續漲，對做多可能反而是加分，要實測）"),
+    ("13:25 用盤中價排名、收盤買（不等隔天開盤）", "未測（同第 10 點，要 1 分 K 或 13:25 快照）"),
 ]
 APP = ("維持現行試行規則（平日收盤後 Telegram，週二檢查換股），建議加上波動控制："
        "每週最後一個交易日收盤，算紙上投組近 63 日年化波動，股票比例＝min(100%, 40% ÷ 波動)，和現在差 ≥ 5 個百分點才等比例加減碼。"
