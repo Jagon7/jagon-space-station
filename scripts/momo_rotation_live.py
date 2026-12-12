@@ -330,7 +330,9 @@ def card(state: dict, ev: dict, q: dict, dry: bool):
     if vo:
         w_now = (state.get("vol") or {}).get("w", 1.0)
         sdtxt = f"近 63 日年化波動 {vo['sd'] * 100:.0f}%" if vo.get("sd") is not None else "波動資料不足"
-        m.kv("股票部位", f"{w_now * 100:.0f}%（{sdtxt}；每檔＝淨值 × {w_now * 100:.0f}% ÷ {N}）",
+        held = len(state["pos"])
+        now_txt = f"目前持有 {held} 檔、實際股票部位約 {held * w_now / N * 100:.0f}%" if held else "目前空手（實際股票部位 0%）"
+        m.kv("波動控制", f"部位上限 {w_now * 100:.0f}%（{sdtxt}；每檔買進金額＝淨值 × {w_now * 100:.0f}% ÷ {N}）；{now_txt}",
              color="#DC2626" if vo.get("adj") else None)
     tw, ot = ev["tw"], ev["otc"]
     if tw and ot:
