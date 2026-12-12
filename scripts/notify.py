@@ -1106,7 +1106,7 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
                "點火時族群通常已離低點漲約 5 成，是「題材成形」的確認，不是最低點；個股進場再看 EP／突破。🆕＝個股今天創 60 日新高")
     print(m.text())
     if not dry:
-        send(m)
+        send_telegram(m)   # 策略推播一律 Telegram（2026-12-12：11/13「資訊安全」點火走 LINE 批次，使用者沒看到）
     return 0
 
 
@@ -2165,7 +2165,7 @@ def new_high_alert(dry: bool, force: bool = False) -> int:
     print(m.text())
     if dry:
         return 0
-    if not send(m):
+    if not send_telegram(m):   # 策略推播一律 Telegram（2026-12-12）
         print("（沒有設定任何推播管道，只印出內容）")
     if not force:
         NEWHIGH_STATE.parent.mkdir(parents=True, exist_ok=True)

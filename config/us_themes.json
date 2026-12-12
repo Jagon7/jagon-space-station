@@ -204,20 +204,39 @@
   },
   {
    "id": "software",
-   "name": "軟體／資安",
+   "name": "軟體／SaaS",
    "tickers": [
     "CRM",
     "NOW",
     "PLTR",
     "SNOW",
     "DDOG",
-    "CRWD",
-    "PANW"
+    "ADBE",
+    "INTU"
    ],
    "tw": [
     "應用軟體",
-    "資訊安全",
     "雲端科技"
+   ]
+  },
+  {
+   "id": "cyber",
+   "name": "資安",
+   "tickers": [
+    "CRWD",
+    "PANW",
+    "FTNT",
+    "ZS",
+    "NET",
+    "OKTA",
+    "CYBR",
+    "S",
+    "BUG",
+    "CIBR",
+    "HACK"
+   ],
+   "tw": [
+    "資訊安全"
    ]
   },
   {
