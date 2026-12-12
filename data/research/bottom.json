@@ -1522,7 +1522,7 @@
   "z20": -1.6,
   "bias20": -6.62,
   "streak": 1,
-  "volx": null,
+  "volx": 0.74,
   "upDay": false,
   "keyRev": false,
   "aboveMa5": false,
