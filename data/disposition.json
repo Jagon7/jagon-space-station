@@ -12,6 +12,36 @@
       "market": "上櫃"
     },
     {
+      "code": "2485",
+      "name": "兆赫",
+      "count": 1,
+      "condition": "連續三次及當日沖銷標準",
+      "period": "115/12/04～115/12/14",
+      "endDate": "2026-12-14",
+      "announceDate": "115/12/03",
+      "market": "上市"
+    },
+    {
+      "code": "6272",
+      "name": "驊陞",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/08～115/12/14",
+      "endDate": "2026-12-14",
+      "announceDate": "115/12/07",
+      "market": "上市"
+    },
+    {
+      "code": "8466",
+      "name": "美吉吉-KY",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/08～115/12/14",
+      "endDate": "2026-12-14",
+      "announceDate": "115/12/07",
+      "market": "上市"
+    },
+    {
       "code": "3529",
       "name": "力旺",
       "count": 4,
@@ -52,6 +82,16 @@
       "market": "上櫃"
     },
     {
+      "code": "6213",
+      "name": "聯茂",
+      "count": 1,
+      "condition": "連續三次及當日沖銷標準",
+      "period": "115/12/08～115/12/16",
+      "endDate": "2026-12-16",
+      "announceDate": "115/12/07",
+      "market": "上市"
+    },
+    {
       "code": "6590",
       "name": "普鴻",
       "count": 5,
@@ -80,6 +120,16 @@
       "endDate": "2026-12-17",
       "announceDate": "115/12/10",
       "market": "上櫃"
+    },
+    {
+      "code": "3051",
+      "name": "力特",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/14～115/12/18",
+      "endDate": "2026-12-18",
+      "announceDate": "115/12/11",
+      "market": "上市"
     },
     {
       "code": "5490",

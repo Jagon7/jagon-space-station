@@ -31,10 +31,10 @@
       "openPrice": 53.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": 540,
+      "instiTrust": 0,
+      "instiDealer": -4,
+      "instiTotal": 537,
       "reason": ""
     },
     {
@@ -103,10 +103,10 @@
       "openPrice": 90.7,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -40,
+      "instiTrust": 0,
+      "instiDealer": -8,
+      "instiTotal": -48,
       "reason": "資訊服務族群同步漲停（4 檔）"
     },
     {
@@ -139,10 +139,10 @@
       "openPrice": 13.25,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -269,
+      "instiTrust": 0,
+      "instiDealer": -11,
+      "instiTotal": -280,
       "reason": "新藥／生技進展"
     },
     {
@@ -157,10 +157,10 @@
       "openPrice": 102.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": null,
-      "instiTrust": null,
-      "instiDealer": null,
-      "instiTotal": null,
+      "instiForeign": -20,
+      "instiTrust": 0,
+      "instiDealer": 0,
+      "instiTotal": -20,
       "reason": "營收成長"
     },
     {
