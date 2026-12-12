@@ -1146,6 +1146,15 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
     g85_alert(dry, eve=True)
     turnover_alert(dry, eve=True)
     theme_ignite_alert(dry, force=force)
+    try:   # 連跌後開低搶反彈（開盤前掛單版，試行）：前一晚給名單、明早開盤前掛限價（scripts/margincall_pre.py）
+        import margincall_pre
+        mc = margincall_pre._load(margincall_pre.OUT, {}) or {}
+        if mc.get("next") == today or force:
+            margincall_pre.alert(dry)
+        else:
+            print(f"連跌開低名單是 {mc.get('next')} 的，不是 {today}，不發")
+    except Exception as e:  # noqa: BLE001
+        print(f"連跌開低名單推播失敗：{e}")
     if not dry and not force:
         state["sent"] = sorted(set(state["sent"]) | {today})[-60:]
         DT_EVE_STATE.parent.mkdir(parents=True, exist_ok=True)

@@ -18,6 +18,7 @@ import research_px as P  # noqa: E402
 from bt import Result, costs  # noqa: E402
 
 G = P.load()
+LIMIT_TOL = 0.005   # 漲跌停判斷容忍（見 feats）
 
 
 def feats() -> dict:
@@ -35,7 +36,11 @@ def feats() -> dict:
     F["hi250"], F["hi60"], F["hi20"] = P.rmax(A, 250), P.rmax(A, 60), P.rmax(A, 20)
     F["lo20"] = P.rmin(A, 20)
     up, dn = P.limits(G["REF"], G["LIM"])
-    F["lu"], F["ld"] = up, dn
+    # 漲跌停「判斷門檻」：Yahoo 價格是單精度浮點（15.45 存成 15.4499998），而且有配股／分割的股票整段往回調、不在 tick 格點上，
+    # 直接拿理論漲停價比會漏掉大量真的漲停（2026-12-12 發現：隔日沖訊號有一半其實收漲停、收盤根本買不到）
+    # → 離理論漲跌停 0.5% 以內都當作漲跌停（漲停排不到、跌停賣不掉）；寧可少做幾筆一檔差一兩個 tick 的
+    F["lu"] = np.minimum(up, G["REF"] * (1 + G["LIM"])) * (1 - LIMIT_TOL)
+    F["ld"] = np.maximum(dn, G["REF"] * (1 - G["LIM"])) * (1 + LIMIT_TOL)
     for k in (5, 20, 60):
         x = np.full_like(A, np.nan)
         x[k:] = A[k:] / A[:-k] - 1

@@ -1,0 +1,92 @@
+{
+ "asof": "2026-12-11",
+ "next": "2026-12-14",
+ "updatedAt": "2026-12-12T11:28+08:00",
+ "ready": true,
+ "params": {
+  "drop": 12.0,
+  "lim": 4.0,
+  "n": 5,
+  "minValue": 50000000.0,
+  "minPx": 10.0,
+  "marginA": -15.0
+ },
+ "backtest": {
+  "sharpe": 0.98,
+  "avg": 1.4,
+  "win": 53,
+  "perYear": 27,
+  "doc": "docs/research/dt_margincall_pre.md"
+ },
+ "cand": [
+  {
+   "code": "2465",
+   "name": "麗臺",
+   "close": 95.4,
+   "drop3": -22.4,
+   "valueYi": 13.19,
+   "limit": 91.5,
+   "marginChg3": -24.2,
+   "tier": "A",
+   "disp": false
+  },
+  {
+   "code": "2484",
+   "name": "希華",
+   "close": 48.6,
+   "drop3": -18.6,
+   "valueYi": 3.27,
+   "limit": 46.65,
+   "marginChg3": -12.3,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "3004",
+   "name": "豐達科",
+   "close": 105.5,
+   "drop3": -17.9,
+   "valueYi": 0.81,
+   "limit": 101.0,
+   "marginChg3": 12.5,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "2368",
+   "name": "金像電",
+   "close": 648.0,
+   "drop3": -17.7,
+   "valueYi": 104.33,
+   "limit": 622,
+   "marginChg3": 7.1,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "5457",
+   "name": "宣德",
+   "close": 25.4,
+   "drop3": -17.5,
+   "valueYi": 2.32,
+   "limit": 24.35,
+   "marginChg3": -3.5,
+   "tier": "B",
+   "disp": false
+  }
+ ],
+ "skipped": [
+  {
+   "code": "3441",
+   "name": "聯一光",
+   "close": 133.0,
+   "drop3": -13.9,
+   "valueYi": 5.51,
+   "limit": 127.5,
+   "marginChg3": -2.6,
+   "tier": "B",
+   "disp": true
+  }
+ ],
+ "nAll": 36
+}
