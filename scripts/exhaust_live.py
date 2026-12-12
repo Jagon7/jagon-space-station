@@ -48,7 +48,16 @@ class Exhaust:
             return None
         if doc.get("next") != today:
             return None
-        return cls({x["code"]: x for x in doc.get("cand") or []}, **kw)
+        cands = doc.get("cand") or []
+        log = kw.get("log") or print
+        try:   # 因子評分（strat_score.py，2026-12-12）：分數低於門檻的今天不盯（回測 −2 分那組樣本外每筆 −0.34%）
+            import strat_score as SS
+            cands, low = SS.rank("exhaust", cands, SS.Ctx(today))
+            if low:
+                log("力竭反轉：分數低於門檻、今天不盯 " + "、".join(f"{x['name']}（{x['_score']['score']:+d}）" for x in low))
+        except Exception as e:  # noqa: BLE001
+            log(f"力竭反轉評分失敗（全部照盯）：{e}")
+        return cls({x["code"]: x for x in cands}, **kw)
 
     def codes(self):
         return list(self.c)
@@ -136,12 +145,17 @@ class Exhaust:
             first = hits[0][1]["time"]
             m = Msg("⚡ 散戶擁擠力竭反轉：放空訊號", f"{first} 5 分 K 收盤確認・{len(hits)} 檔", accent="#0891B2")
             m.line("✅ 進場條件：已符合（開高 < 3%、拉高 ≥ 2%、最高 +3～+9%、5 分 K 收破前一根低點）→ 下一分鐘放空；"
-                   "停損昨收 +7.5%（右欄）；13:25 前回補", bold=True)
-            m.cols("訊號價", "停損")
+                   "停損昨收 +7.5%；13:25 前回補", bold=True)
+            hits = sorted(hits, key=lambda h: -((self.c[h[0]].get("_score") or {}).get("score", 0)))
             for code, s in hits:
                 x = self.c[code]
-                m.stock(x["name"], code, f"{s['px']:g}", f"{s['stop']:g}", color="#0891B2",
-                        sub=f"今高 {s['high']:g}（{s['highPct']:+.1f}%）・開 {s['openPct']:+.1f}%・週轉第 {x.get('rank')} 名・當沖比 {x.get('dt')}%")
+                r = x.get("_score") or {}
+                lim = s["px"] - 2 * _tick(s["px"])
+                m.plan(x["name"], code, "空（當沖）", f"{s['time']} 起（下一分鐘）", f"賣 {round(lim, 2):g} 以上（訊號價 {s['px']:g} 往下 2 檔內，跌更多不追）",
+                       "13:25 前", "市價回補", f"{s['stop']:g}（昨收 {x['close']:g} +7.5%）",
+                       score=(f"{r['score']:+d} 分".replace("-", "−") if r else ""), color="#0891B2",
+                       why=f"今高 {s['high']:g}（{s['highPct']:+.1f}%）・開 {s['openPct']:+.1f}%・週轉第 {x.get('rank')} 名" +
+                           (f"・{'・'.join(r['parts'])}" if r.get("parts") else ""))
             m.note("1 分 K 回測（2025/6 起、名單 A＋B 組、停損昨收 +7.5%、扣成本）每筆 +0.57%、勝率 58%")
             self.send(m)
         except Exception as e:  # noqa: BLE001

@@ -47,6 +47,13 @@ class Msg:
         self.items.append(("stock", name, code, mid, right, color or tone(up), sub, star))
         return self
 
+    def plan(self, name: str, code: str, side: str, entry_time: str, entry_px: str, exit_time: str, exit_px: str, stop: str,
+             score: str = "", why: str = "", color: str | None = None, star: bool = False):
+        """交易計畫（2026-12-12 使用者規定的推播格式）：代號、名稱、多／空、進場時間＋進場限價、出場時間＋出場限價、停損價。
+        score＝當日排序分數（例「4 分」）；why＝一行理由"""
+        self.items.append(("plan", name, code, side, entry_time, entry_px, exit_time, exit_px, stop, score, why, color or INK, star))
+        return self
+
     def line(self, text: str, color: str = INK, bold: bool = False):
         self.items.append(("line", text, color, bold))
         return self
@@ -75,6 +82,14 @@ class Msg:
                 out.append(head)
                 if sub:
                     out += [f"   {x}" for x in sub.split("\n")]
+            elif k == "plan":
+                _, name, code, side, et, ep, xt, xp, sp, score, why, _, star = it
+                out.append(f"{'⭐' if star else '・'}{name} {code}｜{side}" + (f"｜{score}" if score else ""))
+                out.append(f"   進場 {et}｜限價 {ep}")
+                out.append(f"   出場 {xt}｜限價 {xp}")
+                out.append(f"   停損 {sp}")
+                if why:
+                    out.append(f"   {why}")
             elif k == "line":
                 out.append(it[1])
             elif k == "note":
@@ -114,6 +129,17 @@ class Msg:
                     head += "\n　" + "　→　".join(vals)
                 if sub:
                     head += "\n" + "\n".join(f"　<i>{e(x)}</i>" for x in sub.split("\n"))
+                out.append(("stock", head))
+            elif k == "plan":
+                _, name, code, side, et, ep, xt, xp, sp, score, why, color, star = it
+                dot = "⭐" if star else self.DOT.get(color, "▫️")
+                side_t = f"🔻{side}" if side.startswith("空") else f"🔺{side}" if side.startswith("多") else side
+                head = f"{dot} <b>{e(name)}</b> <code>{e(code)}</code>・<b>{e(side_t)}</b>" + (f"・{e(score)}" if score else "")
+                head += f"\n　進場 {e(et)}　限價 <b>{e(ep)}</b>"
+                head += f"\n　出場 {e(xt)}　限價 <b>{e(xp)}</b>"
+                head += f"\n　停損 <b>{e(sp)}</b>"
+                if why:
+                    head += f"\n　<i>{e(why)}</i>"
                 out.append(("stock", head))
             elif k == "line":
                 out.append(("line", f"<b>{e(it[1])}</b>" if it[3] else e(it[1])))
@@ -194,6 +220,16 @@ class Msg:
                 if sub:
                     box["contents"].append({"type": "text", "text": sub, "size": "xs", "color": MUTED, "wrap": True, "margin": "xs"})
                 body.append(box)
+            elif k == "plan":
+                _, name, code, side, et, ep, xt, xp, sp, score, why, color, star = it
+                left = [{"type": "span", "text": ("★ " if star else "") + name, "weight": "bold", "color": "#F59E0B" if star else INK},
+                        {"type": "span", "text": f"  {code}", "size": "xs", "color": MUTED}]
+                row = [{"type": "text", "contents": left, "size": "sm", "flex": 5, "wrap": True},
+                       {"type": "text", "text": side + (f"・{score}" if score else ""), "size": "sm", "color": color, "weight": "bold", "align": "end", "flex": 4}]
+                lines = [f"進場 {et}｜限價 {ep}", f"出場 {xt}｜限價 {xp}", f"停損 {sp}"] + ([why] if why else [])
+                body.append({"type": "box", "layout": "vertical", "margin": "md", "contents": [
+                    {"type": "box", "layout": "horizontal", "contents": row},
+                    *[{"type": "text", "text": x, "size": "xs", "color": MUTED, "wrap": True, "margin": "xs"} for x in lines]]})
             elif k == "line":
                 body.append({"type": "text", "text": it[1], "size": "sm", "color": it[2], "wrap": True, "margin": "sm", **({"weight": "bold"} if it[3] else {})})
             elif k == "note":

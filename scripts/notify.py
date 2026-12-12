@@ -749,20 +749,22 @@ def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🔻 高當沖比開高走低", f"{md(nxt)} 開高走低觀察名單・{md(asof)} 收盤", accent="#16A34A", url=f"{SITE}/turnover/", button="開啟週轉率頁")
     size_tier = None if eve else size_section(m, now.date().isoformat(), "tv")
     dal = tv.get("dtAlert") or []
-    m.section("高當沖比＋開高走低", f"{len(dal)} 檔")
+    SS, ctx = _scorer(nxt) if nxt else (None, None)
+    dal, d_low = _rank(SS, ctx, "dtFade", dal)   # 順位＝因子分數；低於門檻的不推
+    m.section("高當沖比＋開高走低", f"{len(dal)} 檔" + (f"・低分不推 {len(d_low)}" if d_low else ""))
     fp = (tv.get("params") or {}).get("dtFade") or {}
     g_lo, g_hi = fp.get("gapMin", -99), fp.get("gapMax", 99)
     rng = ("開跌停以外" if g_lo <= -99 else f"開 ≥ {g_lo:+g}%") + ("" if g_hi >= 99 else f"、開 < {g_hi:+g}%（開高 {g_hi:g}% 以上不做）")
     m.line(f"✅ 進場條件：隔天{rng} → 開盤價放空；停損昨收 +{DT_STOP:g}%；收盤回補", bold=True)
-    if dal:
-        m.cols("收盤", "開在這裡才空")
     for r in dal:
-        top = "" if g_hi >= 99 else f"{_tick_floor(r['close'] * (1 + g_hi / 100)):g} 以下"
-        bot = "" if g_lo <= -99 else f"{r['close'] * (1 + g_lo / 100):g} 以上"
-        m.stock(r["name"], r["code"], f"{r['close']:g}", "、".join(x for x in (bot, top) if x) or "不限", color="#D97706",
-                sub=f"今天 {r['ret']:+.1f}%（收黑K）・當沖比 {r['dt']:.0f}%・成交 {r['valueYi']:g} 億・漲到 {_tick_floor(r['close'] * (1 + DT_STOP / 100)):g} 回補")
+        sell = "開盤市價（開跌停不做）" if g_lo <= -99 else f"賣 {_tick_ceil(r['close'] * (1 + g_lo / 100)):g}"
+        top = "" if g_hi >= 99 else f"（試撮 > {_tick_floor(r['close'] * (1 + g_hi / 100)):g} 刪單）"
+        m.plan(r["name"], r["code"], "空（當沖）", "08:30～09:00 掛單", sell + top, "13:25 前", "市價回補",
+               f"{_tick_floor(r['close'] * (1 + DT_STOP / 100)):g}（昨收 {r['close']:g} +{DT_STOP:g}%）", score=_sc(r),
+               why=_join(f"昨 {r['ret']:+.1f}%（收黑K）・當沖比 {r['dt']:.0f}%・成交 {r['valueYi']:g} 億", _scwhy(r)), color="#D97706")
     if not dal:
-        m.line(f"今天沒有當沖比 ≥ {tv.get('dtMin', 60)}%、收黑K 但仍收漲的股票（成交 ≥ 1 億）", color=FLAT)
+        m.line("候選的分數都低於門檻，今天不做" if d_low else f"今天沒有當沖比 ≥ {tv.get('dtMin', 60)}%、收黑K 但仍收漲的股票（成交 ≥ 1 億）", color=FLAT)
+    _low_note(m, SS, "dtFade", d_low)
     fade_s = next((s for s in tv.get("dtStats", []) if "開高走低" in s["group"]), None)
     if size_tier == "低":
         m.line("小型股偏強日：高當沖比 2019 起回測這種日子平均 −0.2～−0.6%（其他日子 +0.2～+0.6%），建議暫停", color="#D97706")
@@ -1082,6 +1084,69 @@ def _tick_floor(p: float) -> float:
     return round(int(p / t + 1e-6) * t, 2)
 
 
+def _tick_ceil(p: float) -> float:
+    """依台股升降單位無條件進位（放空限價：開盤要 ≥ 這個價才成交）"""
+    import math
+    t = 0.01 if p < 10 else 0.05 if p < 50 else 0.1 if p < 100 else 0.5 if p < 500 else 1 if p < 1000 else 5
+    return round(math.ceil(p / t - 1e-6) * t, 2)
+
+
+# ── 因子評分（scripts/strat_score.py，2026-12-12）：每個策略的候選依分數排順位，低於門檻的當天不推 ──
+def _scorer(day: str):
+    """進場日 day 的評分工具；算不出來回 (None, None)，推播照原本順序"""
+    try:
+        import strat_score
+        return strat_score, strat_score.Ctx(day)
+    except Exception as e:  # noqa: BLE001
+        print(f"因子評分失敗（照原本順序）：{e}")
+        return None, None
+
+
+def _rank(SS, ctx, strat: str, cands: list, extra=None) -> tuple[list, list]:
+    if not SS or not cands:
+        return list(cands), []
+    try:
+        return SS.rank(strat, cands, ctx, extra=extra)
+    except Exception as e:  # noqa: BLE001
+        print(f"{strat} 評分失敗（照原本順序）：{e}")
+        return list(cands), []
+
+
+def _sg(n: int) -> str:
+    return "0" if n == 0 else f"{n:+d}".replace("-", "−")
+
+
+def _sc(c: dict) -> str:
+    """推播標題列的分數：「+1 分」；還有因子要等明早美股的加 ⏳"""
+    r = c.get("_score")
+    return "" if not r else f"{_sg(r['score'])} 分" + ("⏳" if r["missing"] else "")
+
+
+def _scwhy(c: dict) -> str:
+    r = c.get("_score")
+    if not r:
+        return ""
+    s = "・".join(r["parts"]) if r["parts"] else "因子都在中間"
+    if r["missing"]:
+        s += f"；{'、'.join(r['missing'])}明早才知道（{_sg(r['lo'])}～{_sg(r['hi'])} 分）"
+    if r["status"] == "maybe":
+        s += "，⏳ 可能掉到門檻以下，看早上正式版"
+    return s
+
+
+def _join(*xs) -> str:
+    return "・".join(x for x in xs if x)
+
+
+def _low_note(m, SS, strat: str, low: list):
+    """低於門檻的列一行；再附這個策略怎麼打分數"""
+    if not SS:
+        return
+    if low:
+        m.note(f"分數低於門檻、今天不推（{len(low)} 檔）：" + "、".join(f"{c['name']}（{_sc(c)}）" for c in low[:12]) + ("…" if len(low) > 12 else ""))
+    m.note(SS.short_text(strat))
+
+
 def theme_ignite_alert(dry: bool, force: bool = False) -> int:
     """族群點火（build_theme_ignite.py）：今天收盤 RS 第一次創一年新高的族群；跟當沖明日預覽一起發，沒有點火就不發"""
     ti = load("theme_ignite.json", {}) or {}
@@ -1202,24 +1267,24 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         size_section(m, today.isoformat(), "g85")
     skipped = [c for c in cand if c.get("skip")]
     cand = sorted((c for c in cand if not c.get("skip")), key=lambda c: (not c.get("star"), c.get("rank") or 999))
+    SS, ctx = _scorer(today.isoformat())
+    cand, low = _rank(SS, ctx, "g85", cand)   # 順位＝因子分數高→低（同分先 ★、再看成交排名）；低於門檻的今天不推
     nstar = sum(1 for c in cand if c.get("star"))
-    m.section("開高走低候選", f"{len(cand)} 檔（★ {nstar}）")
-    m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}%（右欄價格）→ 開盤賣；開低於下緣不做、接近漲停刪單；停損昨收 +{DT_STOP:g}%；12:00 後到收盤回補", bold=True)
-    m.line("★ 精選＝昨天量縮（量 < 20 日均量）或昨天漲 7～9.5%：回測每筆 +0.7%（其他 +0.3%）；照 85g 本人一天 1～2 檔的打法，先做 ★", color=INK)
-    NORMAL_MAX = 5   # 一般候選只列成交金額前 5 名（85g 本人一天 1～2 檔）；其餘收成一行
-    rest = [c for c in cand if not c.get("star")][NORMAL_MAX:]
-    cand = [c for c in cand if c.get("star")] + [c for c in cand if not c.get("star")][:NORMAL_MAX]
-    if cand:
-        m.cols("昨收", f"掛賣區間（開高 {lo:g}～{hi:g}%）")
-        for c in cand:
-            lim = "漲停" if (c.get("chg") or 0) >= 9.5 else f"{c['chg']:+.1f}%"
-            sub = "・".join(x for x in ((f"★ {c['starWhy']}" if c.get("star") else ""), c.get("sector") or "", f"昨 {lim}", f"5 日 {c['p5']:+.1f}%",
-                                        f"成交第 {c['rank']} 名 {c['valYi']:g} 億", f"漲到 {_tick_floor(c['close'] * (1 + DT_STOP / 100)):g} 回補") if x)
-            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['lo']:g}～{c['hi']:g}", color="#D97706", sub=sub, star=bool(c.get("star")))
-    else:
-        m.line("昨天的熱門股篩完沒有候選，今天不做", color=FLAT)
+    m.section("開高走低候選", f"{len(cand)} 檔（★ {nstar}）" + (f"・低分不推 {len(low)}" if low else ""))
+    m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}% → 開盤賣；開低於下緣不做、接近漲停刪單；停損昨收 +{DT_STOP:g}%；12:00 後到收盤回補", bold=True)
+    m.line("順位＝因子分數高→低（同分先 ★）；★＝昨天量縮或昨天漲 7～9.5%（回測每筆 +0.7%，其他 +0.3%）；85g 本人一天 1～2 檔，從第 1 檔做起", color=INK)
+    G85_MAX = 8   # 列前 8 檔；其餘收成一行
+    rest, cand = cand[G85_MAX:], cand[:G85_MAX]
+    for c in cand:
+        lim = "漲停" if (c.get("chg") or 0) >= 9.5 else f"{c['chg']:+.1f}%"
+        m.plan(c["name"], c["code"], "空（當沖）", "08:30～09:00 掛單", f"賣 {c['lo']:g}（開在 {c['lo']:g}～{c['hi']:g} 最好）",
+               "12:00～13:25", "低檔分批、市價回補", f"{_tick_floor(c['close'] * (1 + DT_STOP / 100)):g}（昨收 {c['close']:g} +{DT_STOP:g}%）",
+               score=_sc(c), why=_join((f"★ {c['starWhy']}" if c.get("star") else ""), f"昨 {lim}", _scwhy(c)), color="#D97706", star=bool(c.get("star")))
+    if not cand:
+        m.line("昨天的熱門股篩完沒有候選（或分數都低於門檻），今天不做", color=FLAT)
     if rest:
-        m.note(f"其他符合條件 {len(rest)} 檔（成交排名較後，優先度低）：" + "、".join(f"{c['name']}" for c in rest[:15]) + ("…" if len(rest) > 15 else ""))
+        m.note(f"其他符合條件 {len(rest)} 檔（順位較後）：" + "、".join(f"{c['name']}" for c in rest[:15]) + ("…" if len(rest) > 15 else ""))
+    _low_note(m, SS, "g85", low)
     if skipped:
         n_lim = sum(1 for c in skipped if "漲停" in c["skip"])
         m.note(f"已排除 {len(skipped)} 檔（回測較差）：昨漲停 {n_lim} 檔（隔天開高常續強）、離月線 ≥ 20% {len(skipped) - n_lim} 檔："
@@ -1229,54 +1294,66 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if disposed:
         m.note("處置中（分盤撮合、可能要預收款券，不列）：" + "、".join(f"{c['name']}" for c in disposed[:6]))
     gw = load("group_weak.json", {}) or {}
-    gwc = gw.get("cand") or [] if gw.get("next") == today.isoformat() else []
-    if gwc:
-        m.section("空族群弱勢（另一個策略）", f"{len(gwc)} 檔")
+    gwc = (gw.get("cand") or []) if gw.get("next") == today.isoformat() else []   # 2026-12-12 修：原本 a or b if c else d 會用到舊名單
+    gwc, gw_low = _rank(SS, ctx, "gWeak", gwc)
+    if gwc or gw_low:
+        m.section("空族群弱勢（另一個策略）", f"{len(gwc)} 檔" + (f"・低分不推 {len(gw_low)}" if gw_low else ""))
         gp = (load_data("strategy/daytrade_params.json", {}) or {}).get("current", {}).get("gWeak") or {}
         gmin, gmax = gp.get("gapMin", 0.0), gp.get("gapMax", 99.0)
         m.line(f"✅ 進場條件：開盤 ≥ 昨收{'' if not gmin else f' {gmin:+g}%'}（開平以上）" + ("" if gmax >= 99 else f"、< {gmax:+g}%") +
-               f" → 開盤空；不要昨天收盤先空；停損昨收 +{DT_STOP:g}%（右下「漲到 X 回補」）；收盤回補", bold=True)
-        m.cols("昨收", "開在這裡才空")
+               f" → 開盤空；不要昨天收盤先空；停損昨收 +{DT_STOP:g}%；收盤回補", bold=True)
         for c in gwc:
-            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c['close']:g}～{_tick_floor(c['close'] * (1 + gmax / 100)):g}" if gmax < 99 else f"≥ {c['close']:g}", color="#7C3AED",
-                    sub=f"{c['group']}：{c['leaderName']} 漲停帶動、昨 +{c['ret']:.1f}%・相關 {c['corr']:.2f}・漲到 {c['stop']:g} 回補")
+            top = f"；試撮 > {_tick_floor(c['close'] * (1 + gmax / 100)):g} 刪單" if gmax < 99 else ""
+            m.plan(c["name"], c["code"], "空（當沖）", "08:30～09:00 掛單", f"賣 {_tick_ceil(c['close'] * (1 + gmin / 100)):g}（開平以上才成交{top}）",
+                   "13:25 前", "市價回補", f"{c['stop']:g}（昨收 {c['close']:g} +{DT_STOP:g}%）", score=_sc(c),
+                   why=_join(f"{c['group']}：{c['leaderName']} 漲停帶動、昨 +{c['ret']:.1f}%", _scwhy(c)), color="#7C3AED")
+        if not gwc:
+            m.line("候選的分數都低於門檻，今天不做", color=FLAT)
+        _low_note(m, SS, "gWeak", gw_low)
         m.note("回測 2012 起：隔天開平～+3% 放空、收盤補，每筆 +0.41%、勝率 62%、夏普 1.72（統一口徑）；開高 ≥ 3% 不做；昨天收盤就空會被今天開盤軋，要等開盤")
     ex = load("exhaust.json", {}) or {}
     exc = (ex.get("cand") or []) if ex.get("next") == today.isoformat() else []
-    if exc:
+    exc, ex_low = _rank(SS, ctx, "exhaust", exc)   # 低於門檻的盤中也不盯（exhaust_live.py 同一套評分）
+    if exc or ex_low:
         bt = (ex.get("backtest") or {}).get("all") or {}
-        m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", f"{len(exc)} 檔")
-        m.line("✅ 進場條件：開高 < 3%（右欄價格以上不做）；09:45 前拉高 ≥ 2%、最高在 +3～+9% 之後，"
+        m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", f"監看 {len(exc)} 檔" + (f"・低分不盯 {len(ex_low)}" if ex_low else ""))
+        m.line("✅ 進場條件：開高 < 3%；09:45 前拉高 ≥ 2%、最高在 +3～+9% 之後，"
                "第一根 5 分 K 收盤跌破前一根低點 → 空（Telegram 即時推）；停損昨收 +7.5%；13:25 前回補", bold=True)
-        m.cols("昨收", "開在這價以上不做")
-        EX_MAX = 12   # 盤中才觸發的監看名單：只列週轉排名前 12（系統會自動盯全部）
+        EX_MAX = 8   # 盤中才觸發的監看名單：只列分數最高的 8 檔（系統會自動盯全部合格的）
         ex_rest = exc[EX_MAX:]
         for c in exc[:EX_MAX]:
             tag = "散戶擁擠" if c.get("tier") == "A" else "高週轉"
-            m.stock(c["name"], c["code"], f"{c['close']:g}", f"{c.get('gapMax', c['hiLo']):g}", color="#0891B2" if c.get("tier") == "A" else "#64748B",
-                    sub=f"{tag}・週轉第 {c['rank']} 名 {c['turnover']:g}%・當沖比 {c['dt'] if c['dt'] is not None else '—'}%・"
-                        f"最高要到 {c['hiLo']:g}～{c['hiHi']:g}・漲到 {c['stopCap']:g} 回補（昨收 +7.5%）")
+            m.plan(c["name"], c["code"], "空（當沖）", "09:10～09:45 盤中訊號", f"訊號後市價（開盤 ≥ {c.get('gapMax', c['hiLo']):g} 不做）", "13:25 前", "市價回補",
+                   f"{c['stopCap']:g}（昨收 {c['close']:g} +7.5%）", score=_sc(c),
+                   why=_join(f"{tag}・週轉第 {c['rank']} 名", f"最高要到 {c['hiLo']:g}～{c['hiHi']:g}", _scwhy(c)),
+                   color="#0891B2" if c.get("tier") == "A" else "#64748B")
         if ex_rest:
             m.note(f"其他 {len(ex_rest)} 檔（系統一樣會盤中偵測、有訊號才推）：" + "、".join(c["name"] for c in ex_rest[:20]) + ("…" if len(ex_rest) > 20 else ""))
+        if not exc:
+            m.line("候選的分數都低於門檻，今天不盯", color=FLAT)
+        _low_note(m, SS, "exhaust", ex_low)
         m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:45 前開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
                "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 Telegram）；停損昨收 +7.5%、13:25 前回補。"
                + (f"1 分 K 回測（2020/3 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
     lu = load_data("strategy/limitup_lock.json", {}) or {}
     luc = (lu.get("cand") or []) if lu.get("next") == today.isoformat() and lu.get("ready") else []
     if luc:
+        luc, _ = _rank(SS, ctx, "luLock", luc)   # 只排序（低分組也還賺，不設門檻）
         lp = lu.get("params") or {}
         bt = lu.get("backtest") or {}
         m.section("漲停隔日黑K（一家主鎖，開盤才判斷）", f"{len(luc)} 檔")
-        m.line(f"✅ 進場條件：開盤在昨收 +{lp.get('gapMin', 2):g}～+{min(lp.get('gapMax', 7.5), 7.5):g}%（右欄價格區間）→ 開盤空；開太低、開太高不做；"
-               "停損昨收 +7.5%；13:25 前回補（09:01 Telegram 推今日標的）", bold=True)
-        m.cols("昨鎖漲停", f"開在這裡才空（+{lp.get('gapMin', 2):g}～{min(lp.get('gapMax', 7.5), 7.5):g}%）")
+        m.line(f"✅ 進場條件：開盤在昨收 +{lp.get('gapMin', 2):g}～+{min(lp.get('gapMax', 7.5), 7.5):g}% → 開盤空；開太低、開太高不做；"
+               "停損昨收 +7.5%；13:25 前回補（09:01 Telegram 推今日標的與 A／B／C 分級）", bold=True)
         m.line("★＝籌碼集中分數（前 5 大佔買超 ≥ 90%、主要買超 ≤ 5 家、週轉 < 5%、成交 < 10 億，各 1 分）≥ 3。"
                "09:01 依實際開盤分級：🅰 集中分 ≥3＋開 2～4%＝最推薦（勝率 63%、停損率 30%、最多連虧 4）；開 4～7.5% 平均較高但勝率掉到 5 成", color=INK)
         for c in luc:
             sc = c.get("score") or 0
-            m.stock(("★★ " if sc >= 4 else "★ " if sc >= 3 else "") + c["name"], c["code"], f"{c['close']:g}", f"{c['openLo']:g}～{c['openHi']:g}", color="#16A34A",
-                    sub=("⚠️ 融券多、軋空風險（降 C）・" if c.get("squeeze") else "") + f"集中分 {sc}（{c.get('scoreWhy') or '—'}）・主鎖 {c['main']} 佔買超 {c['top1'] * 100:.0f}%" + ("・偏黑K分點" if c.get("weak") else "") +
-                        f"・漲到 {c.get('stop', c['limitNext']):g} 回補（昨收 +7.5%）・成交 {c['valueYi']:g} 億")
+            m.plan(("★★ " if sc >= 4 else "★ " if sc >= 3 else "") + c["name"], c["code"], "空（當沖）", "08:30～09:00 掛單",
+                   f"賣 {c['openLo']:g}（試撮 > {c['openHi']:g} 刪單）", "13:25 前", "市價回補", f"{c.get('stop', c['limitNext']):g}（昨收 {c['close']:g} +7.5%）",
+                   score=_sc(c), why=_join(("⚠️ 融券多、軋空風險（降 C）" if c.get("squeeze") else ""), f"集中分 {sc}（{c.get('scoreWhy') or '—'}）",
+                                           f"主鎖 {c['main']} 佔買超 {c['top1'] * 100:.0f}%", _scwhy(c)), color="#16A34A")
+        if SS:
+            m.note(SS.short_text("luLock"))
         m.note("鎖漲停的買盤集中在一個買方（凱基台北、統一總等 9 個隔日沖分點視為同一人），隔天常開高出貨。09:01 依實際開盤推「今日標的」（Telegram）；"
                f"回測 2022 起每筆淨 {bt.get('net', 1.06):+.2f}%、勝率約 {bt.get('win', 48)}%；主鎖是外資的不列（多半續強）")
     m.section("85g 打法")
@@ -1331,6 +1408,22 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
 EXDIV_STATE = ROOT / "data" / "notify" / "exdiv-alerted.json"
 
 
+EXDAY = {"yMin": 3.0, "yMax": 20.0, "minVal": 0.5, "minPx": 10.0, "top": 10}   # 除息日當沖空（research_dt_exday.py 的參數）
+EXDAY_BT = ("回測 2014～2026（docs/research/dt_exday.md，只算有個股期的股票、成本保守用 0.23%，9 項門檻全過）：夏普 1.34、每筆 +0.34%、勝率 54%、"
+            "一年約 111 筆、最大回撤 −8.1%；2020 年以前大致打平、獲利集中在 2020 年後，先小量試行（每天 1～2 口）")
+
+
+def exday_cands(ex: dict) -> list:
+    """除息日當沖空（個股期）：明天除息、現金殖利率 3～20%、有個股期、20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元的普通股，殖利率高的前 10 檔；
+    已經是「除權息黑K（空 4 天）」候選的不重複列；處置中的不列。現股做不了：除息前後停券，現股當沖暫停先賣後買
+    （2026/6 起 207 筆有 205 筆在名單上，research_dt_exday.py）"""
+    disp = {x["code"] for x in ((load_data("disposition.json", {}) or {}).get("data") or []) if (x.get("endDate") or "") >= (ex.get("next") or "")}
+    out = [u for u in ex.get("upcoming", []) if u.get("tomorrow") and u.get("y") and EXDAY["yMin"] <= u["y"] < EXDAY["yMax"] and u.get("sf")
+           and (u.get("valYi") or 0) >= EXDAY["minVal"] and (u.get("close") or 0) >= EXDAY["minPx"] and u["code"][0] != "0"
+           and not u.get("ok") and u["code"] not in disp]
+    return sorted(out, key=lambda u: -u["y"])[:EXDAY["top"]]
+
+
 def exdiv_alert(dry: bool, force: bool = False) -> int:
     """除權息黑K：明天除息、符合條件（殖利率 ≥ 4%、日均成交 ≥ 5000 萬、總公司分點近 30 天淨買超 ≥ 2%）的放空候選，以及明天該回補的部位；沒有就不發"""
     ex = load("exdiv.json", {}) or {}
@@ -1349,7 +1442,8 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
     cand = [u for u in ex.get("upcoming", []) if u["tomorrow"] and u["ok"]]
     cover = [a for a in ex.get("active", []) if a.get("exit") == nxt]
     soon = [u for u in ex.get("upcoming", []) if u["ok"] and not u["tomorrow"]][:8]
-    if not cand and not cover and not force:
+    dtx = exday_cands(ex)   # 除息日當沖空（試行，docs/research/dt_exday.md）
+    if not cand and not cover and not dtx and not force:
         print("明天沒有除息候選、也沒有要回補的部位")
         if not dry:
             state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
@@ -1361,16 +1455,34 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
         or next((g for g in btd.get("groups", []) if "有個股期" in g["group"] and "4%" in g["group"]), None)
     m = Msg(("【預覽】" if force else "") + "📉 除權息黑K", f"{md(nxt)} 除息日開盤放空・持有 {ex.get('hold', 4)} 天", accent="#E5484D",
             url=f"{SITE}/exdiv/", button="開啟除權息黑K")
-    m.section(f"{md(nxt)} 除息放空候選", f"{len(cand)} 檔")
+    SS, ctx = _scorer(nxt) if nxt else (None, None)
+    cand, x_low = _rank(SS, ctx, "exdiv", sorted(cand, key=lambda u: -(u["y"] or 0)))
+    hold = ex.get("hold", 4)
+    m.section(f"{md(nxt)} 除息放空候選（空 {hold} 天）", f"{len(cand)} 檔" + (f"・低分不推 {len(x_low)}" if x_low else ""))
     if cand:
-        m.cols("現金股利", "殖利率")
-        for u in sorted(cand, key=lambda u: -(u["y"] or 0)):
-            hq = f"總公司 30 日 {u['hq']:+.1f}%（{u['hqLots']:+,} 張）" if u.get("hq") is not None else ""
-            tags = "・".join(x for x in (hq, "有個股期" if u["sf"] else "無個股期", "可現沖先賣" if not u["noShort"] else "暫停先賣後買",
-                                         f"日均 {u['valYi']:g} 億") if x)
-            m.stock(u["name"], u["code"], f"{u['cash']:g} 元", f"{u['y']:.2f}%", color="#D97706", sub=tags)
+        import build_margin
+        out_day = build_margin.add_trading_days(Path(os.environ.get("JSS_DATA_DIR", ROOT / "data")), nxt, hold - 1, [])
+        for u in cand:
+            hq = f"總公司 30 日 {u['hq']:+.1f}%" if u.get("hq") is not None else ""
+            m.plan(u["name"], u["code"], f"空（{hold} 天）", f"{md(nxt)} 09:00 開盤", "開盤市價（個股期；除息前停券，現股不能融券）",
+                   f"{md(out_day)} 收盤（第 {hold} 天）", "收盤市價回補", "不設停損（回測不設）", score=_sc(u),
+                   why=_join(f"現金股利 {u['cash']:g} 元・殖利率 {u['y']:.2f}%", hq, "有個股期" if u["sf"] else "無個股期", f"日均 {u['valYi']:g} 億", _scwhy(u)),
+                   color="#D97706")
     else:
-        m.line("明天沒有符合條件的除息股", color="#64748B")
+        m.line("明天沒有符合條件的除息股" + ("（或分數低於門檻）" if x_low else ""), color="#64748B")
+    if SS and (cand or x_low):
+        _low_note(m, SS, "exdiv", x_low)
+    if dtx:
+        m.section(f"{md(nxt)} 除息日當沖空（個股期・試行）", f"{len(dtx)} 檔")
+        m.line("✅ 進場條件：除息日 09:00 股票開盤時用個股期貨空 1 口、13:25 前回補；殖利率 ≥ 3%、有個股期、20 日均成交 ≥ 5000 萬、股價 ≥ 10；"
+               "停損＝股票碰到除息參考價 +7.5%。現股做不了（除息日幾乎都暫停先賣後買）", bold=True)
+        for u in dtx:
+            ref = u["close"] - u["cash"]
+            m.plan(u["name"], u["code"], "空（個股期當沖）", f"{md(nxt)} 09:00 股票開盤", "期貨市價空 1 口（股票試撮接近漲停不做）", "13:25 前", "期貨市價回補",
+                   f"股票 {_tick_floor(ref * (1 + DT_STOP / 100)):g}（參考價約 {ref:.2f} +{DT_STOP:g}%）",
+                   why=_join(f"殖利率 {u['y']:.2f}%（現金 {u['cash']:g} 元）", f"日均 {u['valYi']:g} 億", "權息：參考價以券商為準" if "權" in (u.get("kind") or "") else ""),
+                   color="#E5484D")
+        m.note(EXDAY_BT)
     if cover:
         m.section(f"⏰ {md(nxt)} 收盤回補", f"{len(cover)} 檔")
         m.cols("除息日", "目前損益")
@@ -2146,21 +2258,24 @@ def new_high_alert(dry: bool, force: bool = False) -> int:
     wl = set(watchlist())
     m = Msg(("【預覽】" if force else "") + "🚀 新高法", f"{md(doc['date'])}・大盤{'在' if doc['marketOk'] else '跌破'} 60 日線" +
             f"・新買點 {len(sig)}・等買點 {len(watch)}", accent="#10B981")
+    SS, ctx = _scorer(tmr)
+    sig, _ = _rank(SS, ctx, "newHigh", sig)       # 只排序（中間分數樣本內外不一致，不設門檻）
+    watch, _ = _rank(SS, ctx, "newHigh", watch)
     if sig:
         m.section("今天出現買點（明天開盤買，拿 10 個交易日）", f"{len(sig)} 檔")
-        m.cols("收盤", "預定賣出")
         for r in sig:
-            m.stock(r["name"], r["code"], f"{r['buyClose']:g}", md(r["sell"]), star=r["code"] in wl,
-                    sub=f"{md(r['date'])} 突破 +{r['chg']}%・量 {r['volX']} 倍・{r.get('sector') or ''}" + ("・上櫃" if r.get("otc") else "") +
-                    (f"・營收年增 {r['yoy']:+.0f}%（加速 {r['accel']:+.0f}）" if r.get("accel") is not None else "・沒有營收資料") +
-                    (f"・法人 {r['inst']:+,} 張" if r.get("inst") is not None else ""))
+            m.plan(r["name"], r["code"], "多（10 天）", f"{md(tmr)} 09:00 開盤", f"開盤市價（今收 {r['buyClose']:g}）", f"{md(r['sell'])} 收盤（第 10 天）", "收盤市價",
+                   "不設停損（回測不設；同時最多 3 檔）", score=_sc(r), star=r["code"] in wl, color="#10B981",
+                   why=_join(f"{md(r['date'])} 突破 +{r['chg']}%・量 {r['volX']} 倍", r.get("sector") or "",
+                             f"營收加速 {r['accel']:+.0f}" if r.get("accel") is not None else "沒有營收資料", _scwhy(r)))
     if watch:
         m.section("突破龍頭、等買點（明天收黑或十字、收盤 ≥ 條件價就在收盤前買）", f"{len(watch)} 檔")
-        m.cols("條件價", "剩幾天")
         for r in watch:
-            m.stock(r["name"], r["code"], f"≥ {r['needAbove']:g}", f"{r['daysLeft']} 天", star=r["code"] in wl,
-                    sub=f"{md(r['date'])} 突破 +{r['chg']}%・量 {r['volX']} 倍・前高 {r['prior']:g}・今收 {r['lastClose']:g}" +
-                    (f"・營收加速 {r['accel']:+.0f}" if r.get("accel") is not None else ""))
+            m.plan(r["name"], r["code"], "多（10 天）", f"{md(tmr)} 13:20～13:25（收黑或十字才買）", f"收盤價（≥ {r['needAbove']:g} 才買）", "買進後第 10 個交易日收盤", "收盤市價",
+                   "不設停損（回測不設）", score=_sc(r), star=r["code"] in wl, color="#10B981",
+                   why=_join(f"{md(r['date'])} 突破 +{r['chg']}%・量 {r['volX']} 倍・前高 {r['prior']:g}・剩 {r['daysLeft']} 天", _scwhy(r)))
+    if SS and (sig or watch):
+        m.note(SS.short_text("newHigh"))
     if due:
         m.section("明天收盤到期（第 10 天）", f"{len(due)} 檔")
         for r in due:
