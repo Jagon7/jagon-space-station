@@ -1,6 +1,6 @@
 name: Day-trade Lists Evening Preview
 
-# 當沖清單前一晚預覽：今天收盤後就能算出的 85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比，
+# 當沖清單前一晚預覽：今天收盤後就能算出的 85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比、連跌開低（開盤前掛單），
 # 明天是交易日的晚上 21:00 先推一版（含週日晚上）（明早 08:30 正式版再依美股收盤的大小型股過濾與最新公告更新）。
 # 由 Cloudflare 排程每天 20:55、22:20（備援）觸發；資料沒到齊就不發；發過的日期記在 data/notify/dt-eve-sent.json
 on:
@@ -42,6 +42,9 @@ jobs:
           TZ=Asia/Taipei python3 -u scripts/limitup_lock.py build
           TZ=Asia/Taipei python3 scripts/daytrade_lab.py record
         continue-on-error: true
+      - name: Margin-call rebound pre-open list (tomorrow's limit-buy list)
+        run: TZ=Asia/Taipei python3 -u scripts/margincall_pre.py build
+        continue-on-error: true
       - name: Day-trade lists for tomorrow
         run: TZ=Asia/Taipei python3 scripts/notify.py --dt-eve ${{ inputs.preview && '--preview' || '' }}
         env:   # 當沖字卡（85g、高當沖比）直接發 Telegram；族群點火排入批次、最後一次推 LINE
@@ -61,7 +64,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/notify/ data/strategy/limitup_lock.json data/strategy/daytrade_journal.json data/research/limitup_brokers
+          git add data/notify/ data/strategy/limitup_lock.json data/strategy/margincall_pre.json data/strategy/daytrade_journal.json data/research/limitup_brokers
           git diff --staged --quiet && exit 0
           git commit -m "notify: day-trade evening preview sent"
           for i in 1 2 3 4 5; do

@@ -53,6 +53,7 @@ def universe(extra=()):
         for r in rows:
             sec.setdefault(r["code"], name)
     cover = sum(q[c][8] for c in top) / total if total else None
+    universe.natural = [c for c in top if c not in add]   # 成交金額自然排進前 TOP 名的（不含為策略加訂的）
     return top, {c: q[c][0] for c in top}, {c: sec.get(c, "其他") for c in top}, cover
 
 
@@ -65,10 +66,19 @@ class Flow:
         self.votes = {True: 0, False: 0}  # True＝trade_ask_vol_sum 是外盤
         self.ex = None   # 早盤力竭反轉偵測（exhaust_live.Exhaust）
         self.lu = None   # 漲停隔日黑K 開盤即時通知（limitup_live.LimitupLive）
+        self.pre = None  # 開盤前試撮判斷：恐慌開盤、連跌開低（preopen_live.PreopenLive）
 
     def on_tick(self, _exchange, t):
-        if getattr(t, "simtrade", False) or getattr(t, "intraday_odd", False):
-            return  # 試撮、盤中零股不算
+        if getattr(t, "intraday_odd", False):
+            return  # 盤中零股不算
+        sim = bool(getattr(t, "simtrade", False))
+        if self.pre is not None:   # 開盤前試撮判斷（preopen_live）：試撮 tick 也要
+            try:
+                self.pre.feed(t.code, t.datetime, float(t.close or 0), sim)
+            except Exception:  # noqa: BLE001
+                pass
+        if sim:
+            return  # 試撮不算成交
         code = t.code
         if self.ex is not None:
             try:
@@ -78,6 +88,11 @@ class Flow:
         if self.lu is not None:
             try:
                 self.lu.feed(code, t.datetime, float(t.close or 0))
+            except Exception:  # noqa: BLE001
+                pass
+        if self.pre is not None:
+            try:
+                self.pre.feed_val(code, float(t.amount or 0))
             except Exception:  # noqa: BLE001
                 pass
         v = float(t.volume or 0)
@@ -160,7 +175,7 @@ class Flow:
                 "n": len(stocks), "cover": round(cover * 100, 1) if cover else None, "sliceMin": SLICE_MIN, "slices": labels,
                 "total": {"net": round((tot_out - tot_in) / 1e8, 2), "out": round(tot_out / 1e8, 2), "in": round(tot_in / 1e8, 2)},
                 "calib": {"askIsOut": votes[True], "askIsIn": votes[False]}, "sectors": sectors, "stocks": stocks,
-                "snap915": getattr(self, "snap915", None)}
+                "snap915": getattr(self, "snap915", None), "preopen": self.pre.record() if self.pre is not None else None}
 
     def close_slice(self, label):
         with self.lock:
@@ -238,7 +253,15 @@ def main():
         log(f"漲停隔日黑K：開盤判斷 {len(lu.codes())} 檔" if lu else "漲停隔日黑K：沒有今天的候選（data/strategy/limitup_lock.json）")
     except Exception as e:  # noqa: BLE001
         log(f"漲停隔日黑K 開盤通知沒啟動：{e}")
-    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []))
+    mc = None
+    try:   # 連跌開低（開盤前掛單版）昨晚名單：開盤前試撮檢查要訂閱
+        mc = json.loads((DATA / "strategy" / "margincall_pre.json").read_text(encoding="utf-8"))
+        if mc.get("next") != today.isoformat():
+            mc = None
+    except (OSError, ValueError):
+        mc = None
+    mc_codes = [x["code"] for x in (mc or {}).get("cand") or []]
+    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []) + mc_codes)
     log(f"訂閱成交金額前 {len(codes)} 名，約占全市場成交 {cover * 100:.0f}%")
     flow = Flow(names, sectors)
     flow.ex = ex
@@ -253,6 +276,19 @@ def main():
         except Exception:  # noqa: BLE001
             pass
         time.sleep(1)
+    try:   # 開盤前試撮判斷（恐慌開盤、連跌開低）：參考價、跌停價用永豐商品檔（除權息日也對）
+        import preopen_live
+        ref, ldn = {}, {}
+        for c in codes:
+            k = api.Contracts.Stocks[c]
+            if k is not None:
+                ref[c], ldn[c] = float(k.reference or 0), float(k.limit_down or 0)
+        pre = preopen_live.PreopenLive(ref, ldn, names, getattr(universe, "natural", codes), mc, send=send, log=log)
+        flow.pre = pre
+        pre.start()
+        log(f"開盤前試撮判斷：股池 {len(pre.pool)} 檔、連跌開低名單 {len(mc_codes)} 檔")
+    except Exception as e:  # noqa: BLE001
+        log(f"開盤前試撮判斷沒啟動：{e}")
     ok = 0
     for c in codes:
         try:
