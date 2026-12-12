@@ -91,11 +91,11 @@ def build(out: dict, conclusion: str, optimizations: list[tuple[str, str]], appl
         L.append(f"| {c['name']} | {'✅' if c['ok'] else '❌' if c['ok'] is False else '未測'} | {c['detail']} |")
     for k, why in (out.get("untested") or {}).items():
         L.append(f"| {k} | 未測 | {why} |")
-    L += ["", "## 6. 10 個優化點", ""]
+    L += ["", "## 6. 優化點（至少 10 個；沒測的標「未測」）", ""]
     opts = list(optimizations)
     while len(opts) < 10:
         opts.append(("（待補）", "未測"))
-    L += [f"{i}. {a}：{b}" for i, (a, b) in enumerate(opts[:10], 1)]
+    L += [f"{i}. {a}：{b}" for i, (a, b) in enumerate(opts, 1)]
     L += ["", "## 7. 怎麼應用、歷史案例", "", application, ""]
     L += [f"- {c}" for c in (cases or ["不知道（沒有整理）"])]
     L += ["", f"上線狀態：{sp['live'] or '未上線'}", ""]
