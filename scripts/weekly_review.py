@@ -378,8 +378,21 @@ def _zero_text(k: str, r: dict, fr: list[dict], L: dict, nm: dict) -> tuple[str,
     return head + ("：" + why if why else "") + live, short + ("（" + why_s + "）" if why_s else "") + live
 
 
+def _prev_status(b: str) -> dict:
+    """上一週（7～9 天前）的週復盤：{策略: 狀態}；用來判斷「已連續 2 週偏離」。中間漏跑一週就不算連續"""
+    fs = [f for f in OUT.glob("20*.json") if f.stem < b and 5 <= (date.fromisoformat(b) - date.fromisoformat(f.stem)).days <= 9]
+    if not fs:
+        return {}
+    try:
+        j = json.loads(max(fs).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {r.get("key"): r.get("status") or "" for r in j.get("reports") or []}
+
+
 def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
     nm = _names()
+    prev = _prev_status(b)
     reps = []
     for k, r in rp.items():
         L = lv.get(LIVE_KEY.get(k, ""), {})
@@ -391,6 +404,7 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
             t["name"] = "台指期" if k.startswith("tx") else nm.get(t.get("code") or "", "")
         fr = freshness(k, b, r.get("last"))
         stale = [x for x in fr if not x["ok"]]
+        again = bool(r.get("drift")) and "偏離" in (prev.get(k) or "")   # 上週也偏離＝已連續 2 週
         if stale:
             short[len(imp)] = ("⚠ 重播資料沒更新到這週（" + "、".join(f"{x['label'].split(' ')[0]}只到 {(x['last'] or '不知道')[5:]}" for x in stale)
                                + "）→ 這週重播不算數")
@@ -400,7 +414,8 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
             long_, short[len(imp)] = _zero_text(k, r, fr, L, nm)
             imp.append(long_)
         if r.get("drift"):
-            imp.append(f"⚠ 偏離：近 60 天每筆 {f2(r['d60']['avg'])}，比全期 {f2(r['full']['avg'])} 低超過 2 個標準誤（{r['se2']:.2f}%）→ 建議部位減半；連續 2 週偏離就暫停、重做研究")
+            imp.append(f"⚠ 偏離：近 60 天每筆 {f2(r['d60']['avg'])}，比全期 {f2(r['full']['avg'])} 低超過 2 個標準誤（{r['se2']:.2f}%）→ "
+                       + ("上週也偏離＝已連續 2 週 → 照規則暫停推播、重做研究（要你確認才停）" if again else "建議部位減半；連續 2 週偏離就暫停、重做研究"))
         if r.get("sharpe60") is not None and r["sharpe60"] < 0:
             imp.append(f"近 60 天夏普 {r['sharpe60']:.2f} 是負的（全期 {r['sharpeFull']:.2f}）→ 這段期間策略失效，先小量或觀望")
         if r.get("stopWeek") is not None and r.get("stopFull") is not None and r["week"]["n"] >= 5 and r["stopWeek"] - r["stopFull"] >= 0.15:
@@ -428,7 +443,7 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
             opt.append("這個策略沒有可調的參數表（未測）")
         if k in ("g85", "dtFade", "luLock", "gWeak"):
             opt.append("當沖參數另由 daytrade_lab.py tune 每週六用近 120 天自動調（使用者指定固定的不調）")
-        status = "⚠ 偏離" if r.get("drift") else ("近 60 天虧" if (r.get("sharpe60") or 0) < 0 else "正常")
+        status = ("⚠ 連續 2 週偏離" if again else "⚠ 偏離") if r.get("drift") else ("近 60 天虧" if (r.get("sharpe60") or 0) < 0 else "正常")
         if stale:
             status = "⚠ 資料沒更新" + ("" if status == "正常" else "、" + status)
         reps.append({"key": k, "name": r["name"], "kind": r.get("kind"), "status": status, "params": r["params"], "stop": r.get("stop"), "data": fr,
