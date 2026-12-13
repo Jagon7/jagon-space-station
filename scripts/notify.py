@@ -2597,7 +2597,7 @@ def us_event_alert(dry: bool, force: bool = False) -> int:
             accent="#B91C1C", url=f"{SITE}/us-events/", button="開啟美國事件夜盤")
     if mk and mk[0] == "closed":
         m.section("美股休市", mk[1])
-        m.line("美股沒開：夜盤「美股段突破」訊號暫停（回測的區間是美股開盤後 30 分鐘，休市不適用）", color=INK)
+        m.line("美股沒開：夜盤「美股段突破」訊號暫停（回測的區間是美股開盤後 20 分鐘，休市不適用）", color=INK)
         m.line("台指期夜盤照常交易，但量少、容易被單筆大單拉動；隔天早上的大小型股預測會把美股漲跌當成 0", color=FLAT)
     elif mk:
         m.section("美股提早收盤", mk[1])
