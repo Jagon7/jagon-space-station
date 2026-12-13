@@ -235,7 +235,7 @@ SOP = [
          ],
          why=[("全期夏普 0.71、樣本外夏普與筆數都沒過門檻", D), ("樣本太少（58 筆）、條件組合多，可能是過度配適", P)]),
     # ───────────── 研究完成、還沒上線
-    dict(id="dt_exday", key=None, score=None, group="research", side="空", status="試行推播（和除權息黑K 一起推）", when="除息日 09:00 個股期空 → 13:25 前補",
+    dict(id="dt_exday", key=None, score=None, group="dtshort", side="空", status="試行推播（和除權息黑K 一起推）", when="除息日 09:00 個股期空 → 13:25 前補",
          use="可用、小量試行（每天 1～2 口）：除息日殖利率 ≥ 3%、有個股期的股票，09:00 用個股期放空、收盤前回補。現股做不了（除息日幾乎都暫停先賣後買）。",
          steps=[
              "除息前一天晚上和「除權息黑K」一起推名單：明天除息、現金殖利率 3～20%、有個股期、20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元，殖利率高的前 10 檔；已經是除權息黑K 候選的照那邊抱 4 天。",
@@ -487,7 +487,7 @@ def md(B: dict) -> str:
          f"週復盤讀 data/research/weekly（{B['wkRange'] or '不知道'}）。操作步驟是手寫的，規則改了要一起改。", ""]
     n_live = sum(1 for x in it if x["group"] != "research")
     L += [f"**結論**：上線或試行推播中 {n_live} 個、研究完成還沒上線 {sum(1 for x in it if x['group'] == 'research')} 個、"
-          f"暫停／取消 {len(PAUSED)} 個、不建議 {len(REJECTED)} 個。可用且推播中的主力是當沖空 5 個＋除權息黑K；"
+          f"暫停／取消 {len(PAUSED)} 個、不建議 {len(REJECTED)} 個。可用且推播中的主力是當沖空 5 個＋除權息黑K；除息日個股期當沖空、恐慌開盤、連跌開低在試行；"
           "台指期以試行規則為主、夜盤降部位；動能輪動在紙上試行。", ""]
     L += ["## 共同規則", ""] + [f"{i}. {x}" for i, x in enumerate(COMMON, 1)] + [""]
     L += ["## 總表", "", "| 策略 | 方向 | 狀態 | 判定 | 進出場 | 夏普 | 每筆／勝率 | 最大回撤 | 年化 | 分數門檻 |", "|---|---|---|---|---|---|---|---|---|---|"]
@@ -632,7 +632,7 @@ def page(B: dict) -> str:
     H.append('<header class="band"><div class="wrap">')
     H.append("<h1>策略 SOP 總表</h1>")
     H.append(f'<p class="lede">上線或試行推播中 <b>{n_live}</b> 個、研究完成還沒上線 <b>{n_res}</b> 個、暫停／取消 {len(PAUSED)} 個、不建議 {len(REJECTED)} 個。'
-             "主力是 5 個當沖空和除權息黑K；台指期以試行規則為主、夜盤降部位；動能輪動在紙上試行。</p>")
+             "主力是 5 個當沖空和除權息黑K；除息日個股期當沖空、恐慌開盤、連跌開低在試行；台指期以試行規則為主、夜盤降部位；動能輪動在紙上試行。</p>")
     H.append(f'<p class="meta">{e(B["today"])} 產生・數字讀各策略回測報告（docs/research）與因子評分設定，週復盤為 {e(B["wkRange"] or "不知道")}・只推播、不下單</p>')
     # 總表
     H.append('<div class="scroll" style="margin-top:18px"><table class="master stack"><thead><tr><th>策略</th><th>方向</th><th>判定</th><th class="ph">狀態</th><th>進出場</th>'
