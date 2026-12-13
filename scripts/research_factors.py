@@ -54,6 +54,39 @@ def _verdict(full, ins, oos, sign=1):
     return "無效"
 
 
+def _verdict2(icv, d, lsf, lso, rf):
+    """可交易判定（2026-12-13 起）：排名 IC 顯著不代表等權買賣賺得到。
+    有效＝IC 有效＋好端減壞端每月報酬差 t≥2＋樣本外報酬差同號＋控制流動性與波動後殘差 IC 同號 |t|≥2。"""
+    if icv == "資料不足" or lsf["t"] is None:
+        return "資料不足"
+    spread_ok = lsf["t"] >= 2 and lso["mean"] is not None and lso["mean"] > 0
+    resid_ok = rf["t"] is not None and rf["mean"] * d > 0 and abs(rf["t"]) >= 2
+    if icv == "有效" and spread_ok and resid_ok:
+        return "有效"
+    if icv in ("有效", "可能有效") and lsf["t"] >= 1.5 and (lso["mean"] or 0) > 0:
+        return "可能有效"
+    if icv in ("有效", "可能有效"):
+        return "IC顯著但賺不到"
+    return "無效"
+
+
+_CTRL = None
+
+
+def _controls():
+    """控制變數：20 天平均成交金額（log，近似規模／流動性）、20 天日報酬標準差"""
+    global _CTRL
+    if _CTRL is None:
+        import pandas as pd
+        import research_newstrat_lib as N
+        with np.errstate(invalid="ignore", divide="ignore"):
+            liq = np.log(pd.DataFrame(N.G["VAL"]).rolling(20, min_periods=15).mean().to_numpy())
+        liq[~np.isfinite(liq)] = np.nan
+        vol = pd.DataFrame(_rets()).rolling(20, min_periods=15).std().to_numpy()
+        _CTRL = (liq, vol)
+    return _CTRL
+
+
 def _rank(a):
     """一維 nan-aware 等級（0～1）"""
     out = np.full(a.shape, np.nan)
@@ -79,10 +112,11 @@ def xs_test(name: str, fac: np.ndarray, sign_hint: int, note: str, is_end: str =
     univ = N.liquid(False)
     me = [i for i in _month_ends(days) if days[i] >= "2012-01-01"]
     cst = costs.cost("stock_swing")
+    liq, vol = _controls()
     ics, ics_is, ics_oos = [], [], []
+    rics = []                         # 控制流動性＋波動後的殘差 IC
     qret = defaultdict(list)          # 五分位 → 每月超額報酬
-    ls, top, rows = [], [], []
-    prev_top: set = set()
+    qsets, rows = [], []
     for a, b in zip(me[:-1], me[1:]):
         if a + 1 >= len(days):
             break
@@ -96,6 +130,13 @@ def xs_test(name: str, fac: np.ndarray, sign_hint: int, note: str, is_end: str =
         ic = float(np.corrcoef(xr[ok], fr[ok])[0, 1])
         ics.append(ic)
         (ics_is if days[a] <= is_end else ics_oos).append(ic)
+        okc = ok & np.isfinite(liq[a]) & np.isfinite(vol[a])
+        if okc.sum() >= 50:
+            Z = np.column_stack([np.ones(okc.sum()), _rank(np.where(okc, liq[a], np.nan))[okc], _rank(np.where(okc, vol[a], np.nan))[okc]])
+            y = _rank(np.where(okc, x, np.nan))[okc]
+            res = y - Z @ np.linalg.lstsq(Z, y, rcond=None)[0]
+            if np.std(res) > 0:
+                rics.append((days[a], float(np.corrcoef(res, _rank(np.where(okc, fwd, np.nan))[okc])[0, 1])))
         bench = float(np.mean(fwd[ok]))
         q = np.minimum((xr * 5).astype(int), 4)
         qs = {}
@@ -104,26 +145,34 @@ def xs_test(name: str, fac: np.ndarray, sign_hint: int, note: str, is_end: str =
             if m.sum():
                 qs[k] = float(np.mean(fwd[m])) - bench
                 qret[k].append((days[a], qs[k]))
-        if 0 in qs and 4 in qs:
-            ls.append((days[a], (qs[4] - qs[0]) * sign_hint))
-        # 只做多「好」的那一端（sign_hint>0 → Q5，<0 → Q1），扣換手成本
-        hi = 4 if sign_hint > 0 else 0
-        sel = set(np.flatnonzero(ok & (q == hi)).tolist())
-        if sel:
-            turn = 1 - len(sel & prev_top) / len(sel)
-            top.append((days[a], float(np.mean(fwd[list(sel)])) - bench - cst * turn))
-            prev_top = sel
+        qsets.append((days[a], qs, {k: (set(np.flatnonzero(ok & (q == k)).tolist()), fwd, bench) for k in (0, 4)}))
         rows.append(days[a])
     full, ins, oos = _t(ics), _t(ics_is), _t(ics_oos)
+    # 方向只用樣本內 IC 決定（不用卡片猜的方向，也不偷看樣本外）
+    d = (1 if ins["mean"] > 0 else -1) if ins["mean"] is not None else sign_hint
+    ls, top, prev_top = [], [], set()
+    for day, qs, sets in qsets:
+        if 0 in qs and 4 in qs:
+            ls.append((day, (qs[4] - qs[0]) * d))
+        sel, fwd, bench = sets[4 if d > 0 else 0]
+        if sel:
+            turn = 1 - len(sel & prev_top) / len(sel)
+            top.append((day, float(np.mean(fwd[list(sel)])) - bench - cst * turn))
+            prev_top = sel
     lsf = _t([v for _, v in ls])
+    lsi, lso = _t([v for dd, v in ls if dd <= is_end]), _t([v for dd, v in ls if dd > is_end])
+    rf = _t([v for _, v in rics])
     tp = [v for _, v in top]
+    icv = _verdict(full, ins, oos)
     return {"name": name, "kind": "xs", "note": note, "months": len(ics), "from": rows[0] if rows else None, "to": rows[-1] if rows else None,
             "ic": full, "icIS": ins, "icOOS": oos, "icir": (full["mean"] / st.pstdev(ics) * math.sqrt(12)) if ics and st.pstdev(ics) else None,
+            "residIC": {**rf, "is": _t([v for dd, v in rics if dd <= is_end]), "oos": _t([v for dd, v in rics if dd > is_end])},
             "quintiles": {k + 1: _t([v for _, v in qret[k]]) for k in range(5)},
-            "longShort": {**lsf, "is": _t([v for d, v in ls if d <= is_end]), "oos": _t([v for d, v in ls if d > is_end])},
+            "direction": d, "signHint": sign_hint,
+            "longShort": {**lsf, "is": lsi, "oos": lso},
             "longOnly": {**_t(tp), "annExcess": (st.mean(tp) * 12) if tp else None,
-                         "is": _t([v for d, v in top if d <= is_end]), "oos": _t([v for d, v in top if d > is_end])},
-            "verdict": _verdict(full, ins, oos), "signHint": sign_hint, "isEnd": is_end}
+                         "is": _t([v for dd, v in top if dd <= is_end]), "oos": _t([v for dd, v in top if dd > is_end])},
+            "icVerdict": icv, "verdict": _verdict2(icv, d, lsf, lso, rf), "isEnd": is_end}
 
 
 def _rets():
