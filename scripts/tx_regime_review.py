@@ -3,7 +3,7 @@
 台指期當日型態（BO／MR）：盤後復盤＋每週自動調參
 
   review  每天 09:15 推過的訊號（data/futures/regime_journal.json）→ 用當天日盤 1 分 K 算 BO、MR 的實際損益，
-          判斷對不對（該做的那個比另一個好）、推 LINE「台指期復盤」
+          判斷對不對（該做的那個比另一個好）、推 Telegram「台指期復盤」
   tune    重跑 research_tx_regime 的每日資料，近 TUNE_DAYS 個交易日回測參數格點；
           前後半段都比現行好、整體每天至少多 MIN_GAIN 點才換 → data/futures/regime_params.json（tx_regime_live.py 讀）
 參數：narrow（開盤區間 ≤ 幾倍平均振幅算窄 → MR）、cGap（開高超過幾倍平均振幅才算 C → BO）、dPlan（D：開低沒回補要做什麼）
@@ -160,7 +160,7 @@ def review(dry: bool):
     print(m.text())
     if dry:
         return 0
-    notify.send(m)
+    notify.send_telegram(m)   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
     st_["sent"] = (st_["sent"] + [d])[-60:]
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(st_, ensure_ascii=False, indent=0), encoding="utf-8")

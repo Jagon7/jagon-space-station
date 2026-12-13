@@ -13,7 +13,7 @@
   5 連續 PERSIST 週都通過才採用；已採用的如果 t < 1.5 或任一段變差就撤掉
   6 一次最多採用一條、最多同時 3 條
 輸出 data/futures/regime_overrides.json（active＝已採用、pending＝觀察中、history）＋data/futures/factor_scan.json（本週全部候選）
-有採用或撤掉時發 LINE
+有採用或撤掉時發 Telegram
 用法：python scripts/tx_factor_scan.py [--dry-run]
 """
 from __future__ import annotations
@@ -188,7 +188,7 @@ def main():
             m.kv(f"{act}｜分支 {o['branch']}", f"{o['label']} {o['op']} {o['th']} → {pl(o['plan'])}")
             m.line(f"回測每天 {ev['gain']:+.2f} 點（t={ev['t']}，2020-24 {ev['h1']:+.2f}／2025 後 {ev['h2']:+.2f}），影響 {ev['n']} 天")
         m.note(f"門檻：每天至少多 {MIN_GAIN} 點、t ≥ {T_MIN}、兩段都變好、逐年滾動多數年份變好、連續 {PERSIST} 週通過。主體規則不變。")
-        notify.send(m)
+        notify.send_telegram(m)   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
     return 0
 
 

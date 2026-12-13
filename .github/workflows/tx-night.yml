@@ -91,7 +91,7 @@ jobs:
         continue-on-error: true
         env:
           JSS_DATA_DIR: ./data
-      - name: TX regime post-close review (LINE) and Saturday tuning
+      - name: TX regime post-close review (Telegram) and Saturday tuning
         run: |
           TZ=Asia/Taipei python3 scripts/tx_regime_review.py review
           [ "$(TZ=Asia/Taipei date +%u)" = 6 ] && TZ=Asia/Taipei python3 scripts/tx_regime_review.py tune; true
@@ -104,7 +104,7 @@ jobs:
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      - name: Bottom-fishing watch (LINE daily status during a drawdown)
+      - name: Bottom-fishing watch (Telegram daily status during a drawdown)
         run: TZ=Asia/Taipei python3 scripts/bottom_watch.py evening
         continue-on-error: true
         env:
