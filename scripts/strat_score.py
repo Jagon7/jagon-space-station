@@ -255,7 +255,7 @@ def rule_text(strat: str) -> str:
         b = f"{op[bad[0]]} {_fmt(kind, bad[1])} −1" if bad else ""
         bits.append(f"{lab} " + "、".join(x for x in (g, b) if x))
     th = S["th"]
-    return ("評分：" + "；".join(bits) + "。" + (f"分數 ≥ {_sg(th)} 才推薦（低於門檻的回測扣成本後 ≤ 0）" if th is not None else "只排序、不設門檻")
+    return ("評分：" + "；".join(bits) + "。" + (f"分數 ≥ {_sg(th)} 就推薦（負分只是排比較後面；低於門檻的回測扣成本後幾乎不賺、全期每筆 ≤ +0.1%，不推）" if th is not None else "只排序、不設門檻（負分也照推）")
             + f"。回測：{S['bt']}")
 
 
@@ -263,8 +263,9 @@ def short_text(strat: str) -> str:
     """推播 note 用（短）：評分用哪些因子、門檻、回測一句"""
     S = STRATS[strat]
     th = S["th"]
-    return (f"順位分數＝{'、'.join(r[3] for r in S['rules'])}各 ±1（樣本內外同方向的因子）；"
-            + (f"≥ {_sg(th)} 分才推。" if th is not None else "只排序、不設門檻。") + f"回測：{S['bt']}")
+    return (f"順位分數＝{'、'.join(r[3] for r in S['rules'])}各 ±1 加總（好的 +1、差的 −1、中間 0；樣本內外同方向的因子）；"
+            + (f"≥ {_sg(th)} 分就推，負分只是排比較後面、不是不能做；低於 {_sg(th)} 分的不列（回測扣成本後幾乎不賺，全期每筆 ≤ +0.1%）。" if th is not None
+               else "只排序、不設門檻：負分也照推，只是排比較後面。") + f"回測：{S['bt']}")
 
 
 def main(argv: list[str]) -> int:
