@@ -9,6 +9,10 @@ on:
         type: choice
         options: [rebound, t86, revenue, dtstop, market, dthist, futhist, intraday, intraday_ex, intraday_px, marginhist, study]
         default: rebound
+      args:
+        description: "只有 study 用：只跑這幾支研究程式（用 ; 分隔，例：research_live_sop.py gWeak; research_round6.py momo）；空白＝全部"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -148,6 +152,17 @@ jobs:
         continue-on-error: true
         run: |
           ls data/research/yahoo_adj | wc -l
+          if [ -n "$STUDY_ARGS" ]; then
+            IFS=';' read -ra LIST <<< "$STUDY_ARGS"
+            for p in "${LIST[@]}"; do
+              p="$(echo "$p" | xargs)"
+              case "$p" in research_*.py*) ;; *) echo "::warning::略過不是研究程式的 $p"; continue;; esac
+              echo "::group::$p"
+              python3 -u scripts/$p || echo "::warning::$p failed"
+              echo "::endgroup::"
+            done
+            exit 0
+          fi
           for p in "research_round4.py margin" "research_round4.py drift" "research_round4.py params" "research_sw_margincut5.py" \
                    "research_round5.py exhaust" "research_round5.py newhigh" "research_round5.py theme" \
                    "research_round6.py exdiv" "research_round6.py newhigh" "research_round6.py theme" "research_round6.py momo"; do
@@ -158,13 +173,14 @@ jobs:
         env:
           JSS_DATA_DIR: ./data
           PYTHONPATH: .
+          STUDY_ARGS: ${{ inputs.args }}
       - name: Commit
         if: always()
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           rm -f shioaji.log
-          for f in data/research/rebound data/research/new_high_inst.json data/research/revenue_hist.json data/research/revenue_sample_*.html data/research/dt_stop_bars.json.gz data/research/market_hist.json data/research/dt_hist data/research/futures_hist.json data/research/intraday_1m data/market/index_vol data/research/margin_stock_hist.json.gz data/research/round4 data/research/round5 data/research/round6 docs/research/sw_margincut5.md data/research/reports/sw_margincut5.json data/research/registry.json; do [ -e "$f" ] && git add "$f"; done; true
+          for f in data/research/rebound data/research/new_high_inst.json data/research/revenue_hist.json data/research/revenue_sample_*.html data/research/dt_stop_bars.json.gz data/research/market_hist.json data/research/dt_hist data/research/futures_hist.json data/research/intraday_1m data/market/index_vol data/research/margin_stock_hist.json.gz data/research/round4 data/research/round5 data/research/round6 docs/research/sw_margincut5.md data/research/reports data/research/registry.json docs/research/live_*.md; do [ -e "$f" ] && git add "$f"; done; true
           git diff --staged --quiet && exit 0
           git commit -m "data: research ${{ inputs.job }}"
           for i in 1 2 3 4 5; do
