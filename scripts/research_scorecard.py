@@ -201,6 +201,9 @@ def sig_gweak(P):
     return out
 
 
+EX_SEEN: dict = {}   # 每週復盤診斷用：{(交易日, 代號): 有沒有 1 分 K}（exhaust_trades 跑過才有）
+
+
 def exhaust_trades():
     """早盤力竭反轉（research_intraday2 ①，不看量、停損昨收 +7.5%、開高 ≥ 3% 不做）；樣本＝intraday_1m 有的股票（熱門股為主，有偏差）"""
     import research_crowd_short as cs
@@ -219,11 +222,14 @@ def exhaust_trades():
             b = k <= 20 and r["dt"] >= 30
             if a or b:
                 cand.add((r["n"], r["code"]))
+    EX_SEEN.clear()
+    EX_SEEN.update({k: False for k in cand})
     out = []
     for d, stocks in ri.load_bars().items():
         for c, s in stocks.items():
             if (d, c) not in cand:
                 continue
+            EX_SEEN[(d, c)] = True
             m = s["m"]
             if not m or m[min(m)][0] >= 300:
                 continue
