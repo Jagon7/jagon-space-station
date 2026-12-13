@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-台指期夜盤即時訊號：美股開盤後 20 分鐘的區間（OR）突破一筆（停損後反手為選擇性），推 LINE（永豐只查行情、不下單）
+台指期夜盤即時訊號：美股開盤後 20 分鐘的區間（OR）突破一筆（停損後反手為選擇性），推 Telegram（永豐只查行情、不下單）
 
 回測（scripts/research_tx_multi.py，2020/3～2026/11，每筆扣 3 點）：
   夜盤美股段 OR＝美股開盤後 OR_MIN 分鐘：2026-12-13 起 20 分鐘（夏令 21:30～21:50、冬令 22:30～22:50），
@@ -177,7 +177,7 @@ def main():
     print(m.text())
     if a.dry_run:
         return 0
-    if not notify.send(m):
+    if not notify.send_telegram(m):   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
         print("（沒有設定任何推播管道，只印出內容）")
     JOURNAL.write_text(json.dumps(j, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0

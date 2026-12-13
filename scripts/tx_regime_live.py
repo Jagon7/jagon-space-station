@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-台指期當日型態即時訊號：09:15 用前 30 分鐘 1 分 K 判斷今天做突破（BO）還是均值回歸（MR），推 LINE
+台指期當日型態即時訊號：09:15 用前 30 分鐘 1 分 K 判斷今天做突破（BO）還是均值回歸（MR），推 Telegram
 
 規則（scripts/research_tx_regime.py 回測，2020/3～2026/11）：
   A 前 30 分鐘碰到昨收（回補跳空） → MR
@@ -240,7 +240,7 @@ def main():
     print(m.text())
     if a.dry_run:
         return 0
-    if not notify.send(m):
+    if not notify.send_telegram(m):   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
         log("沒有推播管道")
     try:
         j = json.loads(JOURNAL.read_text(encoding="utf-8"))

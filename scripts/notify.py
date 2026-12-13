@@ -709,9 +709,9 @@ def strategy_alert(dry: bool, force: bool = False) -> int:
     text = m.text()
     print(text)
     if force:
-        return 0 if dry else (send(m) and 0)
+        return 0 if dry else (send_telegram(m) and 0)   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
     if not dry:
-        if not send(m):
+        if not send_telegram(m):
             print("（沒有設定任何推播管道，只印出內容）")
         state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
         STRATEGY_STATE.parent.mkdir(parents=True, exist_ok=True)
@@ -2485,9 +2485,9 @@ def settlement_alert(dry: bool, force: bool = False) -> int:
     text = m.text()
     print(text)
     if force:
-        return 0 if dry else (send(m) and 0)
+        return 0 if dry else (send_telegram(m) and 0)   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
     if not dry:
-        if not send(m):
+        if not send_telegram(m):
             print("（沒有設定任何推播管道，只印出內容）")
         state["sent"] = sorted(set(state["sent"]) | {sd["month"]})[-24:]
         SETTLE_STATE.parent.mkdir(parents=True, exist_ok=True)
