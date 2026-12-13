@@ -325,10 +325,14 @@ def swing_report(trades, name, extra=None, days=None):
     return rep
 
 
-def exdiv_trades():
+def exdiv_trades(skip_tw_drop: float | None = -1.0):
     """除權息黑K（build_exdiv 符合）：殖利率 ≥ 4%、除息前 20 日均成交 ≥ 5000 萬、除息前 30 天總公司淨買超 ≥ 2%；
-    除息日開盤空、第 4 個交易日收盤補；有個股期用個股期成本 0.10%，沒有用融券 0.60%"""
+    除息日開盤空、第 4 個交易日收盤補；有個股期用個股期成本 0.10%，沒有用融券 0.60%
+    skip_tw_drop：除息前一天加權跌幅 ≤ 這個值（%）就不做（2026-12-13 使用者同意採用，第六輪：夏普 1.85 → 2.22）；None＝不過濾"""
     hist = json.loads((DATA / "strategy" / "exdiv_hq_hist.json").read_text(encoding="utf-8"))
+    tw = _twii()
+    twd = sorted(tw)
+    twi = {d: i for i, d in enumerate(twd)}
     sf = set((json.loads((DATA / "strategy" / "stockfutures.json").read_text(encoding="utf-8")) or {}).get("codes", []))
     raw = {}
     out = []
@@ -347,6 +351,9 @@ def exdiv_trades():
         y = (1 - (R[i - 1][6] / R[i - 1][4]) / (R[i][6] / R[i][4])) * 100   # 還原因子跳動＝現金股利 ÷ 前一天收盤
         val = st.mean(r[4] * r[5] for r in R[i - 20:i])
         if not (4 <= y <= 30) or val < 5e7:
+            continue
+        j = twi.get(d)
+        if skip_tw_drop is not None and j is not None and j >= 2 and (tw[twd[j - 1]] / tw[twd[j - 2]] - 1) * 100 <= skip_tw_drop:
             continue
         O = R[i][1]
         cost = 0.10 if c in sf else 0.60
@@ -456,9 +463,10 @@ def bottom_trades():
     return out, days
 
 
-def theme_trades():
+def theme_trades(top: int | None = 3):
     """族群點火（build_theme_ignite）強訊號：RS（族群等權÷全市場等權）第一次創 250 日新高（之前 120 天沒創過），
-    且量比 ≥ 1.5 或成員站上 MA50 ≥ 80% → 當天收盤買族群等權、拿 120 個交易日；成本 0.47%；族群成員用現在的（有偏差）"""
+    且量比 ≥ 1.5 或成員站上 MA50 ≥ 80% → 當天收盤買、拿 120 個交易日；成本 0.47%；族群成員用現在的（有偏差）
+    top：只買族群裡點火日前 60 天漲最多的 top 檔等權（2026-12-13 使用者同意採用，第六輪：夏普 0.95 → 1.05）；None＝買族群等權"""
     import numpy as np
     import research_theme_start as ts
     import theme_groups as tg
@@ -487,7 +495,23 @@ def theme_trades():
             if not (vol >= 1.5 or fr["ab50"][i] >= 0.8):
                 continue
             n = min(120, len(days) - 1 - i)
-            path = [(days[i + k], (idx[i + k] / idx[i] - 1) * 100) for k in range(1, n + 1)]
+            if top:
+                if i < 60:
+                    continue
+                sc = sorted(((px_[c][days[i]][0] / px_[c][days[i - 60]][0] - 1, c) for c in cs
+                             if c in px_ and days[i] in px_[c] and days[i - 60] in px_[c]), reverse=True)
+                pick = [c for _, c in sc[:top]]
+                if not pick:
+                    continue
+                path = []
+                for k in range(1, n + 1):
+                    vals = [px_[c][days[i + k]][0] / px_[c][days[i]][0] for c in pick if days[i + k] in px_[c]]
+                    if vals:
+                        path.append((days[i + k], (st.mean(vals) - 1) * 100))
+                if not path:
+                    continue
+            else:
+                path = [(days[i + k], (idx[i + k] / idx[i] - 1) * 100) for k in range(1, n + 1)]
             if n == 120:
                 path[-1] = (path[-1][0], path[-1][1] - 0.47)
             out.append({"code": g, "path": [(days[i], 0.0)] + path})
@@ -661,7 +685,7 @@ def main():
         "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),
         "newHigh": lambda: swing_report(newhigh_trades(), "新高法（隔天開盤買、拿 10 天）"),
         "bottom": lambda: (lambda r: swing_report(r[0], "抄底訊號（加權指數，拿 20 天）", days=r[1]))(bottom_trades()),
-        "theme": lambda: swing_report(theme_trades(), "族群點火（買族群等權，拿 120 天）"),
+        "theme": lambda: swing_report(theme_trades(), "族群點火（買族群最強 3 檔，拿 120 天）"),
         "txRegime": tx_regime,
         "txS21": lambda: tx_col("S21", "台指期 2:1 當沖（09:15 型態挑 BO／MR 訊號）"),
         "txMomo": lambda: tx_col("MOMO", "台指期日內順勢（MOMO，09:00 起）"),
