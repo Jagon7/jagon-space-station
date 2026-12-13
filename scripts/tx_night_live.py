@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
-台指期夜盤即時訊號：美股開盤後 30 分鐘的區間（OR）突破一筆（停損後反手為選擇性），推 LINE（永豐只查行情、不下單）
+台指期夜盤即時訊號：美股開盤後 20 分鐘的區間（OR）突破一筆（停損後反手為選擇性），推 Telegram（永豐只查行情、不下單）
 
 回測（scripts/research_tx_multi.py，2020/3～2026/11，每筆扣 3 點）：
-  夜盤美股段 OR＝美股開盤後 30 分鐘（夏令 21:30～22:00、冬令 22:30～23:00）
+  夜盤美股段 OR＝美股開盤後 OR_MIN 分鐘：2026-12-13 起 20 分鐘（夏令 21:30～21:50、冬令 22:30～22:50），
+  使用者同意從 30 分鐘改（第四輪驗證：夏普 0.91 → 1.18、三段子期間都變好，docs/research/round4_2026-12-13.md）；
+  下面「一筆／停損後反手／停損後改做均值回歸」的分段數字是原本 30 分鐘的
   突破高點做多、跌破低點做空，停損放 OR 另一側；05:00 出場
   一筆：2020-22／2023-24／2025 後每天平均 +6.2／+7.2／+5.6 點（三段都賺）
   停損後反手（最多 3 筆）：+5.9／+9.2／+13.5；反手那幾筆本身 −0.7／+5.7／+22.1，2020-22 沒加分 → 列為選擇性
   停損後改做均值回歸：三段都虧（−5.4／−9.9／−19.0），不要做
   夜盤前段（15:00～美股開盤）各種打法都是虧的，所以不發
 用法：
-  python scripts/tx_night_live.py [--dry-run] [--now]   # 21:50 啟動，等到 OR 結束（22:00 或 23:00）後判斷並推送
+  python scripts/tx_night_live.py [--dry-run] [--now]   # 21:45 啟動，等到 OR 結束（21:50 或 22:50）後判斷並推送
   python scripts/tx_night_live.py review                # 隔天傍晚（夜盤資料進來後）算昨晚實際結果，寫進 journal
 資料：永豐 TXFR1 1 分 K；journal：data/futures/night_journal.json
 """
@@ -31,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 TPE = timezone(timedelta(hours=8))
 JOURNAL = DATA / "futures" / "night_journal.json"
+OR_MIN = 20   # 美股開盤後幾分鐘的區間；2026-12-13 使用者同意 30 → 20
 
 
 def log(*a):
@@ -108,7 +111,7 @@ def main():
         log("今晚已經發過")
         return 0
     us = 390 if us_dst(now.date()) else 450  # 美股開盤距 15:00 的分鐘數
-    start = us + 30
+    start = us + OR_MIN
     import shioaji as sj
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
@@ -122,16 +125,16 @@ def main():
     c = api.Contracts.Futures.TXF.TXFR1
     if not a.now:
         target = now.replace(hour=15, minute=0, second=25, microsecond=0) + timedelta(minutes=start)
-        log(f"等到 {target:%H:%M:%S}（美股開盤 {(15 * 60 + us) // 60}:{(15 * 60 + us) % 60:02d} 後 30 分鐘）")
+        log(f"等到 {target:%H:%M:%S}（美股開盤 {(15 * 60 + us) // 60}:{(15 * 60 + us) % 60:02d} 後 {OR_MIN} 分鐘）")
         while datetime.now(TPE) < target:
             time.sleep(5)
     bars = {}
     for _ in range(12):
         bars = night_bars(api, c, today)
         have = [m for m in bars if us <= m < start]
-        if len(have) >= 27 or a.now:
+        if len(have) >= int(OR_MIN * 0.9) or a.now:
             break
-        log(f"美股段前 30 分鐘 K 棒只有 {len(have)} 根，等一下再抓")
+        log(f"美股段前 {OR_MIN} 分鐘 K 棒只有 {len(have)} 根，等一下再抓")
         time.sleep(20)
     orb = [bars[m] for m in range(us, start) if m in bars]
     if len(orb) < 10:
@@ -149,7 +152,7 @@ def main():
     hh = lambda m: f"{(15 * 60 + m) // 60 % 24:02d}:{(15 * 60 + m) % 60:02d}"  # noqa: E731
     m = Msg(("【測試】" if a.dry_run else "") + "🌙 台指期夜盤：美股段突破", f"{now:%m/%d} {hh(start)} 判斷・區間 {hh(us)}～{hh(start)}",
             accent="#7C3AED", url=f"{notify.SITE}/", button="開啟網站")
-    m.section(f"美股開盤後 30 分鐘區間（{hh(us)}～{hh(start)}）")
+    m.section(f"美股開盤後 {OR_MIN} 分鐘區間（{hh(us)}～{hh(start)}）")
     m.kv("高點", f"{orh:,.0f}")
     m.kv("低點", f"{orl:,.0f}")
     m.kv("寬度", f"{w:,.0f} 點")
@@ -169,12 +172,12 @@ def main():
         m.kv(f"上一晚（{d0[5:]}）", f"一筆 {r0['0500']:+,} 點・含反手 {r0.get('sar0500', r0['0500']):+,} 點・02:00 出場 {r0['0200']:+,}")
     if len(recent) >= 5:
         m.kv(f"近 {len(recent)} 晚", f"合計 {sum(recent):+,} 點、賺的 {sum(x > 0 for x in recent)} 晚")
-    m.note("回測 2020/3～2026/11（每筆扣 3 點）：一筆每晚平均 2020-22 +6.2、2023-24 +7.2、2025 後 +5.6 點；勝率約四成五，常連虧，"
-           "最大累計回落約 3,500 點。夜盤前段（美股開盤前）各種打法都虧，不發。只查行情，不會下單。")
+    m.note(f"回測 2020/3～2026/11（每筆扣 3 點、區間 {OR_MIN} 分鐘）：夏普 1.18（樣本外 1.06）、勝率約四成三，常連虧，"
+           "最大回撤約 1 口原始保證金。夜盤前段（美股開盤前）各種打法都虧，不發。只查行情，不會下單。")
     print(m.text())
     if a.dry_run:
         return 0
-    if not notify.send(m):
+    if not notify.send_telegram(m):   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
         print("（沒有設定任何推播管道，只印出內容）")
     JOURNAL.write_text(json.dumps(j, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0

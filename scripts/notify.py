@@ -709,9 +709,9 @@ def strategy_alert(dry: bool, force: bool = False) -> int:
     text = m.text()
     print(text)
     if force:
-        return 0 if dry else (send(m) and 0)
+        return 0 if dry else (send_telegram(m) and 0)   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
     if not dry:
-        if not send(m):
+        if not send_telegram(m):
             print("（沒有設定任何推播管道，只印出內容）")
         state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
         STRATEGY_STATE.parent.mkdir(parents=True, exist_ok=True)
@@ -2485,9 +2485,9 @@ def settlement_alert(dry: bool, force: bool = False) -> int:
     text = m.text()
     print(text)
     if force:
-        return 0 if dry else (send(m) and 0)
+        return 0 if dry else (send_telegram(m) and 0)   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
     if not dry:
-        if not send(m):
+        if not send_telegram(m):
             print("（沒有設定任何推播管道，只印出內容）")
         state["sent"] = sorted(set(state["sent"]) | {sd["month"]})[-24:]
         SETTLE_STATE.parent.mkdir(parents=True, exist_ok=True)
@@ -2597,7 +2597,7 @@ def us_event_alert(dry: bool, force: bool = False) -> int:
             accent="#B91C1C", url=f"{SITE}/us-events/", button="開啟美國事件夜盤")
     if mk and mk[0] == "closed":
         m.section("美股休市", mk[1])
-        m.line("美股沒開：夜盤「美股段突破」訊號暫停（回測的區間是美股開盤後 30 分鐘，休市不適用）", color=INK)
+        m.line("美股沒開：夜盤「美股段突破」訊號暫停（回測的區間是美股開盤後 20 分鐘，休市不適用）", color=INK)
         m.line("台指期夜盤照常交易，但量少、容易被單筆大單拉動；隔天早上的大小型股預測會把美股漲跌當成 0", color=FLAT)
     elif mk:
         m.section("美股提早收盤", mk[1])

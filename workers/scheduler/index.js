@@ -18,7 +18,7 @@ const PLAN = [
   ["08:25", WD, "g85-morning.yml"],      // 85g 當沖標的，等到 08:30 才發
   ["08:35", TUE_SAT, "fetch-intel.yml"],
   ["08:40", WD, "flow-live.yml"],
-  ["08:40", WD, "tx-regime.yml"],        // 台指期盤中訊號 08:45 起即時推；型態等到 09:15 判斷後推 LINE        // 即時資金流，跑到 13:35
+  ["08:40", WD, "tx-regime.yml"],        // 台指期盤中訊號 08:45 起即時推；型態等到 09:15 判斷後推 Telegram        // 即時資金流，跑到 13:35
   ["10:10", [6], "fetch.yml", { weekly: "true" }],  // 週六：補週五、月營收／季報、回測
   ["11:20", ALL, "fetch-intel.yml"],
   ["11:30", [6], "margin-backfill.yml"],  // 週六：補融資成本（推估融資維持率）
@@ -49,8 +49,8 @@ const PLAN = [
   ["21:20", WD, "fetch-etf.yml"],
   ["21:35", WD, "fetch.yml"],            // 融資融券（資料到齊後自動發每日戰報）
   ["21:40", WD, "settlement.yml"],       // 結算策略：期交所＋自營＋當天當沖＋折溢價 → 部署（晚上 10 點前要是當天的）
-  ["21:50", WD, "freshness.yml", { only: "結算", quiet: "true" }],
-  ["21:50", WD, "tx-night-live.yml"],    // 台指期夜盤：美股開盤後 30 分鐘區間突破，等到 22:00（冬令 23:00）判斷後推 LINE  // 網站結算表不是當天（含當沖）→ 再跑一次結算更新
+  ["21:45", WD, "tx-night-live.yml"],    // 台指期夜盤：美股開盤後 20 分鐘區間突破，等到 21:50（冬令 22:50）判斷後推 Telegram（2026-12-13 區間 30→20 分鐘，提早 5 分鐘啟動）
+  ["21:50", WD, "freshness.yml", { only: "結算", quiet: "true" }],  // 網站結算表不是當天（含當沖）→ 再跑一次結算更新
   ["22:00", WD, "active-cost.yml"],      // 主動式 ETF 建倉成本（停損監控）
   ["22:05", WD, "freshness.yml", { only: "結算" }],  // 還不是當天 → 再跑一次＋LINE 通知
   ["22:30", ALL, "gooaye.yml"],          // 特別集
