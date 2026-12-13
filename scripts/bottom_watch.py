@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-抄底訊號監控（scripts/research_bottom.py 回測的訊號）→ LINE
+抄底訊號監控（scripts/research_bottom.py 回測的訊號）→ Telegram
 
 回檔中（加權距 60 日高點跌幅 ≥ 8%）每天推一次狀態；出現進場訊號時標明
   訊號 A「深跌＋美股大漲」：跌幅 ≥ 12%，且前一晚 S&P500 漲 ≥ 1.5% → 當天收盤進場（早上 08:40 就能知道）
@@ -81,7 +81,7 @@ def intraday(mode: str, dry: bool, rows: list, ma200s: float) -> int:
     print(m.text())
     if dry:
         return 0
-    notify.send(m)
+    notify.send_telegram(m)   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
     if test:
         return 0
     state["sent"] = (state["sent"] + [key])[-80:]
@@ -161,7 +161,7 @@ def main():
     print(m.text())
     if dry:
         return 0
-    notify.send(m)
+    notify.send_telegram(m)   # 策略推播一律 Telegram（2026-12-13 修：原本走 LINE）
     state["sent"] = (state["sent"] + [key])[-60:]
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")

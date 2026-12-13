@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install requests
-      - name: Check signal and push LINE
+      - name: Check signal and push Telegram
         run: TZ=Asia/Taipei python3 scripts/bottom_watch.py ${{ inputs.mode }}
         env:
           JSS_DATA_DIR: ./data
