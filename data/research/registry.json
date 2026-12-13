@@ -935,6 +935,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_margincut5": {
+   "name": "融資斷頭收盤買（抱 5 天開盤賣）",
+   "kind": "swing",
+   "verdict": "不建議",
+   "date": "2026-12-13",
+   "sharpe": 0.3933820180970413,
+   "ann": 3.3790938169917517,
+   "mdd": -15.059950823452162,
+   "n": 203,
+   "oosSharpe": 0.5180066317595943,
+   "script": "scripts/research_sw_margincut5.py",
+   "doc": "docs/research/sw_margincut5.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
