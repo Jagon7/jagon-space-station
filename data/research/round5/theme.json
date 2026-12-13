@@ -1560,7 +1560,7 @@
      "best": 147.40325188387357,
      "worst": -32.703183162192,
      "payoff": 2.0407867677194083,
-     "lossStreak": 11,
+     "lossStreak": 12,
      "holdAvg": 17.955857385398982,
      "holdMed": 10,
      "holdMax": 120
@@ -1599,7 +1599,7 @@
      "best": 53.81804362091531,
      "worst": -19.10565611142381,
      "payoff": 1.7201405826181975,
-     "lossStreak": 11,
+     "lossStreak": 12,
      "holdAvg": 17.29813664596273,
      "holdMed": 10.0,
      "holdMax": 105
@@ -1810,7 +1810,7 @@
      "best": 86.26210472906631,
      "worst": -40.956027874002686,
      "payoff": 1.6658781865198173,
-     "lossStreak": 10,
+     "lossStreak": 9,
      "holdAvg": 22.788336933045358,
      "holdMed": 20,
      "holdMax": 60
@@ -1887,7 +1887,7 @@
      "best": 86.26210472906631,
      "worst": -40.956027874002686,
      "payoff": 1.7289962182055567,
-     "lossStreak": 10,
+     "lossStreak": 9,
      "holdAvg": 22.06578947368421,
      "holdMed": 20.0,
      "holdMax": 60
@@ -2170,7 +2170,7 @@
      "best": 52.876014806449675,
      "worst": -24.776871667481647,
      "payoff": 2.3658880772088393,
-     "lossStreak": 2,
+     "lossStreak": 3,
      "holdAvg": 34.55,
      "holdMed": 28.5,
      "holdMax": 60
@@ -2387,7 +2387,7 @@
      "best": 137.1090562254388,
      "worst": -25.696606165378945,
      "payoff": 1.8680642294448973,
-     "lossStreak": 15,
+     "lossStreak": 14,
      "holdAvg": 12.382005899705014,
      "holdMed": 10.0,
      "holdMax": 65
@@ -2420,7 +2420,7 @@
      "best": 60.240405178079584,
      "worst": -20.600793157083775,
      "payoff": 1.636134434022169,
-     "lossStreak": 15,
+     "lossStreak": 14,
      "holdAvg": 10.9375,
      "holdMed": 10.0,
      "holdMax": 40
@@ -2810,7 +2810,7 @@
      "best": 86.26210472906631,
      "worst": -40.956027874002686,
      "payoff": 1.6738031022208697,
-     "lossStreak": 21,
+     "lossStreak": 20,
      "holdAvg": 24.255172413793105,
      "holdMed": 20,
      "holdMax": 80
@@ -2849,7 +2849,7 @@
      "best": 55.25629382064492,
      "worst": -32.51929376097756,
      "payoff": 1.3753732568361756,
-     "lossStreak": 21,
+     "lossStreak": 20,
      "holdAvg": 24.33862433862434,
      "holdMed": 20.0,
      "holdMax": 80
@@ -2887,7 +2887,7 @@
      "best": 86.26210472906631,
      "worst": -40.956027874002686,
      "payoff": 1.8869150294521975,
-     "lossStreak": 11,
+     "lossStreak": 9,
      "holdAvg": 24.164265129683,
      "holdMed": 20,
      "holdMax": 80
@@ -3810,7 +3810,7 @@
      "best": 136.1967333650602,
      "worst": -40.956027874002686,
      "payoff": 1.6381864749315682,
-     "lossStreak": 21,
+     "lossStreak": 20,
      "holdAvg": 28.34410339256866,
      "holdMed": 20.0,
      "holdMax": 120
@@ -3849,7 +3849,7 @@
      "best": 55.25629382064492,
      "worst": -32.51929376097756,
      "payoff": 1.4298376754344462,
-     "lossStreak": 21,
+     "lossStreak": 20,
      "holdAvg": 27.764350453172206,
      "holdMed": 20.0,
      "holdMax": 120
@@ -3887,7 +3887,7 @@
      "best": 136.1967333650602,
      "worst": -40.956027874002686,
      "payoff": 1.718000808949311,
-     "lossStreak": 14,
+     "lossStreak": 15,
      "holdAvg": 29.010416666666668,
      "holdMed": 20.0,
      "holdMax": 120
@@ -3920,7 +3920,7 @@
      "best": 71.7316992122668,
      "worst": -21.891454525591037,
      "payoff": 1.5934437108745565,
-     "lossStreak": 12,
+     "lossStreak": 9,
      "holdAvg": 27.647058823529413,
      "holdMed": 20,
      "holdMax": 80
@@ -4060,7 +4060,7 @@
      "best": 194.07360233718768,
      "worst": -40.956027874002686,
      "payoff": 1.9057513949239846,
-     "lossStreak": 22,
+     "lossStreak": 23,
      "holdAvg": 43.108108108108105,
      "holdMed": 40.0,
      "holdMax": 120
@@ -4099,7 +4099,7 @@
      "best": 53.99869508774648,
      "worst": -32.51929376097756,
      "payoff": 1.3600865219445855,
-     "lossStreak": 22,
+     "lossStreak": 23,
      "holdAvg": 41.8140589569161,
      "holdMed": 40,
      "holdMax": 120
@@ -4170,7 +4170,7 @@
      "best": 70.45566537874808,
      "worst": -28.53652769111359,
      "payoff": 1.2381252945200085,
-     "lossStreak": 9,
+     "lossStreak": 7,
      "holdAvg": 40.19230769230769,
      "holdMed": 40.0,
      "holdMax": 100
