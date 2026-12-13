@@ -7,7 +7,9 @@
   ② 績效：當週筆數、每筆平均、勝率、合計；近 60 天、近 250 天、全期的夏普與最大回撤 DD（research_live_sop 同一套規則重播）
   ③ 怎麼改善（規則式診斷，依據都寫出來）：
        近 60 天每筆比全期低 2 個標準誤以上 → ⚠ 偏離；近 60 天夏普 < 0；當週停損比例比全期高 15 個百分點以上；
-       實盤每筆比重播差 0.5 個百分點以上（成交價／選股不一致）；資料沒更新到當週；當週最差的 3 筆
+       實盤每筆比重播差 0.5 個百分點以上（成交價／選股不一致）；當週最差的 3 筆
+       資料檢查（2026-12-13 起）：每個策略重播用到的資料來源（日線、當沖量、1 分 K、分點、台指期 1 分 K…）逐一看最後日期，
+       真的沒更新到當週才寫「資料源要補」；資料都在、只是規則這週沒有訊號，就寫「這週沒有訊號」和原因（例：候選都開低、台指期波動不夠）
   ④ 優化點：參數鄰近表每個值的全期與近 250 天夏普；兩個都比目前高 ≥ 10% 而且全期過 bt GATE → 建議換（使用者確認才換）
      當沖另有 daytrade_lab.py tune 每週六自動調（使用者指定固定的不調）
 資料：data/research/weekly/<週五>.json（build_weekly_review.py 轉成 public/data/weekly-review.json）
@@ -32,6 +34,98 @@ DOC = ROOT / "docs" / "research" / "weekly"
 # 重播策略 ↔ 實盤紀錄的鍵
 LIVE_KEY = {"g85": "g85", "dtFade": "dtFade", "luLock": "luLock", "gWeak": "gWeak", "txRegime": "txRegime", "txTrial": "txTrial", "txRebound": "txRebound"}
 EXTRA = {"momoRotation": ("動能輪動（試行）", "momo_rotation_live.json")}   # 雙動能 2026-12-12 取消
+
+
+# 每個策略重播用到的資料來源：(標籤, 來源代號, 要到哪一天：same＝當週最後一個交易日、prev＝它的前一個交易日（訊號日的資料）)
+SRC = {
+    "g85": [("日線", "yahoo", "same")],
+    "dtFade": [("日線", "yahoo", "same"), ("當沖量 dt_hist", "dthist", "prev")],
+    "luLock": [("日線", "yahoo", "same"), ("漲停分點 limitup_brokers", "lubrk", "prev")],
+    "gWeak": [("日線", "yahoo", "same")],
+    "exhaust": [("日線", "yahoo", "same"), ("當沖量 dt_hist", "dthist", "prev"), ("1 分 K intraday_1m", "m1", "same")],
+    "exdiv": [("日線", "yahoo", "same")],
+    "newHigh": [("日線", "yahoo", "same")],
+    "theme": [("日線", "yahoo", "same")],
+    "bottom": [("加權指數", "twii", "same")],
+    "txTrial": [("台指期日盤 1 分 K", "futday", "same"), ("regime 特徵", "regime", "same")],
+    "txRegime": [("台指期日盤 1 分 K", "futday", "same"), ("regime 特徵", "regime", "same")],
+    "txRebound": [("台指期日盤 1 分 K", "futday", "same"), ("大盤 1 分量", "ivol", "same")],
+    "txNight": [("台指期夜盤 1 分 K", "futnight", "prev")],   # 週五夜盤週六 05:00 才收、傍晚才抓 → 復盤（週六中午）只要求到週四夜盤
+}
+FIX = {
+    "yahoo": "weekly-review.yml 每週先跑 fetch_yahoo_adj.py",
+    "dthist": "weekly-review.yml 每週先跑 fetch_dt_hist.py；手動補：research.yml job=dthist",
+    "m1": "weekly-review.yml 每週先補早盤力竭候選的 1 分 K（永豐，只查行情）；手動補：research.yml job=intraday",
+    "lubrk": "limitup-brokers.yml",
+    "twii": "fetch.yml",
+    "futday": "tx-night.yml",
+    "futnight": "tx-night.yml",
+    "regime": "tx-night.yml",
+    "ivol": "盤後資料流程（index_vol）",
+}
+
+
+def _src_last(key: str, replay_last: str | None) -> str | None:
+    """資料來源的最後一天（有資料的）；讀不到回 None"""
+    import gzip
+    D = ROOT / "data"
+    try:
+        if key == "yahoo":
+            return replay_last
+        if key == "dthist":
+            for p in sorted((D / "research" / "dt_hist").glob("20*.json"), reverse=True):
+                ds = [d for d, v in (_load(p, {}) or {}).items() if v.get("tw") or v.get("tp")]
+                if ds:
+                    return max(ds)
+        if key == "lubrk":
+            for p in sorted((D / "research" / "limitup_brokers").glob("20*.json"), reverse=True):
+                ks = [k.split("|")[0] for k in (_load(p, {}) or {})]
+                if ks:
+                    return max(ks)
+        if key == "m1":
+            for p in sorted((D / "research" / "intraday_1m").glob("20*.json.gz"), reverse=True):
+                ks = [k.split("|")[0] for k, v in json.loads(gzip.decompress(p.read_bytes())).items() if v]
+                if ks:
+                    return max(ks)
+        if key == "twii":
+            return (_load(D / "research" / "yahoo" / "_TWII.json", {}) or {}).get("d", [[None]])[-1][0]
+        if key in ("futday", "futnight", "ivol"):
+            sub = {"futday": ("futures", "day"), "futnight": ("futures", "night"), "ivol": ("market", "index_vol")}[key]
+            for p in sorted(D.joinpath(*sub).glob("20*.json"), reverse=True):
+                dd = _load(p, {}) or {}
+                # 夜盤只算完整的一夜（15:00～05:00 約 840 根）；盤中先抓的半夜（例：週五 17:44 只有 162 根）不算
+                ks = [k for k, v in dd.items() if k[:2] == "20" and (key != "futnight" or len((v or {}).get("bars") or []) >= 600)]
+                if ks:
+                    return max(ks)
+        if key == "regime":
+            rows = _load(D / "futures" / "regime_rows.json", []) or []
+            return max((r.get("date") or "" for r in rows), default=None) or None
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
+    return None
+
+
+def _cal() -> list[str]:
+    """交易日：加權指數日線＋每日資料檔"""
+    D = ROOT / "data"
+    ds = {r[0] for r in (_load(D / "research" / "yahoo" / "_TWII.json", {}) or {}).get("d", [])}
+    ds |= {p.stem for p in (D / "daily").glob("20*.json")}
+    return sorted(ds)
+
+
+def freshness(k: str, b: str, replay_last: str | None) -> list[dict]:
+    """[{label, key, last, need, ok}]：need＝這週重播要完整，這個來源至少要到哪一天"""
+    cal = [d for d in _cal() if d <= b]
+    if not cal:
+        return []
+    same = cal[-1]
+    prev = cal[-2] if len(cal) >= 2 else same
+    out = []
+    for label, key, rule in SRC.get(k, []):
+        last = _src_last(key, replay_last)
+        need = same if rule == "same" else prev
+        out.append({"label": label, "key": key, "last": last, "need": need, "ok": bool(last) and last >= need})
+    return out
 
 
 def _load(p: Path, d=None):
@@ -111,6 +205,65 @@ def _err(t: str) -> str:
     return (ls[-1] if ls else "不知道")[:200]
 
 
+def _diag(name: str, params: dict, a: str, b: str) -> dict | None:
+    """當週重播 0 筆時：規則在哪一步把這週的候選擋掉（只在子程序裡跑，資料已經載入）"""
+    import research_live_sop as L
+    import research_scorecard as SC
+    from collections import Counter
+    if name in ("g85", "dtFade", "luLock", "gWeak"):
+        sigs, _ = L._sigs(name, params)
+        px = SC.px()
+        why, eg, n = Counter(), [], 0
+        for t, c, i, lo, hi in sigs:
+            d = px[c]
+            if i + 1 >= len(d) or not (a <= d[i + 1][0] <= b):
+                continue
+            n += 1
+            cl, o1, c1 = d[i][4], d[i + 1][1], d[i + 1][4]
+            gap = (o1 / cl - 1) * 100
+            if abs(c1 / cl - 1) > 0.11:
+                why["價格資料異常（減資、分割）"] += 1
+            elif gap <= -9.5 or gap >= SC.DT_STOP:
+                why["開盤跳空已超過停損或開跌停"] += 1
+            elif not (lo <= gap < hi):
+                why[f"開盤跳空不在 {lo:g}～{hi:g}%"] += 1
+                eg.append([c, round(gap, 1)])
+            else:
+                why["成交"] += 1
+        eg.sort(key=lambda x: x[1])
+        return {"kind": "dt", "n": n, "why": dict(why), "eg": eg[:3]}
+    if name == "exhaust":
+        wk = {k: v for k, v in SC.EX_SEEN.items() if a <= k[0] <= b}
+        return {"kind": "exhaust", "n": len(wk), "bars": sum(wk.values()), "last": SC.EX_LAST}
+    if name in ("txTrial", "txRegime"):
+        import research_tx_momo as M
+        rows = [x for x in SC.tx_rows() if a <= x["d"] <= b]
+        out = {"kind": name, "days": len(rows), "s21": 0, "m30": 0, "weak": 0, "thr": [], "max15": []}
+        for x in rows:
+            if name == "txTrial":
+                lo, hi = params["lo"], params["hi"]
+                if lo <= x["pos915"] < hi:
+                    out["s21"] += 1
+                    continue
+                out["m30"] += 1
+                bars, atr = M.DAY.get(x["d"]) or {}, M.ATR.get(x["d"])
+                ms = sorted(m for m in bars if m >= 15)
+                mx = 0.0
+                for j in range(15, len(ms)):
+                    w = [bars[m] for m in ms[j - 15:j + 1]]
+                    mx = max(mx, max(v[1] for v in w) - min(v[2] for v in w))
+                if atr:
+                    out["thr"].append(round(0.4 * atr))
+                    out["max15"].append(round(mx))
+                    out["weak"] += mx < 0.4 * atr
+            else:
+                out["m30"] += x["plan"] not in ("BO", "MR")
+        return out
+    if name in ("txRebound", "txNight"):
+        return {"kind": "tx", "days": None}
+    return None
+
+
 # ------------------------------------------------------------------ ② 重播（每個策略開一個子程序：早盤力竭要 8GB）
 def one(name: str, a: str, b: str, opt: bool) -> dict:
     import research_live_sop as L
@@ -135,6 +288,11 @@ def one(name: str, a: str, b: str, opt: bool) -> dict:
            "stopWeek": (sum(t["stopped"] for t in wk if "stopped" in t) / len(wk)) if wk and st_all else None,
            "stopFull": (sum(t["stopped"] for t in st_all) / len(st_all)) if st_all else None,
            "weekTrades": [{"date": t["out"], "in": t["in"], "code": t.get("code"), "ret": t["ret"] * 100, "stopped": t.get("stopped"), "hold": t.get("hold")} for t in wk][:60]}
+    if not wk:
+        try:
+            res["diag"] = _diag(name, spec.params, a, b)
+        except Exception as e:  # noqa: BLE001
+            res["diag"] = {"kind": "error", "error": _err(str(e))}
     f = res["full"]
     if res["d60"]["n"] >= 10 and f["n"] > 30:
         se = st.pstdev(allr) / math.sqrt(res["d60"]["n"])
@@ -183,21 +341,64 @@ def _names() -> dict:
         return {}
 
 
+def _zero_text(k: str, r: dict, fr: list[dict], L: dict, nm: dict) -> tuple[str, str]:
+    """資料都有更新、但當週重播 0 筆：寫出規則在哪一步把候選擋掉 → (完整說明, Telegram 短版)"""
+    upto = min((x["last"] for x in fr if x.get("last")), default=None)
+    head = f"當週重播 0 筆（平常一週約 {r['perWeek']:.1f} 筆）：資料都有更新到 {upto or '不知道'}，不是資料問題，是規則這週沒有訊號"
+    short = f"當週 0 筆（平常約 {r['perWeek']:.1f} 筆）：資料有更新到 {(upto or '不知道')[5:]}，是規則這週沒訊號"
+    g = r.get("diag") or {}
+    why = why_s = ""
+    if g.get("kind") == "dt":
+        if not g["n"]:
+            why = why_s = "這週沒有股票符合選股條件"
+        else:
+            parts = "、".join(f"{x} {n} 個" for x, n in g["why"].items() if x != "成交")
+            eg = "、".join(f"{nm.get(c, '')}{c} {v:+.1f}%" for c, v in g.get("eg") or [])
+            why = f"這週有 {g['n']} 個候選，{parts}" + (f"（例：{eg}）" if eg else "") + "，規則本來就不做"
+            top = max(((x, n) for x, n in g["why"].items() if x != "成交"), key=lambda t: t[1], default=None)
+            why_s = f"{g['n']} 個候選，{top[1]} 個{top[0]}" if top else f"{g['n']} 個候選"
+    elif g.get("kind") == "exhaust":
+        why = (f"這週候選 {g['n']} 個、有 1 分 K 的 {g['bars']} 個，都沒有在 09:{g['last']:02d} 前出現力竭型態（或開高 ≥ 3% 不做）"
+               if g["n"] else "這週沒有散戶擁擠／高週轉的候選")
+        why_s = f"{g['n']} 個候選都沒出現力竭型態" if g["n"] else "沒有候選"
+    elif g.get("kind") == "txTrial":
+        why = f"這週 {g['days']} 天：09:15 位置在中間做 2:1 的 {g['s21']} 天、順勢的 {g['m30']} 天"
+        why_s = f"{g['m30']} 天走順勢" if g["m30"] else f"{g['s21']} 天做 2:1 都沒觸發"
+        if g.get("thr"):
+            why += (f"；順勢要 15 分鐘走 0.4 ATR（約 {min(g['thr'])}～{max(g['thr'])} 點），這週 15 分鐘最大波動 {min(g['max15'])}～{max(g['max15'])} 點，"
+                    f"{g['weak']} 天波動不夠、其他天沒有同時突破 30 分鐘高低點 → 沒有訊號")
+            why_s += f"，順勢要 15 分鐘走約 {min(g['thr'])} 點以上，{g['weak']} 天波動不夠"
+    elif g.get("kind") == "txRegime":
+        why = why_s = f"這週 {g['days']} 天裡有 {g['m30']} 天判斷不做"
+    elif g.get("kind") == "error":
+        why = f"診斷失敗：{g['error']}"
+    live = ""
+    if (L or {}).get("week") is not None:
+        live = f"；實盤也是 {L['week']['n']} 筆" if not L["week"]["n"] else f"；實盤 {L['week']['n']} 筆（重播 0 筆，要對一下推播名單）"
+    return head + ("：" + why if why else "") + live, short + ("（" + why_s + "）" if why_s else "") + live
+
+
 def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
     nm = _names()
     reps = []
     for k, r in rp.items():
         L = lv.get(LIVE_KEY.get(k, ""), {})
-        imp, opt = [], []
+        imp, opt, short = [], [], {}
         if "error" in r:
             reps.append({"key": k, "name": k, "status": "重播失敗", "improve": [f"重播失敗：{r['error'][:120]}"], "optimize": [], "live": L, "replay": None})
             continue
         for t in r["weekTrades"]:
             t["name"] = "台指期" if k.startswith("tx") else nm.get(t.get("code") or "", "")
-        if r.get("last", "9") < b:
-            imp.append(f"重播資料只到 {r['last']}，當週還沒進來（資料源要更新）")
-        elif not r["week"]["n"] and (r.get("perWeek") or 0) >= 2 and (r.get("lastTrade") or "9") < a:
-            imp.append(f"⚠ 當週重播 0 筆，但這個策略平常一週約 {r['perWeek']:.1f} 筆，最後一筆在 {r['lastTrade']} → 重播用的資料可能沒更新到這週，這週重播不算數（資料源要補）")
+        fr = freshness(k, b, r.get("last"))
+        stale = [x for x in fr if not x["ok"]]
+        if stale:
+            short[len(imp)] = ("⚠ 重播資料沒更新到這週（" + "、".join(f"{x['label'].split(' ')[0]}只到 {(x['last'] or '不知道')[5:]}" for x in stale)
+                               + "）→ 這週重播不算數")
+            imp.append("⚠ 重播資料沒更新到這週：" + "、".join(f"{x['label']} 只到 {x['last'] or '不知道'}（要到 {x['need']}）" for x in stale)
+                       + " → 這週重播不算數；補法：" + "；".join(dict.fromkeys(FIX[x["key"]] for x in stale)))
+        elif not r["week"]["n"] and (r.get("perWeek") or 0) >= 2:
+            long_, short[len(imp)] = _zero_text(k, r, fr, L, nm)
+            imp.append(long_)
         if r.get("drift"):
             imp.append(f"⚠ 偏離：近 60 天每筆 {f2(r['d60']['avg'])}，比全期 {f2(r['full']['avg'])} 低超過 2 個標準誤（{r['se2']:.2f}%）→ 建議部位減半；連續 2 週偏離就暫停、重做研究")
         if r.get("sharpe60") is not None and r["sharpe60"] < 0:
@@ -228,10 +429,12 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
         if k in ("g85", "dtFade", "luLock", "gWeak"):
             opt.append("當沖參數另由 daytrade_lab.py tune 每週六用近 120 天自動調（使用者指定固定的不調）")
         status = "⚠ 偏離" if r.get("drift") else ("近 60 天虧" if (r.get("sharpe60") or 0) < 0 else "正常")
-        reps.append({"key": k, "name": r["name"], "kind": r.get("kind"), "status": status, "params": r["params"], "stop": r.get("stop"),
+        if stale:
+            status = "⚠ 資料沒更新" + ("" if status == "正常" else "、" + status)
+        reps.append({"key": k, "name": r["name"], "kind": r.get("kind"), "status": status, "params": r["params"], "stop": r.get("stop"), "data": fr,
                      "live": L, "replay": {x: r.get(x) for x in ("week", "d60", "full", "weekPnl", "sharpe60", "sharpe250", "sharpeFull", "dd60", "dd250", "ddFull",
                                                                   "stopWeek", "stopFull", "weekTrades", "last", "lastTrade", "perWeek", "grid")},
-                     "improve": imp, "optimize": opt})
+                     "improve": imp, "improveShort": [short.get(i, x) for i, x in enumerate(imp)], "optimize": opt})
     for k, (nm_, _) in EXTRA.items():
         L = lv.get(k) or {}
         imp = ["淨值紀錄不到一週，還不能檢討"] if L.get("weekRet") is None else [f"當週淨值 {L['weekRet']:+.2f}%"]
@@ -277,7 +480,7 @@ def card(a: str, b: str, reps: list[dict], dry: bool):
             ddn = "（保證金計）" if str(r.get("key", "")).startswith("tx") else ""
             m.kv("重播", f"{wk}｜夏普 近60 {'—' if rp['sharpe60'] is None else format(rp['sharpe60'], '.2f')}／全期 {'—' if rp['sharpeFull'] is None else format(rp['sharpeFull'], '.2f')}｜DD 近60 {'—' if rp['dd60'] is None else format(rp['dd60'], '.1f') + '%'}{ddn}",
                  up=(rp["week"]["avg"] or 0) > 0 if rp["week"]["n"] else None)
-        for x in r["improve"][:2]:
+        for x in (r.get("improveShort") or r["improve"])[:2]:
             m.line("🔧 " + x[:160])
         for x in r["optimize"][:1]:
             m.line("🎯 " + x[:160], color="#475569")

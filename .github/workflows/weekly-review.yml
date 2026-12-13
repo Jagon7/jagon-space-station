@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - run: pip install requests numpy
+      - run: pip install requests numpy shioaji==1.7.9
       # 股票類策略重播要用 yahoo_adj 日線（2011 起、約 600MB，不進 git）：用 Actions 快取，每週補到最新
       - name: Restore Yahoo daily cache
         uses: actions/cache/restore@v4
@@ -45,6 +45,27 @@ jobs:
         with:
           path: data/research/yahoo_adj
           key: yahoo-adj-${{ github.run_id }}
+      # 高當沖比、早盤力竭的重播要用「當沖量」：research.yml 只有手動觸發，2026-12 曾停在 11-26 → 每週復盤前先補最近 120 天缺的
+      - name: Update day-trade history (TWSE TWTB4U / TPEx, recent days)
+        continue-on-error: true
+        timeout-minutes: 30
+        run: python3 -u scripts/fetch_dt_hist.py --minutes 20 --from "$(date -d '120 days ago' +%F)"
+        env:
+          JSS_DATA_DIR: ./data
+      # 早盤力竭的重播要用候選股的 1 分 K（永豐 api.kbars，只查行情、不下單）：先列最近 25 個交易日的候選，再補沒抓過的
+      - name: Exhaust candidates 1-min bars, recent days (Shioaji, quote only)
+        continue-on-error: true
+        timeout-minutes: 60
+        # 永豐登入訊息會印出登入識別碼（身分證字號格式），公開的 Actions log 一律遮掉
+        run: |
+          set -o pipefail
+          python3 -u scripts/intraday_need_exhaust.py --recent 25 --out "$RUNNER_TEMP/need_exhaust_recent.json"
+          python3 -u scripts/fetch_intraday_1m.py --minutes 40 --need "$RUNNER_TEMP/need_exhaust_recent.json" 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+        env:
+          JSS_DATA_DIR: ./data
+          PYTHONPATH: .
+          SHIOAJI_API_KEY: ${{ secrets.SHIOAJI_API_KEY }}
+          SHIOAJI_SECRET_KEY: ${{ secrets.SHIOAJI_SECRET_KEY }}
       - name: Review and push Telegram
         run: TZ=Asia/Taipei python3 -u scripts/weekly_review.py
         env:
@@ -58,9 +79,9 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          for f in data/research/weekly docs/research/weekly; do [ -e "$f" ] && git add "$f"; done; true
+          for f in data/research/weekly docs/research/weekly data/research/dt_hist data/research/intraday_1m; do [ -e "$f" ] && git add "$f"; done; true
           git diff --staged --quiet && exit 0
-          git commit -m "research: weekly review"
+          git commit -m "research: weekly review (+ dt_hist / exhaust 1m)"
           for i in 1 2 3 4 5; do
             git push && exit 0
             git pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
