@@ -959,6 +959,102 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "combo_nh_cgo": {
+   "name": "新高法＋排除低 CGO",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-14",
+   "sharpe": 1.0226047019845341,
+   "ann": 22.03202148571869,
+   "mdd": -36.02924694431739,
+   "n": 893,
+   "oosSharpe": 1.2955333040930255,
+   "script": "scripts/research_combo_valid.py",
+   "doc": "docs/research/combo_nh_cgo.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "combo_nh_arpp": {
+   "name": "新高法＋只做低 arpp（剛脫離低檔）",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-14",
+   "sharpe": 1.0160026563329112,
+   "ann": 20.660186259252676,
+   "mdd": -26.713680919513987,
+   "n": 416,
+   "oosSharpe": 1.059688025373879,
+   "script": "scripts/research_combo_valid.py",
+   "doc": "docs/research/combo_nh_arpp.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "combo_comp30": {
+   "name": "三因子合成前 30 檔（月頻）",
+   "kind": "rotation",
+   "verdict": "可用",
+   "date": "2026-12-14",
+   "sharpe": 0.8949998151291467,
+   "ann": 16.664021571925435,
+   "mdd": -28.056087188424673,
+   "n": 177,
+   "oosSharpe": 0.8981161842363745,
+   "script": "scripts/research_combo_valid.py",
+   "doc": "docs/research/combo_comp30.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "combo_blend": {
+   "name": "新高法＋三因子前 30 檔 資金混合",
+   "kind": "asset",
+   "verdict": "可用",
+   "date": "2026-12-14",
+   "sharpe": 1.0499902759499045,
+   "ann": 16.941250799411378,
+   "mdd": -23.07151919260164,
+   "n": 1606,
+   "oosSharpe": 1.137603739068248,
+   "script": "scripts/research_combo_valid.py",
+   "doc": "docs/research/combo_blend.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
