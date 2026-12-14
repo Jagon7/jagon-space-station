@@ -54,7 +54,7 @@ def build(data_dir: Path, public_dir: Path):
     last, q = days[-1]
     holidays = set((_load(data_dir / "calendar.json", {}) or {}).get("holidays", []))
     nxt = next_trading_day(last, holidays)
-    tg = theme_groups(data_dir)
+    tg = theme_groups(data_dir, filter_only=True)   # 排除本業不符成員（2026-12-14 使用者同意；重測 live_gweak_clean 夏普 2.03→1.99、樣本外 2.40→2.35）
     if tg:
         mem_of: dict[str, list] = {}
         for g, cs in tg.items():

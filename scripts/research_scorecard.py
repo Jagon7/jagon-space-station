@@ -162,7 +162,7 @@ def sig_gweak(P):
     from theme_groups import groups
     p = P.get("gWeak", {})
     mem_of = defaultdict(list)
-    for g, cs in groups().items():
+    for g, cs in groups(filter_only=True).items():   # 跟上線一致（2026-12-14）
         for c in cs:
             mem_of[c].append(g)
     out = []
@@ -472,7 +472,7 @@ def theme_trades(top: int | None = 3):
     import theme_groups as tg
     tw = _twii()
     days = [d for d in sorted(tw) if d >= "2011-06"]
-    G = tg.groups()
+    G = tg.groups(filter_only=True)   # 跟上線一致（2026-12-14）
     px_ = ts.load_px(sorted({c for cs in G.values() for c in cs}))
     T = ts.group_frame(sorted(px_), px_, days, {})["idx"]
     out = []
