@@ -288,7 +288,13 @@ def _tg_post(tok: str, payload: dict) -> bool:
     for attempt in range(4):
         try:
             r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json=payload, timeout=30)
-            print("Telegram", r.status_code, r.text[:120])
+            try:
+                j = r.json()
+            except ValueError:
+                j = {}
+            # 公開 repo 的 Actions log 大家都看得到：只印結果，不印回應全文（回應裡有機器人和收件人的帳號資料）
+            info = f"message_id={(j.get('result') or {}).get('message_id')}" if r.status_code == 200 else (j.get("description") or r.text[:120])
+            print("Telegram", r.status_code, info)
             if r.status_code == 200:
                 return True
             if r.status_code == 400 and payload.get("parse_mode"):
