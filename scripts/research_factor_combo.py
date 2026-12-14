@@ -82,14 +82,14 @@ def _twii_ma60(days):
 
 
 # ------------------------------------------------------------------ 月頻組合
-def portfolio(score, univ, topn=None, regime=None, frac=0.2):
+def portfolio(score, univ, topn=None, regime=None, frac=0.2, cost_mult=1.0):
     """score 越大越好。topn=None → 前 frac（五分位頂端）。回傳 (每日報酬 dict, 每月持股 list[(日期, set)], 統計)"""
     from bt import costs
     G = _G()
     days, O, A, K, BAD = G["days"], G["O"], G["A"], G["K"], G["BAD"]
-    cst = costs.cost("stock_swing")
+    cst = costs.cost("stock_swing", cost_mult)
     me = [i for i in F._month_ends(days) if days[i] >= "2012-01-01"]
-    ret, hold, prev, nhold, turns = {}, [], set(), [], []
+    ret, hold, prev, nhold, turns, mtr = {}, [], set(), [], [], []
     for a, b in zip(me[:-1], me[1:]):
         if a + 1 >= len(days):
             break
@@ -126,8 +126,9 @@ def portfolio(score, univ, topn=None, regime=None, frac=0.2):
                 r = nv - 1 - cst * turn
             ret[days[t]] = r
             pv = nv
+        mtr.append({"in": days[a + 1], "out": days[b], "ret": pv * (1 - cst * turn) - 1, "hold": b - a, "code": f"{len(js)} 檔"})
         prev = s
-    return ret, hold, {"avgHold": st.mean(nhold), "avgTurn": st.mean(turns), "monthsInCash": sum(1 for n in nhold if n == 0)}
+    return ret, hold, {"avgHold": st.mean(nhold), "avgTurn": st.mean(turns), "monthsInCash": sum(1 for n in nhold if n == 0), "trades": mtr}
 
 
 def _eq(ret):
@@ -248,7 +249,7 @@ def main():
         r, hold, info = portfolio(kw["score"], univ, topn=kw.get("topn"), regime=kw.get("regime"), frac=kw.get("frac", 0.2))
         port[n] = (r, hold)
         m = _metrics(r)
-        out["B2_portfolios"][n] = {**info, "metrics": m}
+        out["B2_portfolios"][n] = {**{k: v for k, v in info.items() if k != "trades"}, "metrics": m}
         print(n, "sharpe", m["sharpe"], "IS", m["sharpeIS"], "OOS", m["sharpeOOS"], "cagr", m["cagr"], "mdd", m["mdd"], "hold", info["avgHold"], flush=True)
 
     # ---------------- A2 持股重疊、A3 報酬相關
