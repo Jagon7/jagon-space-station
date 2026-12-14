@@ -20,6 +20,7 @@ type Row = {
 };
 type Data = {
   updatedAt: string; rows: Row[]; removed: { name: string; date: string; why: string }[];
+  research?: { id: string; name: string; verdict: string; status: string; sharpe: number | null; oos: number | null; ann: number | null; mdd: number | null; n: number | null; date: string | null; doc: string | null }[];
   luLock: { next: string | null; asof: string | null; params: Record<string, number> | null; cand: { code: string; name: string; close: number; openLo: number; openHi: number; main: string; top1: number; score: number; stop: number }[] };
 };
 
@@ -178,6 +179,34 @@ export default function ScorecardDashboard() {
       </section>
 
       <div ref={detailRef} className="scroll-mt-20"><Detail r={cur} /></div>
+
+      {data.research?.length ? (
+        <section className="rounded-xl border border-[#243247] bg-[#0d1220]">
+          <div className="px-4 pt-3 pb-2">
+            <div className="text-sm font-semibold text-white">其他研究（{data.research.length} 個，沒列在上面總表）</div>
+            <div className="text-[11px] text-[#8b97ab]">未上線、試行中、暫停或取消的研究；同一套八步驗證。上線要使用者確認。</div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-xs">
+              <thead className="text-[#8b97ab]"><tr className="border-b border-[#243247]">
+                {["研究", "判定", "狀態", "夏普", "樣本外", "年化", "最大回撤", "筆數", "日期"].map((h) => <th key={h} className="px-3 py-2 text-left font-normal">{h}</th>)}
+              </tr></thead>
+              <tbody>{data.research.map((r) => (
+                <tr key={r.id} className="border-b border-[#1a2436]">
+                  <td className="px-3 py-2 text-slate-200">{r.name}<div className="font-mono text-[10px] text-[#7c8aa0]">{r.id}</div></td>
+                  <td className="px-3 py-2"><span className={`rounded px-1.5 py-px whitespace-nowrap ${vcls(r.verdict)}`}>{r.verdict}</span></td>
+                  <td className="px-3 py-2 text-[#a3adbd] max-w-[260px]">{r.status}</td>
+                  <td className="px-3 py-2 font-mono text-slate-200">{r.sharpe?.toFixed(2) ?? "—"}</td>
+                  <td className="px-3 py-2 font-mono">{r.oos?.toFixed(2) ?? "—"}</td>
+                  <td className={`px-3 py-2 font-mono ${tone(r.ann)}`}>{pct(r.ann, 1)}</td>
+                  <td className="px-3 py-2 font-mono text-[#22c55e]">{r.mdd == null ? "—" : `${r.mdd.toFixed(1)}%`}</td>
+                  <td className="px-3 py-2 font-mono">{r.n ?? "—"}</td>
+                  <td className="px-3 py-2 font-mono text-[#8b97ab] whitespace-nowrap">{r.date ?? "—"}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       <Note>
         口徑：當沖類每筆固定 1 單位、本金＝「9 成的日子夠用」的筆數、不複利，扣成本 0.23%，停損昨收 +7.5%；波段類本金＝同時持股的 p90；
