@@ -79,12 +79,13 @@ def _clean(out: dict, ind: dict, data_dir: Path) -> dict:
     return res
 
 
-def groups(data_dir: Path | None = None, clean: bool = False) -> dict:
+def groups(data_dir: Path | None = None, clean: bool = False, filter_only: bool = False) -> dict:
     """clean=False：原本的族群（上線策略族群最弱勢、族群點火用，成員改動要使用者確認）
     clean=True（顯示用，例：美股族群熱度對應台股）：
       ① 合併的族群改用「成員最多的細產業」命名（名稱要涵蓋全部成員；原本取最短的名字會把 20 檔輔助醫材叫成「隱形眼鏡」）
       ② 原本的細產業（3～MAX_N 檔）也保留成獨立族群（名字沒被用掉的話）
-      ③ 排除本業不在這個族群的成員（_clean）"""
+      ③ 排除本業不在這個族群的成員（_clean）
+    filter_only=True：族群與名稱跟 clean=False 一樣，只做 ③（上線策略重測「清掉本業不符成員」用）"""
     data_dir = data_dir or DATA
     fp = data_dir / "industry" / "moneydj.json"
     if not fp.exists():
@@ -131,6 +132,8 @@ def groups(data_dir: Path | None = None, clean: bool = False) -> dict:
                 name = min((x[1] for x in xs), key=len) if len(xs) > 1 else xs[0][1]
             if name not in out or len(out[name]) < len(cs):
                 out[name] = sorted(cs)
+    if filter_only:
+        return _clean(out, ind, data_dir)
     if not clean:
         return out
     for n, cs in raw.items():
