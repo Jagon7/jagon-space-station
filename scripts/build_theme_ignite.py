@@ -141,7 +141,7 @@ def _frame(mem, px, days):
 
 def compute(data_dir: Path):
     import theme_groups as tg
-    G = tg.groups(data_dir)
+    G = tg.groups(data_dir, filter_only=True)   # 排除本業不符成員（2026-12-14 使用者同意；重測 live_theme_clean 夏普 1.05→1.11、回撤 −42.7%→−34.7%）
     if not G:
         return None
     codes = {c for cs in G.values() for c in cs}
