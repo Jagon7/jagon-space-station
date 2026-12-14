@@ -86,6 +86,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
   - 候選用 `scripts/strat_score.py` 的因子分數排序，低於門檻當天不推，不要硬推。
   - 負分只是排比較後面，不是不能做。
 - 事件（法說會、除權息等）要涵蓋完整，不能漏。曾經漏掉 6213 法說，使用者要求以後不要再出錯。
+- 某個策略當天沒有標的，也要在推播寫「0 檔」和原因，不要整段不見（2026-12-14：漲停隔日黑K 連兩天 0 檔沒顯示，使用者以為不推了）。
 
 ## 參數
 
@@ -115,6 +116,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
   - 提出參數優化建議。
   - 結果放到網站「復盤檢討」頁，並發 Telegram。
 - 連續 2 週偏離回測：照規則要暫停推播、重做研究，但**要使用者確認才停**。
+- 偏離＝近 60 天每筆比全期低 2 個標準誤以上。族群點火以「進場月份」為一個樣本算標準誤，因為同一個月進場的交易會一起漲跌（2026-12-14 使用者同意）。
 
 ## ETF 換股預估
 

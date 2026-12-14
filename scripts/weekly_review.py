@@ -6,7 +6,7 @@
   ① 打了什麼標的：當週實盤（推播後的實際結果：當沖 journal、台指期 journal、動能輪動換股）＋同一套規則重播的當週交易
   ② 績效：當週筆數、每筆平均、勝率、合計；近 60 天、近 250 天、全期的夏普與最大回撤 DD（research_live_sop 同一套規則重播）
   ③ 怎麼改善（規則式診斷，依據都寫出來）：
-       近 60 天每筆比全期低 2 個標準誤以上 → ⚠ 偏離；近 60 天夏普 < 0；當週停損比例比全期高 15 個百分點以上；
+       近 60 天每筆比全期低 2 個標準誤以上 → ⚠ 偏離（族群點火以進場月份為一個樣本，2026-12-14 起）；近 60 天夏普 < 0；當週停損比例比全期高 15 個百分點以上；
        實盤每筆比重播差 0.5 個百分點以上（成交價／選股不一致）；當週最差的 3 筆
        資料檢查（2026-12-13 起）：每個策略重播用到的資料來源（日線、當沖量、1 分 K、分點、台指期 1 分 K…）逐一看最後日期，
        真的沒更新到當週才寫「資料源要補」；資料都在、只是規則這週沒有訊號，就寫「這週沒有訊號」和原因（例：候選都開低、台指期波動不夠）
@@ -265,6 +265,20 @@ def _diag(name: str, params: dict, a: str, b: str) -> dict | None:
 
 
 # ------------------------------------------------------------------ ② 重播（每個策略開一個子程序：早盤力竭要 8GB）
+# 偏離判定以「進場月份」為一個樣本的策略：持有期長、同一個月進場的交易一起漲跌，把每筆當獨立樣本會讓標準誤太小、警報太容易響
+# （2026-12-14 使用者同意。族群點火「只買最強 3 檔」版本、資料到 12-04：歷史上每週檢查 554 次，每筆算法 16% 的週亮偏離、按月算 8%；
+#   12-04 那次每筆算法亮（近 60 天每筆 -3.12% < 門檻 +0.59%），按月算沒亮（月平均 -2.69% > 門檻 -10.87%））
+DRIFT_BY_MONTH = {"theme"}
+
+
+def _month_means(trades: list[dict]) -> dict:
+    """進場月份 → 該月進場交易的平均報酬（%）"""
+    g: dict[str, list[float]] = {}
+    for t in trades:
+        g.setdefault(t["in"][:7], []).append(t["ret"] * 100)
+    return {k: st.mean(v) for k, v in sorted(g.items())}
+
+
 def one(name: str, a: str, b: str, opt: bool) -> dict:
     import research_live_sop as L
     from bt import validate as V
@@ -295,9 +309,18 @@ def one(name: str, a: str, b: str, opt: bool) -> dict:
             res["diag"] = {"kind": "error", "error": _err(str(e))}
     f = res["full"]
     if res["d60"]["n"] >= 10 and f["n"] > 30:
-        se = st.pstdev(allr) / math.sqrt(res["d60"]["n"])
-        res["drift"] = res["d60"]["avg"] < f["avg"] - 2 * se
-        res["se2"] = 2 * se
+        if name in DRIFT_BY_MONTH:
+            mon_all = list(_month_means(tr).values())
+            mon60 = list(_month_means([t for t in tr if t["out"] >= d60_from]).values())
+            if len(mon_all) > 3 and mon60:
+                se = st.pstdev(mon_all) / math.sqrt(len(mon60))
+                res["drift"] = st.mean(mon60) < st.mean(mon_all) - 2 * se
+                res["se2"] = 2 * se
+                res["driftBy"] = {"unit": "month", "avg60": st.mean(mon60), "full": st.mean(mon_all), "n60": len(mon60), "nFull": len(mon_all)}
+        else:
+            se = st.pstdev(allr) / math.sqrt(res["d60"]["n"])
+            res["drift"] = res["d60"]["avg"] < f["avg"] - 2 * se
+            res["se2"] = 2 * se
     if opt and spec.grid:
         sug, rows = [], []
         s0f, s0r = res["sharpeFull"], res["sharpe250"]
@@ -414,7 +437,10 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
             long_, short[len(imp)] = _zero_text(k, r, fr, L, nm)
             imp.append(long_)
         if r.get("drift"):
-            imp.append(f"⚠ 偏離：近 60 天每筆 {f2(r['d60']['avg'])}，比全期 {f2(r['full']['avg'])} 低超過 2 個標準誤（{r['se2']:.2f}%）→ "
+            db = r.get("driftBy")
+            imp.append((f"⚠ 偏離：近 60 天出場的交易按進場月份平均 {f2(db['avg60'])}（{db['n60']} 個月），比全期每月平均 {f2(db['full'])} "
+                        f"低超過 2 個標準誤（{r['se2']:.2f}%，同月進場的交易一起漲跌，所以以月為一個樣本）→ " if db else
+                        f"⚠ 偏離：近 60 天每筆 {f2(r['d60']['avg'])}，比全期 {f2(r['full']['avg'])} 低超過 2 個標準誤（{r['se2']:.2f}%）→ ")
                        + ("上週也偏離＝已連續 2 週 → 照規則暫停推播、重做研究（要你確認才停）" if again else "建議部位減半；連續 2 週偏離就暫停、重做研究"))
         if r.get("sharpe60") is not None and r["sharpe60"] < 0:
             imp.append(f"近 60 天夏普 {r['sharpe60']:.2f} 是負的（全期 {r['sharpeFull']:.2f}）→ 這段期間策略失效，先小量或觀望")
