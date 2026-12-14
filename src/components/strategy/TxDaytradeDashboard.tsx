@@ -2,7 +2,7 @@
 
 import { useStaticJson } from "@/lib/static-json";
 
-type BT = { name: string; parts: string[]; perDay: number[]; win: number; rule: string };
+type BT = { name: string; parts: string[]; perDay: (number | null)[]; win: number; rule: string; note?: string };
 type Ev = { kind: string; m: number; dir: number; px: number; pts?: number; why?: string };
 type Day = { d: string; branch: string; plan: string | null; orh: number; orl: number; atr: number; pnl: number | null; best: string | null; right: boolean | null;
   bo: number | null; mr: number | null; scalpPts: number | null; scalpN: number | null; scalp: Ev[] };
@@ -25,10 +25,11 @@ export default function TxDaytradeDashboard() {
         {Object.entries(data.backtest).map(([k, b]) => (
           <div key={k} className="rounded-xl border border-[#243247] bg-[#0d1220] p-4">
             <div className="mb-2 text-sm font-semibold text-white">{b.name}</div>
-            <div className="mb-2 flex gap-3 font-mono text-xs">
+            <div className="mb-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs">
               {b.parts.map((p, i) => <span key={p} className="text-[#8b97ab]">{p} <span className={tone(b.perDay[i])}>{pts(b.perDay[i])}</span></span>)}
             </div>
             <div className="mb-2 text-[11px] text-[#7c8aa0]">每天平均點數（大台、每筆扣 3 點）・勝率約 {b.win}%</div>
+            {b.note && <div className="mb-2 text-[11px] text-[#d4a72c]">{b.note}</div>}
             <p className="text-xs leading-relaxed text-slate-300">{b.rule}</p>
           </div>
         ))}
