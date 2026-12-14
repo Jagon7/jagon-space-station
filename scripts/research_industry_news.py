@@ -34,6 +34,9 @@ OUT = DATA / "research" / "industry_news"
 CACHE = OUT / "cache"
 DOC = ROOT / "docs" / "research" / "industry_news.md"
 PAGES = 3
+MAX_PEERS = 3                                      # 一句提到超過 3 檔同業＝盤勢清單，不算
+MIN_PEERS = 8                                      # 同業提及少於這個數 → 資料不足
+NOISE = re.compile(r"漲停|跌停|處置|買超|賣超|盤中速報|盤後|漲幅|跌幅|權值股|大漲|大跌|上漲|下跌|紅盤|綠盤|開高|開低|走高|走低|法人|融資|融券|成交")
 UA = {"User-Agent": "Mozilla/5.0 (research; industry classification check)"}
 S = requests.Session()
 
@@ -137,10 +140,12 @@ def report(nm: dict):
     rec = {}
     for fp in CACHE.glob("*.json"):
         r = json.loads(fp.read_text(encoding="utf-8"))
-        pe = Counter(r["peers"])
-        for t, n in r["tags"].items():
-            if t in name2code and name2code[t] != r["code"]:
-                pe[name2code[t]] += n
+        pe = Counter()                               # 從原句重算：排除清單句與盤勢句（台達電被判不支持電源的教訓）
+        for s in r["sents"]:
+            pcs = {pc for pc in re.findall(r"(\d{4})-TW", s) if pc != r["code"]}
+            if not pcs or len(pcs) > MAX_PEERS or NOISE.search(s):
+                continue
+            pe.update(pcs)
         r["peerAll"] = pe
         rec[r["code"]] = r
     res = {}
@@ -162,7 +167,7 @@ def report(nm: dict):
                 share = ing / tot if tot else None
                 if (share is not None and share >= 0.2) or kh >= 2:
                     v = "支持"
-                elif tot >= 15 and (share or 0) < 0.05 and kh == 0:
+                elif tot >= MIN_PEERS and (share or 0) < 0.05 and kh == 0:
                     v = "不支持"
                 else:
                     v = "資料不足"
@@ -174,14 +179,17 @@ def report(nm: dict):
                 rows.append({"group": g, "code": c, "name": nm.get(c), "verdict": v, "peerShare": share, "peerTotal": tot, "kwHits": kh,
                              "topPeers": [f"{p}{nm.get(p, '')}" for p in top],
                              "newsGroups": [f"{g2}（{n}）" for g2, n in best.most_common(3) if n],
-                             "example": next((s for s in r["sents"] if "-TW" in s and len(re.findall(r"\d{4}-TW", s)) >= 2), r["sents"][0] if r["sents"] else "")[:120]})
+                             "example": next((s for s in r["sents"] if 2 <= len(re.findall(r"\d{4}-TW", s)) <= MAX_PEERS + 1 and not NOISE.search(s)), r["sents"][0] if r["sents"] else "")[:120]})
         res[kind] = rows
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "verify.json").write_text(json.dumps(res, ensure_ascii=False, indent=0, default=float), encoding="utf-8")
     cfg = json.loads((ROOT / "config" / "us_themes.json").read_text(encoding="utf-8"))
     used = {g for t in cfg["themes"] for g in t.get("tw", [])}
     L = ["# 用新聞驗證族群分類", "", f"> `scripts/research_industry_news.py` 產生；來源：鉅亨網公開搜尋 API（每檔最近約 {PAGES * 20} 則新聞）。",
-         "> 支持＝新聞同句提到的同業 ≥ 20% 在這個族群，或族群關鍵字出現 ≥ 2 次；不支持＝同句同業 ≥ 15 次但 < 5% 在這個族群、關鍵字 0 次。", ""]
+         f"> 支持＝新聞同句提到的同業 ≥ 20% 在這個族群，或族群關鍵字出現 ≥ 2 次；不支持＝同句同業 ≥ {MIN_PEERS} 次但 < 5% 在這個族群、關鍵字 0 次。同業只算一句最多 {MAX_PEERS} 檔、且不含漲跌／籌碼字眼的句子（排除盤勢清單）。", "",
+         "**結論（2026-12-14 人工複核）**：新聞同句共現雜訊大（集團股列表、表格相鄰欄、多產業公司），"
+         "下表「不支持」多數經人工看是誤判（例：遠東新被列銀行同業、奇鋐／健策本來就跨散熱與機殼／導線架）。"
+         "此表只當人工複核清單，**不自動寫進 config/industry_override.json**。", ""]
     for kind, title, only in (("clean", "美股族群熱度對應台股用的族群（clean 模式）", used), ("filter", "上線策略用的族群（族群最弱勢、族群點火；filter_only）", None)):
         rows = [r for r in res[kind] if (only is None or r["group"] in only)]
         cnt = Counter(r["verdict"] for r in rows)
