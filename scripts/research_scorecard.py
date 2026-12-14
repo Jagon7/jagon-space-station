@@ -193,7 +193,7 @@ def sig_gweak(P):
                     cor = st.correlation(lr, [d[k][4] / d[k - 1][4] - 1 for k in range(i - 60, i)])
                 except st.StatisticsError:
                     continue
-                if cor >= p.get("corr", 0.5) and (c not in best or cor > best[c][0]):
+                if cor >= p.get("corr", 0.4) and (c not in best or cor > best[c][0]):
                     best[c] = (cor, i)
         top = sorted(best.items(), key=lambda kv: -(px()[kv[0]][kv[1][1]][4] * px()[kv[0]][kv[1][1]][5]))[:int(p.get("top", 10))]
         for c, (_, i) in top:
@@ -615,13 +615,17 @@ def tx_rebound():
     return tx_report(daily, trades, "台指期開盤下殺量縮反彈（做多）")
 
 
+NIGHT_ORB = 20
+
+
 def tx_night():
     import research_tx_multi as mu
     S = mu.sessions()["夜盤美股段"]
     daily, trades = {}, []
-    for d, b, s0, s1, end in S:
+    for d, b, s0, _, end in S:
+        s1 = s0 + NIGHT_ORB                     # 跟上線一致：美股開盤後 20 分鐘（2026-12-13 起，原 30）
         orb = [b[m] for m in range(s0, s1) if m in b]
-        if len(orb) < 20:
+        if len(orb) < NIGHT_ORB * 2 // 3:
             continue
         orh, orl = max(x[1] for x in orb), min(x[2] for x in orb)
         t = mu.run(b, orh, orl, s1, end, "BO1")
