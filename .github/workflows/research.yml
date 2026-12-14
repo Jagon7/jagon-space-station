@@ -180,7 +180,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           rm -f shioaji.log
-          for f in data/research/rebound data/research/new_high_inst.json data/research/revenue_hist.json data/research/revenue_sample_*.html data/research/dt_stop_bars.json.gz data/research/market_hist.json data/research/dt_hist data/research/futures_hist.json data/research/intraday_1m data/market/index_vol data/research/margin_stock_hist.json.gz data/research/round4 data/research/round5 data/research/round6 data/research/round7 data/research/factors data/research/ideas docs/research/ideas docs/research/sw_margincut5.md data/research/reports data/research/registry.json docs/research/live_*.md docs/research/combo_*.md; do [ -e "$f" ] && git add "$f"; done; true
+          for f in data/research/rebound data/research/new_high_inst.json data/research/revenue_hist.json data/research/revenue_sample_*.html data/research/dt_stop_bars.json.gz data/research/market_hist.json data/research/dt_hist data/research/futures_hist.json data/research/intraday_1m data/market/index_vol data/research/margin_stock_hist.json.gz data/research/round4 data/research/round5 data/research/round6 data/research/round7 data/research/factors data/research/ideas docs/research/ideas docs/research/sw_margincut5.md data/research/reports data/research/registry.json docs/research/live_*.md docs/research/combo_*.md data/research/us_heat.json; do [ -e "$f" ] && git add "$f"; done; true
           git diff --staged --quiet && exit 0
           git commit -m "data: research ${{ inputs.job }}"
           for i in 1 2 3 4 5; do
