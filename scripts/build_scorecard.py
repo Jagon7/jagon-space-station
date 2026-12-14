@@ -72,13 +72,21 @@ def build(data_dir: Path, public_dir: Path):
     if lu.get("ready"):
         cand = [{"code": c["code"], "name": c["name"], "close": c.get("close"), "openLo": c.get("openLo"), "openHi": c.get("openHi"),
                  "main": c.get("main"), "top1": c.get("top1"), "score": c.get("score"), "stop": c.get("stop")} for c in lu.get("cand", [])]
-    doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "rows": rows,
+    # 其他研究（registry 裡沒列在上面總表的：未上線、試行、暫停、取消），2026-12-15 使用者要求總表也顯示
+    reg = (_load(data_dir / "research" / "registry.json", {}) or {}).get("items") or {}
+    rank = {"可用": 0, "小量試行": 1, "不建議": 2}
+    research = sorted(({"id": k, "name": x.get("name") or k, "verdict": x.get("verdict") or "—", "status": x.get("live") or "未上線",
+                        "sharpe": _r(x.get("sharpe")), "oos": _r(x.get("oosSharpe")), "ann": _r(x.get("ann"), 1), "mdd": _r(x.get("mdd"), 1),
+                        "n": x.get("n"), "date": x.get("date"), "doc": x.get("doc")}
+                       for k, x in reg.items() if not k.startswith("live_")),
+                      key=lambda r: (rank.get(r["verdict"], 3), -(r["sharpe"] if r["sharpe"] is not None else -99)))
+    doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "rows": rows, "research": research,
            "luLock": {"next": lu.get("next"), "asof": lu.get("asof"), "params": lu.get("params"), "cand": cand},
            "removed": [{"name": "高週轉＋漲停放空（tvLimit）", "date": "2026-12-06", "why": "全期夏普 0.27、最大回撤 −68%，使用者決定刪除"},
                        {"name": "雙動能・波動控制（試行）", "date": "2026-12-12", "why": "使用者決定取消，專注動能輪動"}]}
     (public_dir / "scorecard.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     ok = xlsx(doc, public_dir / "strategies.xlsx")
-    print(f"策略總表：{len(rows)} 個策略" + ("、Excel 已產生" if ok else "、沒有 openpyxl，Excel 略過"))
+    print(f"策略總表：{len(rows)} 個策略、其他研究 {len(research)} 個" + ("、Excel 已產生" if ok else "、沒有 openpyxl，Excel 略過"))
 
 
 def xlsx(doc: dict, path: Path) -> bool:
@@ -115,6 +123,11 @@ def xlsx(doc: dict, path: Path) -> bool:
           [26, 12, 7, 10, 7, 10, 10, 12, 9, 8, 9, 9, 23, 80])
     ws.cell(row=len(doc["rows"]) + 3, column=1, value=f"更新：{doc['updatedAt']}；口徑見 AGENTS.md／docs/strategies.md；已刪除：" +
             "、".join(x["name"] for x in doc["removed"]))
+
+    ws = wb.create_sheet("其他研究")
+    sheet(ws, ["研究", "判定", "狀態", "夏普", "樣本外夏普", "年化%", "最大回撤%", "筆數", "日期", "報告"],
+          [[r["name"], r["verdict"], r["status"], r["sharpe"], r["oos"], r["ann"], r["mdd"], r["n"], r["date"], r["doc"]] for r in doc.get("research") or []],
+          [36, 9, 40, 7, 9, 8, 9, 7, 11, 36])
 
     ws = wb.create_sheet("逐年報酬")
     years = sorted({y for r in doc["rows"] for y in r["yearly"]})
