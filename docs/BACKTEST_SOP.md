@@ -189,6 +189,12 @@
   - 用最新資料重跑 `python scripts/research_<id>.py`；
   - 判定掉到「不建議」→ 報告使用者，由使用者決定是否下架。
 - 刪掉的策略留在 registry，`live` 寫「已刪除（日期、原因）」，不要刪檔。
+- 每次重測、改參數、改族群或改判定之後，**網頁「策略總表」一定要同步**（2026-12-15 使用者規定）：
+  1. `scripts/research_scorecard.py` 的參數要跟上線一致（看 `data/strategy/daytrade_params.json`、各 `*_live.py`／`build_*.py`）；
+  2. 在 Actions 跑 `research.yml`（job=study、args=`research_scorecard.py`）更新 `data/research/scorecard.json`（數值）；
+  3. 跑 `python scripts/build_strategy_doc.py` 更新 `data/research/strategy_notes.json`、`docs/strategies.md`（結論、停損、10 個優化點）；
+  4. 重跑 `scripts/build_strategy_sop.py`；
+  5. 回報時寫「策略總表已更新（日期）」或「還沒更新、原因」。
 
 ---
 

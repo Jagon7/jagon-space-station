@@ -214,5 +214,6 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - 所有回測都附歷史案例，寫實際日期、股票／點數。
 - 參數建議要使用者確認才上線。
 - 想不到就說想不到。不要為了交差亂回測或亂用數據。
+- 重測、改參數、改族群或改判定後，**一定要同步網頁「策略總表」**：`research_scorecard.py` 參數跟上線一致 → Actions 跑 `research.yml`（args=`research_scorecard.py`）更新 `data/research/scorecard.json` → 跑 `build_strategy_doc.py`、`build_strategy_sop.py`；回報要寫總表更新了沒（2026-12-15 使用者規定，步驟見 `docs/BACKTEST_SOP.md` 第 9 節）。
 
 推播：當沖、盤中訊號、策略推播發 Telegram（不是 LINE）；進出場要前一天通知。
