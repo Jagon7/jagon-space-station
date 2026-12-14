@@ -1356,6 +1356,23 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
             m.note(SS.short_text("luLock"))
         m.note("鎖漲停的買盤集中在一個買方（凱基台北、統一總等 9 個隔日沖分點視為同一人），隔天常開高出貨。09:01 依實際開盤推「今日標的」（Telegram）；"
                f"回測 2022 起每筆淨 {bt.get('net', 1.06):+.2f}%、勝率約 {bt.get('win', 48)}%；主鎖是外資的不列（多半續強）")
+    elif lu.get("next") == today.isoformat():
+        # 0 檔也要寫出來、講原因（2026-12-14：連兩天 0 檔整段不見，使用者以為不推了）
+        th = (lu.get("params") or {}).get("top1", 0.6)
+        locked = lu.get("locked") or []   # 已按主鎖佔比由高到低排
+        best = next((c for c in locked if not c.get("foreign")), None)
+        nfor = sum(1 for c in locked if c.get("foreign") and (c.get("top1") or 0) >= th)
+        a0 = lu.get("asof") or ""
+        day0 = f"{int(a0[5:7])}/{int(a0[8:10])} " if len(a0) == 10 else ""
+        m.section("漲停隔日黑K（一家主鎖）", "0 檔")
+        if not lu.get("ready"):
+            m.line(f"分點資料還沒到齊（缺 {len(lu.get('missing') or [])} 檔），晚一點會再更新", color=FLAT)
+        elif not locked:
+            m.line(f"{day0}沒有收盤鎖漲停的股票 → 不做", color=FLAT)
+        else:
+            m.line(f"{day0}收盤鎖漲停 {lu.get('nLocked', len(locked))} 檔，沒有一家主鎖佔買超 ≥ {th * 100:.0f}% 的"
+                   + (f"（最高：{best['name']} {best['main']} {best['top1'] * 100:.0f}%）" if best else "")
+                   + (f"；外資主鎖 {nfor} 檔照規則不列" if nfor else "") + " → 不做", color=FLAT)
     m.section("85g 打法")
     m.line(f"① 08:30～09:00 在區間下緣（開高 {lo:g}%，上面「掛賣區間」左邊的價格）掛限價賣：開低於它不會成交；開更高會以開盤價成交", color=INK)
     m.line(f"   開在 +{hi:g}% 以上回測約打平（每筆 −0.2～0%），可以接受；試撮價接近漲停就刪單（開漲停 3/4 收盤鎖死，回補不到）", color=INK)
@@ -1379,6 +1396,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         summ.append(("散戶擁擠力竭反轉", f"監看 {len(exc)} 檔", "盤中有訊號才推 Telegram"))
     if luc:
         summ.append(("漲停隔日黑K", f"{len(luc)} 檔", "09:01 依開盤推 A／B／C"))
+    elif lu.get("next") == today.isoformat():
+        summ.append(("漲停隔日黑K", "0 檔", "沒有符合主鎖條件的（原因見下方）" if lu.get("ready") else "分點資料還沒到齊"))
     head_n = next((k for k, it in enumerate(m.items) if it[0] == "section"), len(m.items))
     block = [("section", "今日總覽", ""), *[("kv", a_, f"{b_}・{c_}", INK) for a_, b_, c_ in summ],
              ("line", "停損一律昨收 +7.5%；高當沖比開高走低另一則", FLAT, False)]
