@@ -4,7 +4,7 @@
 資料：data/intel/us_themes.json（fetch_us_themes.py）、config/us_themes.json（主題、對應台股族群）
 每個主題（等權重）：昨晚漲跌、上漲家數比例、漲 ≥ 3% 檔數、量比（今天量 ÷ 20 日均量的中位數）、5 日漲跌、
   熱度＝昨晚漲跌 ÷ 這個主題近 60 天每日漲跌的標準差（z 值；|z| ≥ 1.5 算異常強／弱，比單看漲幅公平：記憶體漲 3% 不稀奇、金融漲 3% 很少見）
-對應台股：config 的 MoneyDJ 族群 → 成員中近 20 日均成交 ≥ 3 億的股票（成交金額 ÷ 所屬族群數 大的優先）
+對應台股：config 的 MoneyDJ 族群（theme_groups clean 模式：名稱涵蓋全部成員、排除本業不符的股票、config/industry_override.json 人工例外）→ 成員中近 20 日均成交 ≥ 3 億的股票（成交金額 ÷ 所屬族群數 大的優先）
 實證（research_us_heat.py，近 2 年）：z ≥ 1.5 → 台股對應族群隔天平均開高 +1.78%、開盤後 −0.28%；z ≤ −1.5 → 開低 −2.06%、開盤後 +0.28%
   （記憶體、PCB、晶圓代工、光通訊最敏感，開高約 +2.5～+3%）→ 預告「哪些族群開盤會動」，追開盤不划算
 """
@@ -46,7 +46,7 @@ def build(data_dir: Path, public_dir: Path):
         return
     try:
         import theme_groups as tg
-        G = tg.groups(data_dir)
+        G = tg.groups(data_dir, clean=True)   # 顯示用：族群名稱要和成員一致、排除本業不在族群的股票（2026-12-14 醫材混進景碩）
     except Exception:  # noqa: BLE001
         G = {}
     daily = sorted((data_dir / "daily").glob("20*.json"))[-20:]
