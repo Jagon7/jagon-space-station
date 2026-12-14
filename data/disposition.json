@@ -72,26 +72,6 @@
       "market": "上市"
     },
     {
-      "code": "6590",
-      "name": "普鴻",
-      "count": 5,
-      "condition": "連續3個營業日",
-      "period": "115/12/10~115/12/16",
-      "endDate": "2026-12-16",
-      "announceDate": "115/12/09",
-      "market": "上櫃"
-    },
-    {
-      "code": "6865",
-      "name": "偉康科技",
-      "count": 5,
-      "condition": "連續3個營業日",
-      "period": "115/12/10~115/12/16",
-      "endDate": "2026-12-16",
-      "announceDate": "115/12/09",
-      "market": "上櫃"
-    },
-    {
       "code": "8155",
       "name": "博智",
       "count": 4,
@@ -139,6 +119,46 @@
       "period": "115/12/10~115/12/18",
       "endDate": "2026-12-18",
       "announceDate": "115/12/09",
+      "market": "上櫃"
+    },
+    {
+      "code": "1799",
+      "name": "易威",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/15~115/12/21",
+      "endDate": "2026-12-21",
+      "announceDate": "115/12/14",
+      "market": "上櫃"
+    },
+    {
+      "code": "4174",
+      "name": "浩鼎",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/15~115/12/21",
+      "endDate": "2026-12-21",
+      "announceDate": "115/12/14",
+      "market": "上櫃"
+    },
+    {
+      "code": "6590",
+      "name": "普鴻",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/15~115/12/21",
+      "endDate": "2026-12-21",
+      "announceDate": "115/12/14",
+      "market": "上櫃"
+    },
+    {
+      "code": "6865",
+      "name": "偉康科技",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/15~115/12/21",
+      "endDate": "2026-12-21",
+      "announceDate": "115/12/14",
       "market": "上櫃"
     }
   ]
