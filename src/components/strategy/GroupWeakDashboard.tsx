@@ -4,7 +4,7 @@ import { useStaticJson } from "@/lib/static-json";
 
 type C = { code: string; name: string; mk: string; close: number; ret: number; valYi: number; group: string; leader: string; leaderName: string;
   nLU: number; breadth: number; corr: number; stop: number; noShort: boolean; disposed: boolean };
-type Data = { updatedAt: string; asof: string; next: string; cand: C[]; all: C[] };
+type Data = { updatedAt: string; asof: string; next: string; rule?: { corr?: number }; cand: C[]; all: C[] };
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 export default function GroupWeakDashboard() {
@@ -47,8 +47,8 @@ export default function GroupWeakDashboard() {
         {ex.length > 0 && <p className="mt-2 text-[11px] text-[#7c8aa0]">不列（暫停先賣後買／處置中）：{ex.map((c) => c.name).join("、")}</p>}
       </section>
       <p className="text-xs leading-relaxed text-[#8b97ab] max-w-4xl">
-        規則：同族群（MoneyDJ 產業分類併寬）有股票收漲停＝強勢股；同族群、前 60 天日報酬相關 ≥ 0.5、今天漲 +2%～+9%（被帶上去、沒漲停）、成交 ≥ 5,000 萬＝弱勢股；
-        明天開盤空、收盤補，停損昨收 +7.5%。回測 2012 起（開平～+3% 才空）每筆 +0.60%／+0.36%／+0.30%（2012-18／2019-22／2023+），勝率約 6 成。
+        規則：同族群（MoneyDJ 產業分類併寬）有股票收漲停＝強勢股；同族群、前 60 天日報酬相關 ≥ {data.rule?.corr ?? "不知道"}、今天漲 +2%～+9%（被帶上去、沒漲停）、成交 ≥ 5,000 萬＝弱勢股；
+        明天開盤空、收盤補，停損昨收 +7.5%。回測（開平～+3% 才空、相關 ≥ 0.4，2026-12-13 第四輪驗證）每筆 +0.42%、勝率 62%，子期間夏普 1.99／2.18／2.31；各子期間的每筆報酬不知道。
         盤中版（強勢股鎖漲停當下空最弱股）回測是虧的，弱勢股當下常會補漲，所以只做隔天開盤版。
       </p>
     </div>
