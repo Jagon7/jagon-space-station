@@ -1311,6 +1311,12 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
             m.line("候選的分數都低於門檻，今天不做", color=FLAT)
         _low_note(m, SS, "gWeak", gw_low)
         m.note("回測 2012 起：隔天開平～+3% 放空、收盤補，每筆 +0.41%、勝率 62%、夏普 1.72（統一口徑）；開高 ≥ 3% 不做；昨天收盤就空會被今天開盤軋，要等開盤")
+    elif gw.get("next") == today.isoformat():   # 0 檔也寫出來（2026-12-14 起，免得看起來像沒推）
+        gr = gw.get("rule") or {}
+        lo_, hi_ = (gr.get("ret") or [2, 9])[:2]
+        m.section("空族群弱勢（另一個策略）", "0 檔")
+        m.line(f"沒有符合條件的股票（族群龍頭收盤漲停、同族群跟漲 {lo_:g}～{hi_:g}%、和龍頭相關 ≥ {gr.get('corr', 0.4):g}、"
+               f"成交 ≥ {(gr.get('minVal') or 5e7) / 1e8:g} 億）→ 不做", color=FLAT)
     ex = load("exhaust.json", {}) or {}
     exc = (ex.get("cand") or []) if ex.get("next") == today.isoformat() else []
     exc, ex_low = _rank(SS, ctx, "exhaust", exc)   # 低於門檻的盤中也不盯（exhaust_live.py 同一套評分）
@@ -1335,6 +1341,9 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:45 前開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
                "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 Telegram）；停損昨收 +7.5%、13:25 前回補。"
                + (f"1 分 K 回測（2020/3 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
+    elif ex.get("next") == today.isoformat():   # 0 檔也寫出來（2026-12-14 起）
+        m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", "監看 0 檔")
+        m.line("沒有符合條件的候選 → 盤中不盯", color=FLAT)
     lu = load_data("strategy/limitup_lock.json", {}) or {}
     luc = (lu.get("cand") or []) if lu.get("next") == today.isoformat() and lu.get("ready") else []
     if luc:
@@ -1392,8 +1401,12 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     summ = [("85g 開高走低", f"{len(cand) + len(rest)} 檔（★ {nstar}）", "08:30～09:00 掛單，開在區間才成交")]
     if gwc:
         summ.append(("空族群弱勢", f"{len(gwc)} 檔", "開平以上開盤空"))
+    elif gw.get("next") == today.isoformat():
+        summ.append(("空族群弱勢", "0 檔", f"候選 {len(gw_low)} 檔分數低於門檻、不推" if gw_low else "沒有符合條件的"))
     if exc:
         summ.append(("散戶擁擠力竭反轉", f"監看 {len(exc)} 檔", "盤中有訊號才推 Telegram"))
+    elif ex.get("next") == today.isoformat():
+        summ.append(("散戶擁擠力竭反轉", "監看 0 檔", f"候選 {len(ex_low)} 檔分數低於門檻、不盯" if ex_low else "沒有符合條件的"))
     if luc:
         summ.append(("漲停隔日黑K", f"{len(luc)} 檔", "09:01 依開盤推 A／B／C"))
     elif lu.get("next") == today.isoformat():
