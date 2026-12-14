@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-11",
+  "date": "2026-12-14",
   "data": [
     {
       "code": "2344",
@@ -2340,6 +2340,45 @@
       "effectiveDate": "2026-12-28",
       "withdrawDate": null,
       "underwriter": "凱基證券"
+    },
+    {
+      "code": "5285",
+      "name": "界霖科技",
+      "market": "上市",
+      "status": "審查中",
+      "cbType": "轉換公司債(無擔保)",
+      "amount": 10.0,
+      "currency": "台幣",
+      "filingDate": "2026-12-11",
+      "effectiveDate": "2026-12-30",
+      "withdrawDate": null,
+      "underwriter": "統一證券"
+    },
+    {
+      "code": "8473",
+      "name": "山林水",
+      "market": "上市",
+      "status": "審查中",
+      "cbType": "轉換公司債(無擔保)",
+      "amount": 4.0,
+      "currency": "台幣",
+      "filingDate": "2026-12-11",
+      "effectiveDate": "2026-12-30",
+      "withdrawDate": null,
+      "underwriter": "兆豐證券"
+    },
+    {
+      "code": "8473",
+      "name": "山林水",
+      "market": "上市",
+      "status": "審查中",
+      "cbType": "轉換公司債(無擔保)",
+      "amount": 3.0,
+      "currency": "台幣",
+      "filingDate": "2026-12-11",
+      "effectiveDate": "2026-12-30",
+      "withdrawDate": null,
+      "underwriter": "兆豐證券"
     }
   ]
 }
