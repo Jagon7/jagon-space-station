@@ -24,12 +24,74 @@ MERGE = {
 }
 
 
-def groups(data_dir: Path | None = None) -> dict:
-    fp = (data_dir or DATA) / "industry" / "moneydj.json"
+def _official(data_dir: Path) -> dict:
+    """官方產業別（月營收檔的產業欄，最近 3 個月）"""
+    out = {}
+    for fp in sorted((data_dir / "fund" / "revenue").glob("20*.json"))[-3:]:
+        try:
+            doc = json.loads(fp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for c, v in doc.items():
+            if isinstance(v, list) and len(v) > 1 and v[1]:
+                out[c] = re.sub(r"（.*?）|\(.*?\)", "", v[1]).strip()
+    return out
+
+
+def _primary(ind: dict) -> dict:
+    """每檔在 MoneyDJ 出現最多次的大產業（並列都算）→ {代號: {大產業}}"""
+    cnt: dict = {}
+    for g in ind.values():
+        for l in g["leaves"].values():
+            for c in l.get("codes") or []:
+                cnt.setdefault(c, {}).setdefault(g["name"], 0)
+                cnt[c][g["name"]] += 1
+    return {c: {k for k, n in m.items() if n == max(m.values())} for c, m in cnt.items()}
+
+
+def _majority(vals) -> set:
+    from collections import Counter
+    c = Counter(vals)
+    if not c:
+        return set()
+    m = max(c.values())
+    return {k for k, n in c.items() if n == m}
+
+
+def _clean(out: dict, ind: dict, data_dir: Path) -> dict:
+    """排除「本業不在這個族群」的成員（2026-12-14，醫材族群混進 IC 載板景碩）：
+    該股 MoneyDJ 主要大產業 ∩ 族群成員的多數主要大產業＝空，而且官方產業別 ≠ 族群多數官方產業別 → 排除。
+    再套人工例外 config/industry_override.json：{"exclude": {族群: [代號]}, "include": {族群: [代號]}}"""
+    prim, off = _primary(ind), _official(data_dir)
+    try:
+        ov = json.loads((ROOT / "config" / "industry_override.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        ov = {}
+    res = {}
+    for g, cs in out.items():
+        gp = _majority(p for c in cs for p in prim.get(c, ()))
+        go = _majority(off[c] for c in cs if off.get(c))
+        keep = [c for c in cs if (prim.get(c, set()) & gp) or (off.get(c) in go)]
+        keep = [c for c in keep if c not in set((ov.get("exclude") or {}).get(g, []))]
+        keep = sorted(set(keep) | set((ov.get("include") or {}).get(g, [])))
+        if len(keep) >= MIN_N:
+            res[g] = keep
+    return res
+
+
+def groups(data_dir: Path | None = None, clean: bool = False) -> dict:
+    """clean=False：原本的族群（上線策略族群最弱勢、族群點火用，成員改動要使用者確認）
+    clean=True（顯示用，例：美股族群熱度對應台股）：
+      ① 合併的族群改用「成員最多的細產業」命名（名稱要涵蓋全部成員；原本取最短的名字會把 20 檔輔助醫材叫成「隱形眼鏡」）
+      ② 原本的細產業（3～MAX_N 檔）也保留成獨立族群（名字沒被用掉的話）
+      ③ 排除本業不在這個族群的成員（_clean）"""
+    data_dir = data_dir or DATA
+    fp = data_dir / "industry" / "moneydj.json"
     if not fp.exists():
         return {}
     ind = json.loads(fp.read_text(encoding="utf-8"))["industries"]
     out, used = {}, set()
+    raw: dict = {}
     for name, pat in MERGE.items():
         cs = set()
         for g in ind.values():
@@ -58,15 +120,46 @@ def groups(data_dir: Path | None = None) -> dict:
             comp.setdefault(find(i), []).append(x)
         for xs in comp.values():
             cs = set().union(*(x[2] for x in xs))
+            for x in xs:
+                if x[1] not in raw or len(raw[x[1]]) < len(x[2]):
+                    raw[x[1]] = sorted(x[2])
             if not (MIN_N <= len(cs) <= MAX_N):
                 continue
-            name = min((x[1] for x in xs), key=len) if len(xs) > 1 else xs[0][1]
+            if clean:
+                name = max(xs, key=lambda x: (len(x[2]), -len(x[1])))[1]
+            else:
+                name = min((x[1] for x in xs), key=len) if len(xs) > 1 else xs[0][1]
             if name not in out or len(out[name]) < len(cs):
                 out[name] = sorted(cs)
-    return out
+    if not clean:
+        return out
+    for n, cs in raw.items():
+        if n not in out:
+            out[n] = cs
+    return _clean(out, ind, data_dir)
+
+
+def check() -> int:
+    """config/us_themes.json 的每個台股族群：要存在（clean 模式），列出成員＋MoneyDJ 主要產業＋官方產業別，人工看一眼"""
+    cfg = json.loads((ROOT / "config" / "us_themes.json").read_text(encoding="utf-8"))
+    C = groups(clean=True)
+    ind = json.loads((DATA / "industry" / "moneydj.json").read_text(encoding="utf-8"))["industries"]
+    prim, off = _primary(ind), _official(DATA)
+    bad = 0
+    for t in cfg["themes"]:
+        for g in t.get("tw", []):
+            if g not in C:
+                print(f"✗ {t['name']}／{g}：族群不存在（clean 模式）")
+                bad += 1
+                continue
+            print(f"{t['name']}／{g}（{len(C[g])} 檔）：" + "、".join(f"{c}[{'/'.join(sorted(prim.get(c, [])))}｜{off.get(c, '?')}]" for c in C[g]))
+    print("沒問題" if not bad else f"{bad} 個族群不存在")
+    return bad
 
 
 if __name__ == "__main__":
+    if "--check" in sys.argv:
+        sys.exit(1 if check() else 0)
     G = groups()
     print(f"{len(G)} 個族群；檔數分布：", sorted(len(v) for v in G.values())[::max(1, len(G) // 15)])
     for code in sys.argv[1:]:
