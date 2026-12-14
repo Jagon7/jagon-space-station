@@ -1055,6 +1055,54 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "live_gweak_clean": {
+   "name": "強勢族群中的弱勢股（當沖空）（族群排除本業不符成員）",
+   "kind": "daytrade",
+   "verdict": "可用",
+   "date": "2026-12-14",
+   "sharpe": 1.994844731861406,
+   "ann": 28.29463316623027,
+   "mdd": -14.918776276207096,
+   "n": 7857,
+   "oosSharpe": 2.354743101994921,
+   "script": "scripts/research_groups_clean.py",
+   "doc": "docs/research/live_gweak_clean.md",
+   "live": "未上線（重測：族群清理版）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "live_theme_clean": {
+   "name": "族群點火（波段 120 天）（族群排除本業不符成員）",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-14",
+   "sharpe": 1.1083563290173315,
+   "ann": 19.846368791727073,
+   "mdd": -34.72810687298447,
+   "n": 905,
+   "oosSharpe": 1.063979347246099,
+   "script": "scripts/research_groups_clean.py",
+   "doc": "docs/research/live_theme_clean.md",
+   "live": "未上線（重測：族群清理版）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
