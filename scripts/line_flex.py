@@ -27,6 +27,8 @@ def sign_tone(v: float | None) -> str:
 class Msg:
     def __init__(self, title: str, subtitle: str = "", accent: str = "#4f8cff", url: str | None = None, button: str = "開啟網站"):
         self.title, self.subtitle, self.accent, self.url, self.button = title, subtitle, accent, url, button
+        if not (self.url or "").startswith("http"):   # 沒設 SITE_URL 時 url 會是 "/xxx/"，不附壞掉的連結
+            self.url = None
         self.items: list[tuple] = []
 
     # ---- 內容 ----

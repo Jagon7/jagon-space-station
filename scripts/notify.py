@@ -44,7 +44,7 @@ from line_flex import FLAT, INK, Msg, sign_tone
 
 ROOT = Path(__file__).resolve().parent.parent
 PUB = ROOT / "public" / "data"
-SITE = (os.environ.get("SITE_URL") or "https://jagon7.github.io/jagon-space-station").rstrip("/")  # 搬到 Cloudflare 後在 repo variables 設 SITE_URL
+SITE = (os.environ.get("SITE_URL") or "").rstrip("/")  # 網址只放在 secrets／variables 的 SITE_URL，不寫進程式（網址保密）；沒設就不附連結
 
 
 def load(rel: str, default=None):
