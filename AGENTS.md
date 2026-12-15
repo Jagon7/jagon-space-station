@@ -4,17 +4,34 @@
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
 
-# 聊天室分工（2026-12-13 起，使用者規定）
+# 聊天室分工（2026-12-13 起，使用者規定；2026-12-15 補齊）
 
 這個 repo 由三個聊天室分工。開工前先確認自己是哪一個，**只改自己負責的檔案**。要動別的聊天室的檔案，先在回報裡寫「交給〇〇：…」，讓使用者決定或交給負責的聊天室。
 
-| 聊天室 | 負責 | 主要檔案 |
+| 聊天室（標題） | 負責 | 主要檔案 |
 |---|---|---|
-| **營運**（原「自動化日更 Dashboard 遷移」） | 推播、排程、資料抓取與檢核、每週復盤、ETF 換股預估、上線策略的參數 | `scripts/notify.py`、`scripts/*_live.py`、`scripts/fetch_*.py`、`scripts/freshness.py`、`scripts/weekly_review.py`、`scripts/daytrade_lab.py`、`scripts/rebalance/`、`scripts/*rebalance*.py`、`config/`、`.github/workflows/`（`deploy-pages.yml` 除外）、`workers/scheduler/` |
-| **網站／Dashboard** | 頁面、前端資料轉換、部署 | `src/`、`public/`、`scripts/build_views.py`、`scripts/build_scorecard.py`、`next.config.ts`、`package.json`、`.github/workflows/deploy-pages.yml` |
-| **策略研究與回測** | 新策略研究、舊策略重測、評分模型、策略 SOP | `scripts/bt/`、`scripts/research_*.py`、`scripts/strat_score.py`、`scripts/strat_metrics.py`、`scripts/build_strategy_sop.py`、`docs/BACKTEST_SOP.md`、`docs/STRATEGY_SOP.md`、`docs/research/`、`docs/strategies.md`、`docs/tx-strategy.md`、`data/research/` |
+| **營運** | 推播、排程、資料抓取與檢核、每週復盤、ETF 換股預估、上線策略的參數、推播會讀的資料產生程式 | `scripts/notify.py`、`scripts/*_live.py`、`scripts/fetch_*.py`、`scripts/freshness.py`、`scripts/weekly_review.py`、`scripts/daytrade_lab.py`、`scripts/rebalance/`、`scripts/*rebalance*.py`、`config/`、`.github/workflows/`（`deploy-pages.yml`、`research.yml` 除外）、`workers/scheduler/`，以及下一節歸營運的檔案 |
+| **網站／Dashboard** | 頁面、只給網站顯示的資料轉換、建置與部署 | `src/`、`public/`、`scripts/build_views.py`、`scripts/build_scorecard.py`、`next.config.ts`、`package.json`、`package-lock.json`、`tsconfig.json`、`eslint.config.mjs`、`postcss.config.mjs`、`components.json`、`README.md`、`.github/workflows/deploy-pages.yml`，以及下一節歸網站的檔案 |
+| **策略研究與回測** | 新策略研究、舊策略重測、評分模型、策略 SOP | `scripts/bt/`、`scripts/research_*.py`、`scripts/strat_score.py`、`scripts/strat_metrics.py`、`scripts/build_strategy_sop.py`、`scripts/build_strategy_doc.py`、`docs/BACKTEST_SOP.md`、`docs/STRATEGY_SOP.md`、`docs/research/`、`docs/strategies.md`、`docs/tx-strategy.md`、`data/research/`、`.github/workflows/research.yml` |
 
-**交接一律透過 `main`**：
+- 2026-12-15 起，營運由新開的「營運」聊天室負責。原本的「自動化日更 Dashboard 遷移」聊天室不再接這個 repo 的工作，不要再傳訊息給它。
+- 聊天室之間傳話用 `send_message`，用上表的標題找對方。
+
+## 表上沒寫到的檔案（2026-12-15 補齊）
+
+規則：**推播或資料檢核會用到 → 營運；只給網站顯示 → 網站；研究、回測 → 研究**。新增的檔案照這個規則；分不清楚就問使用者。
+
+- `build_views.py` 呼叫的資料產生程式（`scripts/build_*.py`）：
+  - 營運（推播會讀它的輸出，或 `notify.py` 直接 import 它）：`build_85g`、`build_active_dd`、`build_chips`、`build_dual_momentum`、`build_exdiv`、`build_exhaust`、`build_fund`、`build_group_weak`、`build_home`、`build_intel`、`build_margin`、`build_market`、`build_risk`、`build_settlement`、`build_signals`、`build_strategy`、`build_theme_ignite`、`build_turnover`、`build_us_events`、`build_us_heat`。
+  - 網站（只給網站顯示）：`build_bottom`、`build_daytrade_review`、`build_etf_views`、`build_fund_radar`、`build_margin_flow`、`build_tx_daytrade`、`build_weekly_review`，加上本來就是網站的 `build_scorecard`。
+  - 網站要營運的程式多產生欄位或改格式，寫「交給營運：…」。
+- `scripts/` 其他沒列到的程式和設定，都是排程會跑或推播會用的 → 營運。名稱像研究、但每天在排程裡跑的也算營運，例如 `backtest_85g.py`、`backtest_exdiv.py`、`tx_factor_scan.py`、`tx_regime_review.py`。
+- `data/`：資料檔歸「寫出它的程式」的負責聊天室。
+  - 每天抓的資料、推播狀態（`data/notify/`）、上線策略的候選與紀錄（`data/strategy/`）、ETF 換股（`data/rebalance/`）→ 營運。
+  - `data/research/` 和 `docs/research/` 是研究的。例外：`data/research/weekly/`、`docs/research/weekly/` 是每週復盤（`weekly_review.py`）寫的 → 營運。
+- 共用檔：`AGENTS.md`、`CLAUDE.md` 要使用者同意才改；`.gitignore` 誰都可以改，改了在回報寫明。
+
+## 交接一律透過 `main`
 
 - 開工前先同步 `main`；改完 commit → PR → squash merge，別的聊天室拉 `main` 就看得到。
 - 研究改了策略狀態（上線、試行、暫停、下架）或參數：
