@@ -32,6 +32,16 @@
       "market": "上櫃"
     },
     {
+      "code": "6213",
+      "name": "聯茂",
+      "count": 1,
+      "condition": "連續三次及當日沖銷標準",
+      "period": "115/12/08～115/12/16",
+      "endDate": "2026-12-16",
+      "announceDate": "115/12/07",
+      "market": "上市"
+    },
+    {
       "code": "8155",
       "name": "博智",
       "count": 4,
@@ -40,6 +50,16 @@
       "endDate": "2026-12-17",
       "announceDate": "115/12/10",
       "market": "上櫃"
+    },
+    {
+      "code": "3051",
+      "name": "力特",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/14～115/12/18",
+      "endDate": "2026-12-18",
+      "announceDate": "115/12/11",
+      "market": "上市"
     },
     {
       "code": "3529",
@@ -109,6 +129,26 @@
       "period": "115/12/15~115/12/21",
       "endDate": "2026-12-21",
       "announceDate": "115/12/14",
+      "market": "上櫃"
+    },
+    {
+      "code": "8046",
+      "name": "南電",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/16～115/12/22",
+      "endDate": "2026-12-22",
+      "announceDate": "*115/12/15",
+      "market": "上市"
+    },
+    {
+      "code": "6274",
+      "name": "台燿",
+      "count": 2,
+      "condition": "連續3個營業日",
+      "period": "115/12/16~115/12/22",
+      "endDate": "2026-12-22",
+      "announceDate": "115/12/15",
       "market": "上櫃"
     }
   ]
