@@ -2,24 +2,24 @@
   "date": "2026-12-15",
   "data": [
     {
-      "name": "資訊服務",
-      "count": 9,
-      "momentum": "strong"
-    },
-    {
-      "name": "數位雲端",
-      "count": 6,
-      "momentum": "strong"
+      "name": "通信網路",
+      "count": 3,
+      "momentum": "normal"
     },
     {
       "name": "光電",
-      "count": 6,
-      "momentum": "strong"
+      "count": 3,
+      "momentum": "normal"
     },
     {
-      "name": "通信網路",
-      "count": 5,
-      "momentum": "normal"
+      "name": "資訊服務",
+      "count": 1,
+      "momentum": "weak"
+    },
+    {
+      "name": "數位雲端",
+      "count": 1,
+      "momentum": "weak"
     },
     {
       "name": "航運",
@@ -28,16 +28,6 @@
     },
     {
       "name": "電腦週邊",
-      "count": 1,
-      "momentum": "weak"
-    },
-    {
-      "name": "電子零組件",
-      "count": 1,
-      "momentum": "weak"
-    },
-    {
-      "name": "綠能環保",
       "count": 1,
       "momentum": "weak"
     },
