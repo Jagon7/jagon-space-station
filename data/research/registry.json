@@ -1103,6 +1103,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "tx_nq10": {
+   "name": "台指期 10:00 跟小那斯達克方向（做到 13:30）",
+   "kind": "futures",
+   "verdict": "可用",
+   "date": "2026-12-15",
+   "sharpe": 1.7388530413975354,
+   "ann": 166.67983232342752,
+   "mdd": -70.39001448652976,
+   "n": 221,
+   "oosSharpe": 2.7738438630391022,
+   "script": "scripts/research_tx_nq10.py",
+   "doc": "docs/research/tx_nq10.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
