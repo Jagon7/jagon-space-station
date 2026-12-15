@@ -484,9 +484,56 @@ def sw3():
     go("sw3", SW3, sw3_run, v, SURV)
 
 
+# ================================================================== chk 除權息日偵測檢核（dt3／sw1 用）
+def chk():
+    """還原因子跳動偵測的除權息日 vs data/strategy/exdiv_hq_hist.json（2022 起的實際除息日）；各條件逐層剩幾個"""
+    E = ex_days()
+    days = G["days"]
+    yrs = sorted({d[:4] for d in days})
+    per_year = {y: int(E[[i for i, d in enumerate(days) if d[:4] == y]].sum()) for y in yrs}
+    u1 = N.liquid(True)
+    sr, sb = short_ratio()
+    with np.errstate(invalid="ignore"):
+        c_sr = N.prev((sr >= 0.15) & (sb >= 300))
+        has_sr = N.prev(np.isfinite(sr))
+    layers = {}
+    for off in (0, 4):
+        m = cover_day_mask(off)
+        t_end = G["di"].get(SHORT_END, len(days))
+        mm = m.copy()
+        mm[t_end:] = False
+        layers[off] = {"事件": int(mm.sum()), "＆前一天股池": int((mm & u1).sum()), "＆有融券資料": int((mm & u1 & has_sr).sum()),
+                       "＆券資比≥15%且≥300張": int((mm & u1 & c_sr).sum()), "＆當天價格可信": int((mm & u1 & c_sr & ~G["BAD"]).sum())}
+    hist = json.loads((N.P.DATA / "strategy" / "exdiv_hq_hist.json").read_text(encoding="utf-8"))
+    ci = {c: j for j, c in enumerate(G["codes"])}
+    hit = {"同一天": 0, "前一天": 0, "後一天": 0, "沒抓到": 0, "沒有價格": 0}
+    for k in hist:
+        c, d = k.split("_")
+        j, t = ci.get(c), G["di"].get(d)
+        if j is None or t is None:
+            hit["沒有價格"] += 1
+            continue
+        if E[t, j]:
+            hit["同一天"] += 1
+        elif t > 0 and E[t - 1, j]:
+            hit["前一天"] += 1
+        elif t + 1 < len(days) and E[t + 1, j]:
+            hit["後一天"] += 1
+        else:
+            hit["沒抓到"] += 1
+    K = G["K"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        r = K / _shift(K, 1)
+    raw_jump = int(np.nansum((r > 1.003) & (r < 1.5)))
+    bad_on_jump = int(np.nansum((r > 1.003) & (r < 1.5) & G["BAD"]))
+    out = {"per_year": per_year, "layers": layers, "vs_exdiv_hq_hist_2022+": hit, "raw_jump": raw_jump, "bad_on_jump": bad_on_jump}
+    print(json.dumps(out, ensure_ascii=False, indent=1))
+    _save("chk", out)
+
+
 if __name__ == "__main__":
-    fn = {"dt1": dt1, "dt2": dt2, "dt3": dt3, "sw1": sw1, "sw2": sw2, "sw3": sw3}
-    keys = [a for a in sys.argv[1:] if a in fn] or list(fn)
+    fn = {"chk": chk, "dt1": dt1, "dt2": dt2, "dt3": dt3, "sw1": sw1, "sw2": sw2, "sw3": sw3}
+    keys = [a for a in sys.argv[1:] if a in fn] or [k for k in fn if k != "chk"]
     for k in keys:
         print("=" * 20, k, flush=True)
         fn[k]()
