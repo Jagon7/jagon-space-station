@@ -2,36 +2,6 @@
   "date": "2026-12-14",
   "data": [
     {
-      "code": "2485",
-      "name": "兆赫",
-      "count": 1,
-      "condition": "連續三次及當日沖銷標準",
-      "period": "115/12/04～115/12/14",
-      "endDate": "2026-12-14",
-      "announceDate": "115/12/03",
-      "market": "上市"
-    },
-    {
-      "code": "6272",
-      "name": "驊陞",
-      "count": 1,
-      "condition": "連續三次",
-      "period": "115/12/08～115/12/14",
-      "endDate": "2026-12-14",
-      "announceDate": "115/12/07",
-      "market": "上市"
-    },
-    {
-      "code": "8466",
-      "name": "美吉吉-KY",
-      "count": 1,
-      "condition": "連續三次",
-      "period": "115/12/08～115/12/14",
-      "endDate": "2026-12-14",
-      "announceDate": "115/12/07",
-      "market": "上市"
-    },
-    {
       "code": "4577",
       "name": "達航科技",
       "count": 4,

@@ -2,42 +2,32 @@
   "date": "2026-12-14",
   "data": [
     {
-      "name": "資訊服務",
-      "count": 12,
-      "momentum": "strong"
+      "name": "數位雲端",
+      "count": 3,
+      "momentum": "normal"
     },
     {
-      "name": "數位雲端",
-      "count": 5,
-      "momentum": "normal"
+      "name": "資訊服務",
+      "count": 2,
+      "momentum": "weak"
     },
     {
       "name": "通信網路",
-      "count": 5,
-      "momentum": "normal"
+      "count": 2,
+      "momentum": "weak"
     },
     {
       "name": "生技醫療",
-      "count": 4,
-      "momentum": "normal"
-    },
-    {
-      "name": "半導體",
       "count": 2,
       "momentum": "weak"
     },
     {
       "name": "光電",
-      "count": 2,
-      "momentum": "weak"
-    },
-    {
-      "name": "貿易百貨",
       "count": 1,
       "momentum": "weak"
     },
     {
-      "name": "居家生活",
+      "name": "貿易百貨",
       "count": 1,
       "momentum": "weak"
     }
