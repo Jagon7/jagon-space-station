@@ -3,16 +3,15 @@
 import { useState } from "react";
 import { Empty, Note, Pills } from "@/components/data-ui";
 
-const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 type Pick = { code: string; name: string; w: number | null; lots: number | null; mult: number | null };
 type WeightRow = { code: string; name?: string; final?: number; w?: number; cap?: number };
 type ImpactRow = { code: string; name: string; old: number; new: number; dw: number; lots: number | null; multiple: number | null };
 type Pred = {
   etf: string; name: string; asof: string; ready: boolean; missing?: string[]; notes: string[];
-  add: Pick[]; del: Pick[]; weights: WeightRow[]; impact: ImpactRow[]; xlsx: string | null;
+  add: Pick[]; del: Pick[]; weights: WeightRow[]; impact: ImpactRow[];
 };
-export type PredictData = { etfs: Pred[]; book?: string };
+export type PredictData = { etfs: Pred[] };
 
 const pct = (v: number | null | undefined, d = 2) => (v == null ? "—" : `${(v * 100).toFixed(d)}%`);
 const num = (v: number | null | undefined, d = 0) =>
@@ -61,21 +60,13 @@ export default function PredictTab({ data }: { data: PredictData }) {
       <Note>
         依各指數編製規則，用證交所、櫃買中心、公開資訊觀測站的公開資料每天重算（財報季每天會納入當天新公布的財報）。
         「預估張數」= 權重調整 × ETF 規模 ÷ 股價；「換手量倍數」= 預估張數 ÷ 扣除當沖後的日成交量。
-        計算過程可下載 Excel 對照。預估僅供參考，實際以指數公司公告為準。
+        全部用公開資料，不用任何授權資料或試算表。預估僅供參考，實際以指數公司公告為準。
       </Note>
       <div className="flex flex-wrap items-center gap-3 mb-5">
-        <Pills value={code} options={data.etfs.map((e) => ({ value: e.etf, label: `${e.etf} ${e.name ?? ""}` }))} onChange={setCode} />
+        <div className="max-w-full overflow-x-auto">
+          <Pills value={code} options={data.etfs.map((e) => ({ value: e.etf, label: `${e.etf} ${e.name ?? ""}` }))} onChange={setCode} />
+        </div>
         <span className="text-xs text-[#8b97ab] font-mono">資料日 {p.asof}</span>
-        {data.book && (
-          <a href={`${BASE}/data/${data.book}`} className="text-xs text-[#4f8cff] hover:underline" download>
-            下載換股整理表（五檔 ETF）
-          </a>
-        )}
-        {p.xlsx && (
-          <a href={`${BASE}/data/${p.xlsx}`} className="text-xs text-[#4f8cff] hover:underline" download>
-            下載計算過程（Excel）
-          </a>
-        )}
       </div>
 
       {!p.ready ? (

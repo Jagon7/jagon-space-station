@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import os
 import sys
 from pathlib import Path
@@ -235,7 +234,7 @@ def build():
                     for e in reb["etfs"] for ev in e["events"] for c in ev["add"] + ev["del"]}
     write_json("rebalance.json", reb)
 
-    # ── 換股預估（build_rebalance_pred.py 的結果）＋ 計算過程 Excel ─────────────
+    # ── 換股預估（build_rebalance_pred.py 的結果）─────────────
     pred_dir = DATA_DIR.parent / "rebalance" / "pred"
     pred = {"etfs": []}
     for code in ("00919", "0050", "0051", "0056", "00929", "00918", "00713"):
@@ -243,17 +242,12 @@ def build():
         if not doc:
             continue
         doc["name"] = names_aum.get(code, (code,))[0] if code in names_aum else code
-        doc["xlsx"] = f"etf/predict/{code}.xlsx" if (pred_dir / f"{code}.xlsx").exists() else None
         doc.pop("config", None)
         pred["etfs"].append(doc)
-        if doc["xlsx"]:
-            (OUT_DIR / "predict").mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(pred_dir / f"{code}.xlsx", OUT_DIR / "predict" / f"{code}.xlsx")
-    books = sorted(pred_dir.glob("ETFRebal_*.xlsx"))
-    if books:
-        (OUT_DIR / "predict").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(books[-1], OUT_DIR / "predict" / books[-1].name)
-        pred["book"] = f"etf/predict/{books[-1].name}"
+    # 2026-12-15 使用者規定：ETF 策略全用公開資料、不產生 xlsx；清掉以前複製到網站的 xlsx
+    if (OUT_DIR / "predict").exists():
+        for f in (OUT_DIR / "predict").glob("*.xlsx"):
+            f.unlink()
     write_json("predict.json", pred)
 
     print(f"ETF 頁資料：{len(etfs)} 檔 ETF、{len(holders)} 檔個股、{len(changes)} 檔有前一份、"

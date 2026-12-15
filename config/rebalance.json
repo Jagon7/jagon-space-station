@@ -21,8 +21,6 @@
     "liq_end": "2026-02",
     "usd_twd": 32.954,
     "aum_plan_56": "auto",
-    "ibes_csv": "config/rebalance/ibes.csv",
-    "iw_csv": "config/rebalance/ftse_iw.csv",
     "official": true
   },
   "00929": {
