@@ -1,7 +1,7 @@
 {
- "asof": "2026-12-14",
- "next": "2026-12-15",
- "updatedAt": "2026-12-14T22:21+08:00",
+ "asof": "2026-12-15",
+ "next": "2026-12-16",
+ "updatedAt": "2026-12-15T20:57+08:00",
  "ready": true,
  "params": {
   "drop": 12.0,
@@ -20,73 +20,95 @@
  },
  "cand": [
   {
-   "code": "2465",
-   "name": "麗臺",
-   "close": 87.5,
-   "drop3": -23.2,
-   "valueYi": 12.75,
-   "limit": 84.0,
-   "marginChg3": -22.7,
-   "tier": "A",
-   "disp": false
-  },
-  {
-   "code": "1569",
-   "name": "濱川",
-   "close": 61.5,
-   "drop3": -22.3,
-   "valueYi": 3.2,
-   "limit": 59.0,
-   "marginChg3": -7.2,
-   "tier": "B",
-   "disp": false
-  },
-  {
    "code": "4979",
    "name": "華星光",
-   "close": 267.5,
-   "drop3": -21.0,
-   "valueYi": 26.6,
-   "limit": 256.5,
-   "marginChg3": 9.6,
+   "close": 241.0,
+   "drop3": -26.9,
+   "valueYi": 26.91,
+   "limit": 231.0,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   },
   {
-   "code": "8046",
-   "name": "南電",
-   "close": 516.0,
-   "drop3": -20.5,
-   "valueYi": 114.33,
-   "limit": 495.0,
-   "marginChg3": 2.0,
+   "code": "2061",
+   "name": "風青",
+   "close": 36.85,
+   "drop3": -26.2,
+   "valueYi": 0.66,
+   "limit": 35.35,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   },
   {
-   "code": "4927",
-   "name": "泰鼎-KY",
-   "close": 34.15,
-   "drop3": -19.6,
-   "valueYi": 3.48,
-   "limit": 32.75,
-   "marginChg3": -8.2,
+   "code": "2313",
+   "name": "華通",
+   "close": 167.0,
+   "drop3": -26.1,
+   "valueYi": 67.8,
+   "limit": 160.0,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "1303",
+   "name": "南亞",
+   "close": 186.5,
+   "drop3": -24.5,
+   "valueYi": 192.08,
+   "limit": 179.0,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "3374",
+   "name": "精材",
+   "close": 245.5,
+   "drop3": -24.3,
+   "valueYi": 44.16,
+   "limit": 235.5,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   }
  ],
  "skipped": [
   {
+   "code": "8046",
+   "name": "南電",
+   "close": 483.5,
+   "drop3": -21.3,
+   "valueYi": 116.26,
+   "limit": 464.0,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": true
+  },
+  {
    "code": "6213",
    "name": "聯茂",
-   "close": 430.0,
-   "drop3": -17.9,
-   "valueYi": 94.18,
-   "limit": 412.5,
-   "marginChg3": -16.7,
-   "tier": "A",
+   "close": 428.0,
+   "drop3": -16.7,
+   "valueYi": 91.13,
+   "limit": 410.5,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": true
+  },
+  {
+   "code": "6274",
+   "name": "台燿",
+   "close": 553.0,
+   "drop3": -16.6,
+   "valueYi": 124.57,
+   "limit": 530,
+   "marginChg3": null,
+   "tier": "B",
    "disp": true
   }
  ],
- "nAll": 56
+ "nAll": 203
 }
