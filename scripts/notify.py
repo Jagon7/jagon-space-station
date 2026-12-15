@@ -1687,7 +1687,10 @@ def active_alert(dry: bool, force: bool = False) -> int:
         m.cols("減碼", "DD")
         for x in sells[:12]:
             m.stock(x["name"], x["code"], "出清" if x["out"] else f"{x['c1']:+,} 張", f"{x['dd']:.0f}%", color="#E5484D" if x["dd"] <= -40 else "#D97706",
-                    star=x["code"] in wl, sub=f"{x['etf']} {x['etfName']}")
+                    star=x["code"] in wl, sub=f"{x['etf']} {x['etfName']}" + {"續賣": "・明天可能續賣", "停手": "・可能停手"}.get(x.get("nextSell"), ""))
+        if any(x.get("nextSell") for x in sells):
+            m.note("可能續賣＝（這波連續減碼 ≥ 2 天或剩餘 ≥ 0.25 天成交量）且今天賣出 < 原本部位 50%。"
+                   "回測：可能續賣組隔天續賣率 63%、該股隔天平均 −1.39%（扣大盤）；可能停手組 36%、−0.20%。只是參考判斷，樣本 215 筆，不是交易策略。")
     if new:
         m.section("首次列入：DD 已到 -40%" if first else "新跌破 -40%", f"{len(new)} 個部位")
         m.cols("持股", "DD")

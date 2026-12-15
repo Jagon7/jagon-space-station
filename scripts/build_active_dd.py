@@ -23,8 +23,43 @@ WARN = -30.0
 GRACE = 5
 
 
-def live_sells(data_dir: Path, etfs: dict, q: dict) -> tuple[list, str | None]:
-    """各檔主動 ETF 最新一份持股對前一份：減碼 ≥ 50 張或出清、而且 DD ≤ WARN 的部位；回傳 (清單, 所有 ETF 中最新的持股日)"""
+STREAK_LOTS = 10    # 一天算「減碼」：超出整檔贖回比例的減碼 ≥ 10 張（同 research_etf_stopsell.py）
+NEXT_LEFT_DAYS = 0.25   # 剩餘張數 ≥ 近 20 日日均成交張數 × 0.25
+NEXT_TODAY_PCT = 50.0   # 今天賣出佔原本部位 < 50%
+
+
+def _holds(s: dict) -> dict:
+    return {r[0]: r[2] or 0 for r in s["h"] if " " not in r[0]}
+
+
+def _base(h0: dict, h1: dict) -> float:
+    """整檔被贖回時所有持股會等比例減少：用各持股股數變化的中位數當基準（≤ 1）"""
+    ratios = sorted(h1.get(c, 0) / sh for c, sh in h0.items() if sh)
+    return min(1.0, ratios[len(ratios) // 2]) if ratios else 1.0
+
+
+def _streak(snaps: list, c: str) -> int:
+    """這波連續減碼天數（含最新一天）：從最新一份往回，每天超額減碼 ≥ STREAK_LOTS 張算一天"""
+    n, h1 = 0, _holds(snaps[-1])
+    for i in range(len(snaps) - 2, -1, -1):
+        h0 = _holds(snaps[i])
+        if (h1.get(c, 0) - h0.get(c, 0) * _base(h0, h1)) / 1000 > -STREAK_LOTS:
+            break
+        n, h1 = n + 1, h0
+    return n
+
+
+def next_sell(streak: int, left_days: float | None, today_pct: float, out: bool) -> str | None:
+    """明天可能續賣／可能停手（docs/research/etf_stopsell.md 的合併規則；當天出清不判斷）"""
+    if out:
+        return None
+    return "續賣" if (streak >= 2 or (left_days or 0) >= NEXT_LEFT_DAYS) and today_pct < NEXT_TODAY_PCT else "停手"
+
+
+def live_sells(data_dir: Path, etfs: dict, q: dict, days: list | None = None) -> tuple[list, str | None]:
+    """各檔主動 ETF 最新一份持股對前一份：減碼 ≥ 50 張或出清、而且 DD ≤ WARN 的部位；回傳 (清單, 所有 ETF 中最新的持股日)
+    每筆附 streak（這波連續減碼天數）、left（剩餘張數）、leftDays（剩餘 ÷ 近 20 日日均成交張數）、todayPct（今天賣出佔原本部位 %）、
+    nextSell（明天「續賣」／「停手」，出清為 None）"""
     out, latest = [], None
     for code, e in etfs.items():
         snaps = (_load(data_dir / "etf" / "holdings" / f"{code}.json", {}) or {}).get("snapshots") or []
@@ -33,13 +68,13 @@ def live_sells(data_dir: Path, etfs: dict, q: dict) -> tuple[list, str | None]:
         s0, s1 = snaps[-2], snaps[-1]
         latest = max(latest or "", s1["date"])
         h0 = {r[0]: (r[2] or 0, r[1]) for r in s0["h"] if " " not in r[0]}
-        h1 = {r[0]: r[2] or 0 for r in s1["h"] if " " not in r[0]}
+        h1 = _holds(s1)
+        recent = [d for d in (days or []) if d["date"] <= s1["date"]][-20:]
         cost = {x[0]: x[3] for x in e["rows"]}
         cost.update({x[0]: x[3] for x in e.get("closed") or []})
         en = e["name"].replace("主動", "")
         # 整檔被贖回時所有持股會等比例減少：用各持股股數變化的中位數當基準，只算超出基準的減碼
-        ratios = sorted(h1.get(c, 0) / sh for c, (sh, _) in h0.items() if sh)
-        base = min(1.0, ratios[len(ratios) // 2]) if ratios else 1.0
+        base = _base({c: sh for c, (sh, _) in h0.items()}, h1)
         for c, (sh0, name) in h0.items():
             d = h1.get(c, 0) - sh0 * base
             v, cs = q.get(c), cost.get(c)
@@ -47,8 +82,15 @@ def live_sells(data_dir: Path, etfs: dict, q: dict) -> tuple[list, str | None]:
                 continue
             dd = (v[5] / cs - 1) * 100
             if dd <= WARN:
+                left, sold = h1.get(c, 0) / 1000, -d / 1000
+                vols = [x["q"][c][7] for x in recent if (x["q"].get(c) or [None] * 8)[7]]
+                adv = sum(vols) / len(vols) if vols else None
+                is_out = c not in h1 or h1[c] == 0
+                streak, ld, tp = _streak(snaps, c), (left / adv if adv else None), sold / (sold + left) * 100
                 out.append({"etf": code, "etfName": en, "code": c, "name": v[0] or name, "dd": round(dd, 1), "c1": round(d / 1000),
-                            "lots": round(h1.get(c, 0) / 1000), "out": c not in h1 or h1[c] == 0, "asof": s1["date"], "prev": s0["date"]})
+                            "lots": round(left), "out": is_out, "asof": s1["date"], "prev": s0["date"],
+                            "streak": streak, "left": round(left), "leftDays": round(ld, 2) if ld is not None else None,
+                            "todayPct": round(tp, 1), "nextSell": next_sell(streak, ld, tp, is_out)})
     # 只留最新持股日的（有些投信比較晚公布，還停在前一天的就不算「最新一天」）
     return [x for x in out if x["asof"] == latest], latest
 
@@ -130,7 +172,7 @@ def compute(data_dir: Path) -> dict | None:
     meta = [{"code": c, "name": e["name"], "issuer": e["issuer"], "dated": e["dated"], "start": e["start"], "asof": e["asof"],
              "n": len(e["rows"])} for c, e in sorted(etfs.items())]
     # 疑似停損改用每天 21:20 抓的最新持股（data/etf/holdings）比對前一份，不必等成本重算；成本用 active_cost 的平均成本
-    live, latest = live_sells(data_dir, etfs, q)
+    live, latest = live_sells(data_dir, etfs, q, days)
     if latest:
         sells = live
     sells.sort(key=lambda x: x["c1"])
