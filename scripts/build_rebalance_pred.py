@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """
-ETF 換股預估（00919、0050、0051、0056、00929、00918、00713）：用 fetch_rebalance.py 等抓的公開資料，
-照原本 TEJ 試算表的算法每天重算，輸出：
+ETF 換股預估（00919、0050、0051、0056、00929、00918、00713）：只用 fetch_rebalance.py 等抓的公開資料，
+照指數編製規則每天重算（2026-12-15 使用者規定：全用公開資料、不讀也不產生任何 xlsx），輸出：
 
   data/rebalance/pred/<ETF>.json   預估納入／剔除、權重、交易衝擊、篩選明細（網站用）
-  data/rebalance/pred/<ETF>.xlsx   計算過程（母體篩選、排序、權重分配、預估影響張數），對照原試算表用
   data/rebalance/pred/index.json   各檔更新時間與摘要
 
 參數在 config/rebalance.json（審核日期、預擬規模、人工覆寫）。
@@ -32,9 +31,6 @@ sys.path.insert(0, str(ROOT))
 from scripts.rebalance import etf919, etf929, ftse  # noqa: E402
 from scripts.rebalance.common import trade_impact  # noqa: E402
 from scripts.rebalance.public import Public  # noqa: E402
-from scripts.rebalance.report import rebal_book, weight_sheet  # noqa: E402
-
-BOOK: dict = {}   # ETFRebal 整理表：{頁名: 參數}
 
 DATA_DIR = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 OUT = DATA_DIR / "rebalance" / "pred"
@@ -58,25 +54,9 @@ def write_json(path: Path, obj):
     path.write_text(json.dumps(clean(obj), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def sheet(wb, title, rows: list[dict], cols: list[tuple[str, str]]):
-    ws = wb.create_sheet(title[:31])
-    ws.append([h for _, h in cols])
-    for r in rows:
-        ws.append([clean(r.get(k)) if not isinstance(r.get(k), (dict, list)) else json.dumps(r.get(k), ensure_ascii=False)
-                   for k, _ in cols])
-    ws.freeze_panes = "A2"
-    for i, (_, h) in enumerate(cols, 1):
-        ws.column_dimensions[ws.cell(1, i).column_letter].width = max(9, min(22, len(h) * 2 + 2))
-    return ws
-
 
 def impact_rows(res_impact, names):
     return [{**r, "name": names.get(r["code"], "")} for r in res_impact]
-
-
-IMPACT_COLS = [("code", "代號"), ("name", "名稱"), ("old", "原有權重"), ("new", "預估權重"), ("dw", "權重調整"),
-               ("amount", "預估影響金額(元)"), ("price", "收盤價"), ("lots", "預估張數"), ("turnover", "換手量(張)"),
-               ("multiple", "預估影響倍數")]
 
 
 def trading_days_of_month(y: int, m: int) -> list[str]:
@@ -228,7 +208,6 @@ def summary(code, adds, dels, names, weights, impact, notes=(), extra=None):
 
 
 def run_919(pub: Public, cfg: dict, asof: str | None):
-    import openpyxl
     b = pub.bundle(asof, etfs=("00919",))
     Y = cfg["year"] if isinstance(cfg.get("year"), int) else int(b["asof"][:4])
     cfg = {**cfg, "year": Y}
@@ -248,42 +227,9 @@ def run_919(pub: Public, cfg: dict, asof: str | None):
         miss += [m for m in readiness(pub, {"fin_quarters": [f"{Y - 1}Q4", f"{Y - 1}Q3"],
                                              "div_years": [Y - 3, Y - 2]}) if m not in miss]
     else:
-        tpl_p = ROOT / "config" / "rebalance" / "919_template.json"
-        tpl = json.loads(tpl_p.read_text(encoding="utf-8")) if tpl_p.exists() else {}
-        res = etf919.compute(b, {**cfg, "template": tpl})
-        if tpl.get("asof") == b["asof"]:
-            res["notes"].insert(0, f"近四季現金股利、EPS 成長率、ROE、自由流通量用使用者範本（{tpl.get('source')}，資料日 {tpl['asof']}）")
+        res = etf919.compute(b, cfg)
     names = b["names"]
-    uni = list(res["universe"].values())
-    wb = openpyxl.Workbook()
-    wb.remove(wb.active)
-    sheet(wb, "919條件篩選(全版)", sorted(uni, key=lambda r: r["code"]), [
-        ("code", "代號"), ("name", "名稱"), ("ff_ok", "自由流通係數條件"), ("price", "股價"), ("mcap", "市值(百萬)"),
-        ("mcap_rank", "市值排名(自由流通過關者)"), ("top300", "市值前300大"), ("exist", "既有成分股"),
-        ("tv6m", "近6月日均成交(千)"), ("tv1m", "近1月日均成交(千)"), ("tv_min", "min"), ("liq_ok", "成交金額過關"),
-        ("roe", "近四季ROE"), ("roe_ok", "ROE>0"), ("ff", "自由流通量"), ("ff10", "自由流通≥10%"), ("pass", "篩選通過"),
-        ("q3_open", "Q3股利開了沒"), ("div4q", "近四季現金股利"), ("yield", "股利率"), ("eps_q3", "Q3 EPS"),
-        ("eps_g", "累積前三季EPS成長率"), ("est_yield", "預估股利率")])
-    sheet(wb, "預估股利率排序", res["ranked"], [("rank", "排名"), ("code", "代號"), ("name", "名稱"),
-                                          ("est_yield", "預估股利率"), ("exist", "既有成分股"), ("mcap_rank", "市值排名"),
-                                          ("q3_open", "Q3開了沒")])
-    sheet(wb, "權重", res["weights"]["rows"], [("code", "代號"), ("name", "名稱"), ("yield", "股利率"),
-                                             ("yield_share", "股利率比重"), ("tv_median", "近6月日成交中位數"),
-                                             ("band", "股利率區間"), ("raw", "流動量調整權重"), ("issue_mcap", "發行市值(千)"),
-                                             ("ff_mcap", "自由流通市值(千)"), ("cap", "投資上限"), ("capped", "重分配後"),
-                                             ("final", "預估權重")])
-    sheet(wb, "預估影響", impact_rows(res["impact"], names), IMPACT_COLS)
-    e = b["etf"]["00919"]
-    weight_sheet(wb, "919", b["asof"], res["weights"]["final"], {k: v / 100 for k, v in e["weights"].items()}, names,
-                 {k: v["price"] for k, v in res["universe"].items()}, b["turnover1"], (e["aum"] or 0) * 1000,
-                 res["add"], res["del"])
-    BOOK["919"] = {"sheet": "919", "label": "919", "layout": "blocks", "asof": b["asof"], "missing": miss,
-                   "final_w": res["weights"]["final"], "old_w": {k: v / 100 for k, v in e["weights"].items()},
-                   "names": names, "price": {k: v["price"] for k, v in res["universe"].items()},
-                   "turnover": b["turnover1"], "aum_yuan": (e["aum"] or 0) * 1000, "adds": res["add"],
-                   "dels": res["del"], "confidence": (cfg.get("confidence") or {})}
     OUT.mkdir(parents=True, exist_ok=True)
-    wb.save(OUT / "00919.xlsx")
     s = summary("00919", res["add"], res["del"], names, res["weights"]["final"], res["impact"], res["notes"],
                 {"mcap_threshold": res["mcap_threshold"], "windows": b["windows"], "missing": miss,
                  "review": review})
@@ -294,7 +240,6 @@ def run_919(pub: Public, cfg: dict, asof: str | None):
 
 
 def run_918(pub: Public, cfg: dict, asof: str | None):
-    import openpyxl
     from scripts.rebalance import etf918
     from scripts.rebalance.public import may_extras
     b = pub.bundle(asof, etfs=("00918",))
@@ -315,25 +260,9 @@ def run_918(pub: Public, cfg: dict, asof: str | None):
         miss.append("填息紀錄（scripts/fetch_fill.py）")
     res = etf918.compute(b, cfg)
     names = b["names"]
-    wb = openpyxl.Workbook()
-    wb.remove(wb.active)
-    sheet(wb, "918條件篩選", sorted(res["universe"].values(), key=lambda r: r["mcap_rank"]), [
-        ("code", "代號"), ("name", "名稱"), ("price", "股價"), ("mcap", "市值(百萬)"), ("mcap_rank", "市值排名"),
-        ("ff", "自由流通量"), ("tv12", "近12月成交金額(千)"), ("tv12_rank", "成交金額排名"), ("ffturn_n", "自由流通週轉≥3%月數"),
-        ("liq_ok", "流動性過關"), ("oi4", "近四季營業利益(千)"), ("fin_q", "最新財報季"), ("eps4", "近四季EPS"),
-        ("payout3", "近3年平均發放率"), ("yield", "股利率"), ("yield_rank", "股利率排名"), ("fill", "填息比例"),
-        ("fill_n", "除息次數"), ("exist", "既有成分股"), ("pass", "篩選通過"), ("sel_rank", "入選順位")])
-    sheet(wb, "權重", res["weights"]["rows"], [("code", "代號"), ("name", "名稱"), ("yield", "股利率"), ("yield_w", "股利率權重"),
-                                             ("ff_w", "自由流通市值占比"), ("base", "基準權重"), ("cap", "上限"), ("final", "預估權重")])
     impact = trade_impact(res["weights"]["final"], {k: v / 100 for k, v in e["weights"].items()}, (e["aum"] or 0) * 1000,
                           {k: v["price"] for k, v in res["universe"].items()} | b["close"], b["turnover1"])
-    sheet(wb, "預估影響", impact_rows(impact, names), IMPACT_COLS)
-    BOOK["918"] = {"sheet": "918", "label": "918", "layout": "blocks", "asof": b["asof"], "missing": miss,
-                   "final_w": res["weights"]["final"], "old_w": {k: v / 100 for k, v in e["weights"].items()},
-                   "names": names, "price": b["close"], "turnover": b["turnover1"], "aum_yuan": (e["aum"] or 0) * 1000,
-                   "adds": res["add"], "dels": res["del"], "confidence": (cfg.get("confidence") or {})}
     OUT.mkdir(parents=True, exist_ok=True)
-    wb.save(OUT / "00918.xlsx")
     notes = res["notes"] + ["股利率口徑還在跟原試算表對帳（市值、成交金額門檻與填息比例已對齊）",
                             "權重的「自由流通市值調整比例」規則沒寫明，暫用「占比 − 1/N」"]
     s = summary("00918", res["add"], res["del"], names, res["weights"]["final"], impact, notes,
@@ -348,7 +277,6 @@ def run_918(pub: Public, cfg: dict, asof: str | None):
 
 
 def run_713(pub: Public, cfg: dict, asof: str | None):
-    import openpyxl
     from scripts.rebalance import etf713
     from scripts.rebalance.public import may_extras
     b = pub.bundle(asof, etfs=("00713",))
@@ -360,26 +288,9 @@ def run_713(pub: Public, cfg: dict, asof: str | None):
                            "fin_quarters": [f"{Y}Q2", f"{Y}Q1", f"{Y - 1}Q4"]})
     res = etf713.compute(b, cfg)
     names = b["names"]
-    wb = openpyxl.Workbook()
-    wb.remove(wb.active)
-    sheet(wb, "713條件篩選", sorted(res["universe"].values(), key=lambda r: r["mcap_rank"]), [
-        ("code", "代號"), ("name", "名稱"), ("price", "股價"), ("mcap", "市值(百萬)"), ("mcap_rank", "市值排名"),
-        ("exist", "既有成分股"), ("tv6_med", "近6月成交中位數(千)"), ("liq_ok", "流動性過關"), ("yield", "股利率"), ("y_ok", "股利率過關"),
-        ("stab", "營運穩定度"), ("stab_ok", "穩定度過關"), ("roe", "ROE"), ("roe_ok", "ROE過關"), ("mom", "價格動能"), ("mom_ok", "動能過關"),
-        ("payout3", "近3年發放率"), ("pay_ok", "發放品質過關"), ("ep", "益本比"), ("ocf_mcap", "營運現金流/市值"), ("vol", "波動度"),
-        ("pass", "五項通過"), ("score", "綜合分數"), ("rank", "排名")])
-    sheet(wb, "權重", res["weights"]["rows"], [("code", "代號"), ("name", "名稱"), ("old", "原權重"), ("liq", "長短期成交值(千)"),
-                                             ("liq_share", "占比"), ("lb", "下限"), ("ub", "上限"), ("mv", "最小變異數權重"),
-                                             ("cap", "規模上限"), ("final", "預估權重")])
     old_w = {k: v / 100 for k, v in e["weights"].items()}
     impact = trade_impact(res["weights"]["final"], old_w, (e["aum"] or 0) * 1000, b["close"], b["turnover1"])
-    sheet(wb, "預估影響", impact_rows(impact, names), IMPACT_COLS)
-    BOOK["713"] = {"sheet": "713", "label": "713", "layout": "blocks", "asof": b["asof"], "missing": miss,
-                   "final_w": res["weights"]["final"], "old_w": old_w, "names": names, "price": b["close"],
-                   "turnover": b["turnover1"], "aum_yuan": (e["aum"] or 0) * 1000, "adds": res["add"], "dels": res["del"],
-                   "confidence": (cfg.get("confidence") or {})}
     OUT.mkdir(parents=True, exist_ok=True)
-    wb.save(OUT / "00713.xlsx")
     s = summary("00713", res["add"], res["del"], names, res["weights"]["final"], impact, res["notes"], {"missing": miss})
     write_json(OUT / "00713.json", {**s, "asof": b["asof"],
                                     "ranked": [{k: r.get(k) for k in ("rank", "code", "name", "score", "yield", "roe", "ep", "ocf_mcap", "vol", "exist")}
@@ -389,9 +300,7 @@ def run_713(pub: Public, cfg: dict, asof: str | None):
 
 
 def run_ftse(pub: Public, cfg: dict, asof: str | None):
-    import openpyxl
-    cfg = {**cfg, "ibes_csv": str(ROOT / cfg["ibes_csv"]) if cfg.get("ibes_csv") else None,
-           "iw_csv": str(ROOT / cfg["iw_csv"]) if cfg.get("iw_csv") else None}
+    cfg = {**cfg, "ibes_csv": None, "iw_csv": None}   # 只用公開資料（2026-12-15 使用者規定），不讀授權 CSV
     b = pub.bundle(asof, etfs=("0050", "0051", "0056"))
     b = pub.ftse_extras(b, cfg)
     cfg = {**cfg, "official": cfg.get("official", True)}
@@ -405,41 +314,7 @@ def run_ftse(pub: Public, cfg: dict, asof: str | None):
     out = []
     for code in ("0050", "0051", "0056"):
         r = res[code]
-        wb = openpyxl.Workbook()
-        wb.remove(wb.active)
-        sheet(wb, "母體(data)", sorted(res["universe"].values(), key=lambda x: x["code"]), [
-            ("code", "代號"), ("name", "名稱"), ("class", "分類(1=50,2=51)"), ("mcap", "市值(百萬)"), ("ff", "公眾流通量"),
-            ("fol", "外資上限"), ("headroom", "外資尚可投資比"), ("iw", "IW"), ("ff_ok", "公眾流通量審核"),
-            ("fol_ok", "外資持股上限審核"), ("annual_liq", "年度流動性"), ("new_liq", "新資格"), ("listed", "上市日"),
-            ("list_ok", "新上市審核"), ("alt", "變更交易"), ("eligible", "母體")])
-        sheet(wb, "市值排名", res["ranked"], [("rank", "排名"), ("code", "代號"), ("name", "名稱"), ("mcap", "市值(百萬)"),
-                                          ("in50", "0050既有"), ("in51", "0051既有")])
-        if code == "0056":
-            sheet(wb, "0056_6月", sorted(r["rows"].values(), key=lambda x: x["code"]), [
-                ("code", "代號"), ("name", "名稱"), ("exist", "既有成分股"), ("nonky", "非KY"), ("yield", "預估股利率"),
-                ("yield_src", "預估股利來源"), ("brokers", "分析師家數"), ("tv6m", "近6月日均成交(千)"),
-                ("liq_ok", "流動性審核"), ("mkt6m", "六個月前市場別"), ("ltr", "六個月總報酬"), ("ltr_ok", "LTR審核"),
-                ("eta", "權益/資產"), ("cseta", "普通股本/資產"), ("asset_ok", "資產審核"), ("fy_div", "上一會計年度股利"),
-                ("div_ok", "股利資格"), ("broker_ok", "分析師門檻"), ("pass", "通過")])
-            sheet(wb, "股利率排序", r["ranked"], [("rank", "排名"), ("code", "代號"), ("name", "名稱"), ("yield", "股利率"),
-                                             ("yield_src", "來源"), ("exist", "既有成分股")])
-            sheet(wb, "權重", r["weight_rows"], [("code", "代號"), ("yield", "股利率"), ("raw", "股利率比重"),
-                                               ("cap", "投資上限"), ("final", "預估權重")])
-        else:
-            sheet(wb, "權重", [{"code": k, "name": names.get(k, ""), "final": v} for k, v in r["weights"].items()],
-                  [("code", "代號"), ("name", "名稱"), ("final", "預估權重")])
-        sheet(wb, "預估影響", impact_rows(r["impact"], names), IMPACT_COLS)
-        e = b["etf"][code]
-        weight_sheet(wb, code, b["asof"], r["weights"], {k: v / 100 for k, v in e["weights"].items()}, names,
-                     b["close"], b["turnover5"], (e["aum"] or 0) * 1000, r["add"], r["del"])
-        short = code[2:]
-        BOOK[short] = {"sheet": short, "label": short, "layout": "blocks" if code == "0056" else "table",
-                       "asof": b["asof"], "missing": miss, "final_w": r["weights"],
-                       "old_w": {k: v / 100 for k, v in e["weights"].items()}, "names": names, "price": b["close"],
-                       "turnover": b["turnover5"], "aum_yuan": (e["aum"] or 0) * 1000, "adds": r["add"],
-                       "dels": r["del"], "confidence": (cfg.get("confidence") or {}).get(code, {})}
         OUT.mkdir(parents=True, exist_ok=True)
-        wb.save(OUT / f"{code}.xlsx")
         notes = []
         if code == "0056" and not b.get("ibes"):
             notes.append("沒有 IBES 授權資料：預估股利率用公開資料（近四季現金股利 × (1+累積EPS成長率)）替代")
@@ -458,7 +333,6 @@ def run_ftse(pub: Public, cfg: dict, asof: str | None):
 
 
 def run_929(pub: Public, cfg: dict, asof: str | None):
-    import openpyxl
     b = pub.bundle(asof, etfs=("00929",))
     b = etf929.extras(pub, b, cfg)
     Y = cfg.get("year", int(b["asof"][:4]))
@@ -467,32 +341,7 @@ def run_929(pub: Public, cfg: dict, asof: str | None):
                            "pe_days": 1150})
     res = etf929.compute(b, cfg)
     names = b["names"]
-    wb = openpyxl.Workbook()
-    wb.remove(wb.active)
-    sheet(wb, "條件篩選(全版)", sorted(res["universe"].values(), key=lambda x: x["code"]), [
-        ("code", "代號"), ("name", "名稱"), ("ff_ok", "自由流通係數過關"), ("price", "股價"), ("mcap", "市值(百萬)"),
-        ("not_full", "非全額交割"), ("ff", "自由流通係數"), ("ff10", "≥10%"), ("tv12", "近12月成交金額(千)"),
-        ("tv1", "近1月成交金額(千)"), ("top20_12m", "12月排名前20%"), ("ffturn_ok", "自由流通週轉率"), ("cond1", "條件一"),
-        ("cond2", "條件二(1月前80%)"), ("top200", "市值前200"), ("liq_ok", "流動性審核"), ("vol", "波動度"),
-        ("vol_ok", "波動度90%低"), ("avg_yield", "平均股息殖利率"), ("yield_ok", "殖利率90%高"), ("cv", "5年股利變異係數"),
-        ("cv_ok", "變異係數90%低"), ("pe5", "5年平均本益比"), ("pe3", "近3月平均本益比"), ("pe_diff", "差額"),
-        ("pe_ok", "差額90%高"), ("roe_ok", "ROE皆為正"), ("passes", "過關數"), ("yield", "股利率"), ("freq", "配息頻率")])
-    sheet(wb, "股利率排序", res["ranked"], [("rank", "排名"), ("code", "代號"), ("name", "名稱"), ("yield", "股利率"),
-                                       ("exist", "既有成分股"), ("freq", "配息頻率")])
-    sheet(wb, "權重預估", res["weights"]["rows"], [("code", "代號"), ("name", "名稱"), ("yield", "股利率"),
-                                               ("raw", "股利率比重"), ("cap", "上限"), ("final", "預估權重")])
-    sheet(wb, "預估影響", impact_rows(res["impact"], names), IMPACT_COLS)
-    e = b["etf"]["00929"]
-    weight_sheet(wb, "929", b["asof"], res["weights"]["final"], {k: v / 100 for k, v in e["weights"].items()}, names,
-                 {k: v["price"] for k, v in res["universe"].items()}, b["turnover1"], (e["aum"] or 0) * 1000,
-                 res["add"], res["del"])
-    BOOK["929"] = {"sheet": "929", "label": "929", "layout": "blocks", "asof": b["asof"], "missing": miss,
-                   "final_w": res["weights"]["final"], "old_w": {k: v / 100 for k, v in e["weights"].items()},
-                   "names": names, "price": {k: v["price"] for k, v in res["universe"].items()},
-                   "turnover": b["turnover1"], "aum_yuan": (e["aum"] or 0) * 1000, "adds": res["add"],
-                   "dels": res["del"], "confidence": (cfg.get("confidence") or {})}
     OUT.mkdir(parents=True, exist_ok=True)
-    wb.save(OUT / "00929.xlsx")
     s = summary("00929", res["add"], res["del"], names, res["weights"]["final"], res["impact"], res["notes"],
                 {"thresholds": res["thresholds"], "missing": miss})
     write_json(OUT / "00929.json", {**s, "asof": b["asof"], "ranked": res["ranked"][:100],
@@ -545,16 +394,6 @@ def main():
             failed += 1
             print(f"✗ {name}：\n{traceback.format_exc()}")
         pub.cutoff = None
-    if BOOK:
-        # 整理表：ETFRebal_YYMMDD.xlsx（頁序 919、50、51、56、929），另存一份固定檔名給網站下載
-        asof_all = max(v["asof"] for v in BOOK.values())
-        items = [BOOK[k] for k in ("919", "50", "51", "56", "929", "918", "713") if k in BOOK]
-        name = f"ETFRebal_{asof_all[2:4]}{asof_all[5:7]}{asof_all[8:10]}.xlsx"
-        for old in OUT.glob("ETFRebal_*.xlsx"):
-            old.unlink()
-        rebal_book(OUT / name, asof_all, items)
-        idx["book"] = name
-        print(f"整理表：{name}")
     write_json(OUT / "index.json", idx)
     return 1 if failed and failed == len(a.jobs or jobs) else 0
 

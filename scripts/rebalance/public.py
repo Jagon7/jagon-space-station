@@ -1,5 +1,5 @@
 """
-把 fetch_rebalance.py 等抓下來的公開資料整理成計算程式用的 bundle（欄位跟 verify_tej.load_919 一樣）。
+把 fetch_rebalance.py 等抓下來的公開資料整理成計算程式用的 bundle。
 
 對應原本 TEJ 工作表：
   股價／市值        → raw/px（收盤）× raw/basic（發行股數）
@@ -297,14 +297,14 @@ class Public:
           今年 Qn＝今年 Qn 財報的本季數（股數變動時跟累計相減不同，例：2449 京元 2026Q2 2.04，累計相減 1.85）；
           去年 Qn＝今年 Qn 財報的去年同季比較欄（追溯重編後，例：9904 寶成 2025Q3 1.28→4.61）。
           第四季財報只有全年數：Q4＝全年 − 前三季。
-        金融股（28xx）不套用：使用者 2026-12 指定以 00919 試算 Excel（TEJ）為準，TEJ 金融股用原始公告數
-        （保險 IFRS 17 追溯重編後去年同期差很多，例：富邦金 2025 前三季 6.23→4.62）；跟 Excel 比對 263 檔一致 220→227
+        金融股（28xx）也一樣套用（2026-12-15 使用者規定 ETF 策略全用公開資料、不對齊任何 xlsx；
+        之前為了對齊使用者的 TEJ 試算表，金融股跳過、用原始公告數。保險 IFRS 17 追溯重編後去年同期差很多，例：富邦金 2025 前三季 6.23→4.62）
         """
         files = {p.stem: _read(p, {}) for p in sorted((self.d / "fund" / "restated").glob("20*Q*.json"))}
         for qk, doc in files.items():
             Y, n = int(qk[:4]), int(qk[-1])
             for c, v in doc.items():
-                if not v or c.startswith("28"):
+                if not v:
                     continue
                 cq, pq, cc, pc = v[:4]
                 e = eps.setdefault(c, {})
