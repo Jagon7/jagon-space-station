@@ -1647,6 +1647,67 @@ def broker_alert(dry: bool, force: bool = False) -> int:
 ACTIVE_STATE = ROOT / "data" / "notify" / "active-sent.json"
 
 
+IDEAS_STATE = ROOT / "data" / "notify" / "ideas-sent.json"
+
+
+def ideas_alert(dry: bool, force: bool = False) -> int:
+    """每日策略想法（研究排程每天 02:17 跑，報告 docs/research/ideas/YYYYMMDD.md 合併進 main 後由 ideas-notify.yml 觸發）：
+    發總表摘要到 Telegram（2026-12-16 使用者要求）。每份報告只發一次（記在 data/notify/ideas-sent.json）；--preview 重發最新一份"""
+    import re
+    docs = sorted(f for f in (ROOT / "docs" / "research" / "ideas").glob("20*.md") if re.fullmatch(r"\d{8}\.md", f.name))
+    if not docs:
+        print("沒有每日策略想法報告")
+        return 0
+    try:
+        sent = json.loads(IDEAS_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        sent = []
+    todo = [docs[-1]] if force else [f for f in docs[-3:] if f.stem not in sent]   # 只看最近 3 份，避免第一次上線把舊報告全發一遍
+    if not force and not sent:
+        todo = [docs[-1]]
+    if not todo:
+        print("每日策略想法都發過了")
+        return 0
+    for f in todo:
+        lines = f.read_text(encoding="utf-8").splitlines()
+        title = lines[0].lstrip("# ").strip() if lines else f.stem
+        rows, verdict, in_tbl = [], "", False
+        for ln in lines:
+            if ln.startswith("## 總表"):
+                in_tbl = True
+                continue
+            if in_tbl and ln.startswith("| ") and not ln.startswith("| #") and not ln.startswith("|---"):
+                c = [x.strip() for x in ln.strip().strip("|").split("|")]
+                if len(c) >= 6:
+                    rows.append(c)
+            elif in_tbl and ln.startswith("一句話"):
+                verdict = re.sub(r"\*\*", "", ln.split("：", 1)[-1]).strip()
+            elif in_tbl and ln.startswith("## "):
+                break
+        m = Msg(("【預覽】" if force else "") + "🧪 每日策略想法", title.replace("每日策略想法", "").strip(), accent="#8B5CF6")
+        if verdict:
+            m.line("結論：" + verdict, bold=True)
+        if rows:
+            m.section("總表", f"{len(rows)} 個想法")
+            m.cols("判定", "夏普／每筆")
+            for c in rows:
+                good = "不建議" not in c[3]
+                m.stock(c[1], c[0], re.sub(r"\*\*", "", c[3]), f"{c[4]}｜{c[5].split('（')[0]}", color=None if good else "#6B7280",
+                        sub=f"{c[2]}・最大回撤 {c[6] if len(c) > 6 else '—'}・年化 {c[7] if len(c) > 7 else '—'}")
+        else:
+            m.line("報告裡找不到總表，請看 repo 的報告檔")
+        m.note(f"完整報告：docs/research/ideas/{f.name}。只是研究，沒有改任何線上規則、參數、推播；要上線都要你確認。")
+        print(m.text())
+        if dry:
+            continue
+        if send_telegram(m) and not force:
+            sent.append(f.stem)
+    if not dry and not force:
+        IDEAS_STATE.parent.mkdir(parents=True, exist_ok=True)
+        IDEAS_STATE.write_text(json.dumps(sorted(set(sent))[-60:], ensure_ascii=False, indent=0), encoding="utf-8")
+    return 0
+
+
 def active_alert(dry: bool, force: bool = False) -> int:
     """主動 ETF 停損＋融資斷頭（週一到五，active-cost.yml 每晚 22:00 更新完成本後發）：
     新跌破 -40% 的部位、疑似停損賣出（DD ≤ -30% 又減碼／出清）、套牢最集中的個股、大盤融資維持率與低於 130% 的熱門股"""
@@ -2783,6 +2844,7 @@ def main():
     ap.add_argument("--commodity-alert", action="store_true", help="商品報價大幅異動（併入 08:00 盤前推送；加 --preview 立刻發預覽）")
     ap.add_argument("--index-alert", action="store_true", help="被動式 ETF 指數調整：生效前 5 個交易日內提醒一次（週一到五 19:00；加 --preview 立刻發預覽）")
     ap.add_argument("--broker-alert", action="store_true", help="重點分點當日買賣超 ≥ 5000 萬（週一到五 20:00；加 --preview 立刻發預覽）")
+    ap.add_argument("--ideas-alert", action="store_true", help="每日策略想法報告摘要（報告合併進 main 後發 Telegram；加 --preview 重發最新一份）")
     ap.add_argument("--active-alert", action="store_true", help="主動 ETF 停損＋融資斷頭（週一到五晚上；加 --preview 立刻發預覽）")
     ap.add_argument("--theme-ignite", action="store_true", help="族群點火（今天 RS 第一次創一年新高的族群；沒有就不發）")
     ap.add_argument("--dt-eve", action="store_true", help="當沖清單前一晚預覽（週一到五 21:00；加 --preview 不檢查資料與時間）")
@@ -2797,6 +2859,8 @@ def main():
         return check()
     if a.insider_alert:
         return insider_alert(a.dry_run)
+    if a.ideas_alert:
+        return ideas_alert(a.dry_run, force=a.preview)
     if a.buyback_alert:
         return buyback_alert(a.dry_run)
     if a.intel_alert:
