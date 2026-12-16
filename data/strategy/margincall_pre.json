@@ -1,7 +1,7 @@
 {
- "asof": "2026-12-15",
- "next": "2026-12-16",
- "updatedAt": "2026-12-15T22:20+08:00",
+ "asof": "2026-12-16",
+ "next": "2026-12-17",
+ "updatedAt": "2026-12-16T20:56+08:00",
  "ready": true,
  "params": {
   "drop": 12.0,
@@ -20,95 +20,61 @@
  },
  "cand": [
   {
+   "code": "3285",
+   "name": "微端",
+   "close": 50.6,
+   "drop3": -22.7,
+   "valueYi": 0.85,
+   "limit": 48.55,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "8932",
+   "name": "智通*",
+   "close": 33.7,
+   "drop3": -22.0,
+   "valueYi": 2.14,
+   "limit": 32.35,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
    "code": "4979",
    "name": "華星光",
-   "close": 241.0,
-   "drop3": -26.9,
-   "valueYi": 26.91,
-   "limit": 231.0,
-   "marginChg3": -2.8,
+   "close": 240.5,
+   "drop3": -19.0,
+   "valueYi": 26.48,
+   "limit": 230.5,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   },
   {
    "code": "2061",
    "name": "風青",
-   "close": 36.85,
-   "drop3": -26.2,
-   "valueYi": 0.66,
-   "limit": 35.35,
-   "marginChg3": -12.3,
+   "close": 37.0,
+   "drop3": -17.8,
+   "valueYi": 0.65,
+   "limit": 35.5,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   },
   {
-   "code": "2313",
-   "name": "華通",
-   "close": 167.0,
-   "drop3": -26.1,
-   "valueYi": 67.8,
-   "limit": 160.0,
-   "marginChg3": -9.2,
+   "code": "3163",
+   "name": "波若威",
+   "close": 321.0,
+   "drop3": -15.4,
+   "valueYi": 18.74,
+   "limit": 308.0,
+   "marginChg3": null,
    "tier": "B",
-   "disp": false
-  },
-  {
-   "code": "1303",
-   "name": "南亞",
-   "close": 186.5,
-   "drop3": -24.5,
-   "valueYi": 192.08,
-   "limit": 179.0,
-   "marginChg3": -9.6,
-   "tier": "B",
-   "disp": false
-  },
-  {
-   "code": "3374",
-   "name": "精材",
-   "close": 245.5,
-   "drop3": -24.3,
-   "valueYi": 44.16,
-   "limit": 235.5,
-   "marginChg3": -18.1,
-   "tier": "A",
    "disp": false
   }
  ],
- "skipped": [
-  {
-   "code": "8046",
-   "name": "南電",
-   "close": 483.5,
-   "drop3": -21.3,
-   "valueYi": 116.26,
-   "limit": 464.0,
-   "marginChg3": -14.1,
-   "tier": "B",
-   "disp": true
-  },
-  {
-   "code": "6213",
-   "name": "聯茂",
-   "close": 428.0,
-   "drop3": -16.7,
-   "valueYi": 91.13,
-   "limit": 410.5,
-   "marginChg3": -19.5,
-   "tier": "A",
-   "disp": true
-  },
-  {
-   "code": "6274",
-   "name": "台燿",
-   "close": 553.0,
-   "drop3": -16.6,
-   "valueYi": 124.57,
-   "limit": 530,
-   "marginChg3": -6.3,
-   "tier": "B",
-   "disp": true
-  }
- ],
- "nAll": 203
+ "skipped": [],
+ "nAll": 10
 }
