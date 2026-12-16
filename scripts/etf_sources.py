@@ -67,8 +67,19 @@ def get_text(url, **kw) -> str:
     return r.text
 
 
+def _why(r: requests.Response) -> str:
+    """非 200 時附上回應的線索（server、content-type、內文開頭），判斷是網站防護擋下還是介面改版（2026-12-16 國泰 403）"""
+    try:
+        body = " ".join((r.text or "")[:160].split())
+    except Exception:  # noqa: BLE001
+        body = ""
+    h = r.headers
+    return f"（server={h.get('server', '')}、type={h.get('content-type', '')}、cf-ray={'有' if h.get('cf-ray') else '無'}：{body}）"
+
+
 def _decode_json(r: requests.Response, url: str):
     if r.status_code != 200:
+        print(f"  ⚠ HTTP {r.status_code} {url} {_why(r)}", flush=True)
         raise SourceError(f"HTTP {r.status_code} {url}")
     try:
         d = r.json()

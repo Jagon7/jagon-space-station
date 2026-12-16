@@ -1111,7 +1111,12 @@ def fetch_sfb_cb() -> list[dict]:
             html,
         )
     if not matches:
-        log(f"✗ 找不到 {roc_year}年度申報案件 Excel URL")
+        # 網頁又改版時留線索（2026-12-14 起找不到）：列出含「申報案件」的文字附近與所有試算表連結
+        log(f"✗ 找不到 {roc_year}年度申報案件 Excel URL（頁面 {len(html)} 字）")
+        for m in list(_re.finditer("申報案件", html))[:5]:
+            log("  附近：" + " ".join(_re.sub(r"<[^>]+>", " ", html[max(0, m.start() - 150): m.start() + 250]).split())[:300])
+        for u in _re.findall(r'href="([^"]+?\.(?:xlsx?|ods|csv|pdf))"', html, flags=_re.I)[:10]:
+            log("  連結：" + u)
         return []
 
     excel_url = matches[-1]
