@@ -1097,7 +1097,8 @@ def fetch_sfb_cb() -> list[dict]:
     i = html.find(roc_year + "年度申報案件")
     while i >= 0 and not matches:
         row = html[i: html.find("</tr>", i) if html.find("</tr>", i) > 0 else i + 3000]
-        matches = _re.findall(r'href="(https://www\.fsc\.gov\.tw/userfiles/file/[^"]+?\.xlsx?)"', row)[:1]
+        # 115 年 12 月起檔案改放 /newsfiles/file/（例：1151216申報v1_<uuid>.xls），舊的放 /userfiles/file/
+        matches = _re.findall(r'href="(https://www\.fsc\.gov\.tw/(?:userfiles|newsfiles)/file/[^"]+?\.xlsx?)"', row)[:1]
         i = html.find(roc_year + "年度申報案件", i + 1)
     if not matches:
         matches = _re.findall(
