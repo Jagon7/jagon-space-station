@@ -14,9 +14,9 @@
       "limitTime": "--:--",
       "market": "上市",
       "instiForeign": -159,
-      "instiTrust": -57,
+      "instiTrust": 48,
       "instiDealer": 120,
-      "instiTotal": -95,
+      "instiTotal": 10,
       "reason": "AI 題材"
     },
     {
@@ -32,9 +32,9 @@
       "limitTime": "--:--",
       "market": "上市",
       "instiForeign": -70,
-      "instiTrust": 121,
+      "instiTrust": 180,
       "instiDealer": -118,
-      "instiTotal": -66,
+      "instiTotal": -7,
       "reason": "營收成長"
     },
     {
@@ -86,9 +86,9 @@
       "limitTime": "--:--",
       "market": "上市",
       "instiForeign": -459,
-      "instiTrust": 1398,
+      "instiTrust": 2792,
       "instiDealer": 458,
-      "instiTotal": 1397,
+      "instiTotal": 2791,
       "reason": "營收成長"
     },
     {
