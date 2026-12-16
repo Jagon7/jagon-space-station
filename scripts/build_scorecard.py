@@ -5,11 +5,13 @@
         data/research/dt_sop.json（research_dt_sop.py，當沖策略優化點實測）
         data/strategy/daytrade_journal.json、daytrade_params.json（實盤紀錄、參數與調整紀錄）
         data/strategy/limitup_lock.json（漲停隔日黑K 明日候選）
+        data/research/ideas/<日期>.json、docs/research/ideas/README.md（每日策略想法，研究每天凌晨跑）
 每次建站（build_views.py）都重建，所以網站與 Excel 永遠是最新資料
 """
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -21,6 +23,39 @@ DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust"}
 
 def _r(x, n=2):
     return None if x is None else round(x, n)
+
+
+def ideas(data_dir: Path) -> list[dict]:
+    """每日策略想法（研究每天凌晨 3 當沖＋3 波段）。數值直接取 bt.report 的結果，不重算；2026-12-16 使用者要求放上總表與復盤頁。"""
+    root = data_dir / "research" / "ideas"
+    readme = data_dir.parent / "docs" / "research" / "ideas" / "README.md"
+    one = {}  # (日期, dt1) → 索引表的「一句話結果」
+    if readme.exists():
+        for line in readme.read_text(encoding="utf-8").splitlines():
+            c = [x.strip() for x in line.strip().strip("|").split("|")]
+            if len(c) == 5 and re.match(r"\d{4}-\d{2}-\d{2}$", c[0]) and (m := re.match(r"(\w+)\s", c[2])):
+                one[(c[0], m.group(1))] = re.sub(r"（\[報告\]\([^)]*\)）|\[報告\]\([^)]*\)", "", c[4]).strip()
+    out = []
+    for f in sorted(root.glob("*.json"), reverse=True) if root.exists() else []:
+        if not re.match(r"\d{8}$", f.stem):
+            continue
+        date = f"{f.stem[:4]}-{f.stem[4:6]}-{f.stem[6:]}"
+        for k, x in sorted((_load(f, {}) or {}).items()):
+            if not isinstance(x, dict) or "spec" not in x or "gate" not in x:
+                continue  # 例如 chk（資料檢核），不是想法
+            sp, full = x["spec"], (x.get("steps") or {}).get("full") or {}
+            t, checks = full.get("trades") or {}, (x.get("gate") or {}).get("checks") or []
+            dt = sp.get("kind") == "daytrade"
+            out.append({"date": date, "key": k, "id": sp.get("id"), "name": sp.get("name") or k, "kind": "當沖" if dt else "波段",
+                        "verdict": (x.get("gate") or {}).get("verdict") or "—", "pass": sum(1 for c in checks if c.get("ok")), "checks": len(checks),
+                        "fails": [c.get("name") for c in checks if not c.get("ok")],
+                        "sharpe": _r(full.get("sharpe")), "oos": _r(((x.get("steps") or {}).get("oos") or {}).get("sharpe")),
+                        "avg": _r(t.get("avg")), "win": _r(t.get("win"), 0), "mdd": _r(full.get("mdd"), 1), "ann": _r(full["perYearPct"] if full.get("perYearPct") is not None else full.get("cagr"), 1),
+                        "perYear": _r(full.get("perYear"), 0), "n": t.get("n"),
+                        "hold": "當天" if dt else (f"{t['holdAvg']:.0f} 天" if t.get("holdAvg") is not None else "不知道"),
+                        "from": full.get("from"), "to": full.get("to"), "one": one.get((date, k)),
+                        "doc": f"docs/research/ideas/{f.stem}.md"})
+    return out
 
 
 def build(data_dir: Path, public_dir: Path):
@@ -80,13 +115,13 @@ def build(data_dir: Path, public_dir: Path):
                         "n": x.get("n"), "date": x.get("date"), "doc": x.get("doc")}
                        for k, x in reg.items() if not k.startswith("live_")),
                       key=lambda r: (rank.get(r["verdict"], 3), -(r["sharpe"] if r["sharpe"] is not None else -99)))
-    doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "rows": rows, "research": research,
+    doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "rows": rows, "research": research, "ideas": ideas(data_dir),
            "luLock": {"next": lu.get("next"), "asof": lu.get("asof"), "params": lu.get("params"), "cand": cand},
            "removed": [{"name": "高週轉＋漲停放空（tvLimit）", "date": "2026-12-06", "why": "全期夏普 0.27、最大回撤 −68%，使用者決定刪除"},
                        {"name": "雙動能・波動控制（試行）", "date": "2026-12-12", "why": "使用者決定取消，專注動能輪動"}]}
     (public_dir / "scorecard.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     ok = xlsx(doc, public_dir / "strategies.xlsx")
-    print(f"策略總表：{len(rows)} 個策略、其他研究 {len(research)} 個" + ("、Excel 已產生" if ok else "、沒有 openpyxl，Excel 略過"))
+    print(f"策略總表：{len(rows)} 個策略、其他研究 {len(research)} 個、每日想法 {len(doc['ideas'])} 個" + ("、Excel 已產生" if ok else "、沒有 openpyxl，Excel 略過"))
 
 
 def xlsx(doc: dict, path: Path) -> bool:
@@ -128,6 +163,12 @@ def xlsx(doc: dict, path: Path) -> bool:
     sheet(ws, ["研究", "判定", "狀態", "夏普", "樣本外夏普", "年化%", "最大回撤%", "筆數", "日期", "報告"],
           [[r["name"], r["verdict"], r["status"], r["sharpe"], r["oos"], r["ann"], r["mdd"], r["n"], r["date"], r["doc"]] for r in doc.get("research") or []],
           [36, 9, 40, 7, 9, 8, 9, 7, 11, 36])
+
+    ws = wb.create_sheet("每日想法")
+    sheet(ws, ["日期", "想法", "類型", "判定", "八步過幾項", "沒過", "夏普", "樣本外夏普", "每筆平均%", "勝率%", "最大回撤%", "年化%", "每年筆數", "持倉", "一句話", "報告"],
+          [[r["date"], f"{r['key']} {r['name']}", r["kind"], r["verdict"], f"{r['pass']}/{r['checks']}", "、".join(r["fails"]), r["sharpe"], r["oos"], r["avg"],
+            r["win"], r["mdd"], r["ann"], r["perYear"], r["hold"], r["one"], r["doc"]] for r in doc.get("ideas") or []],
+          [11, 40, 6, 8, 9, 30, 7, 9, 9, 7, 9, 8, 8, 7, 60, 30])
 
     ws = wb.create_sheet("逐年報酬")
     years = sorted({y for r in doc["rows"] for y in r["yearly"]})

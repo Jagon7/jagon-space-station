@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { useStaticJson } from "@/lib/static-json";
 import { Note } from "@/components/data-ui";
+import DailyIdeas from "@/components/strategy/DailyIdeas";
 
 type Sum = { n: number; avg: number; med: number; win: number; sharpe: number | null; mdd: number; perYearPct: number };
 type Row = {
@@ -207,6 +208,8 @@ export default function ScorecardDashboard() {
           </div>
         </section>
       ) : null}
+
+      <DailyIdeas />
 
       <Note>
         口徑：當沖類每筆固定 1 單位、本金＝「9 成的日子夠用」的筆數、不複利，扣成本 0.23%，停損昨收 +7.5%；波段類本金＝同時持股的 p90；
