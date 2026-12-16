@@ -57,7 +57,7 @@ jobs:
       - name: Evening digest (one LINE push)
         run: |
           P="${{ inputs.preview && '--preview' || '' }}"
-          for f in --active-alert --etf-alert --broker-alert --rebalance-alert --index-alert --bookbuild-alert --new-high-alert; do
+          for f in --active-alert --trust-flow-alert --etf-alert --broker-alert --rebalance-alert --index-alert --bookbuild-alert --new-high-alert; do
             TZ=Asia/Taipei python3 scripts/notify.py $f $P || echo "::warning::$f 失敗"
           done
           TZ=Asia/Taipei python3 scripts/notify.py --flush

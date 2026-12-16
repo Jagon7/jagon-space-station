@@ -1647,6 +1647,61 @@ def broker_alert(dry: bool, force: bool = False) -> int:
 ACTIVE_STATE = ROOT / "data" / "notify" / "active-sent.json"
 
 
+TRUST_STATE = ROOT / "data" / "notify" / "trust-flow-sent.json"
+
+
+def trust_flow_alert(dry: bool, force: bool = False) -> int:
+    """投信買賣盤拆解（週一到五晚上，active-cost.yml 晚間總結一起跑；2026-12-16 使用者要求）：
+    當天投信買賣超金額最大的股票，拆成主動式 ETF／被動式 ETF（持股增減）／其他投信資金（投信合計扣掉 ETF，推測是一般基金、全權委託、閉鎖型基金或沒公布的 ETF）。
+    只發 Telegram；每天只發一次（data/notify/trust-flow-sent.json）"""
+    import build_trust_flow
+    now = datetime.now(TPE_TZ)
+    today = now.date().isoformat()
+    if not force and (now.weekday() >= 5 or today in _holidays()):
+        print("今天休市，不發投信買賣盤")
+        return 0
+    try:
+        sent = json.loads(TRUST_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        sent = []
+    if today in sent and not force:
+        print("今天的投信買賣盤已發過")
+        return 0
+    tf = build_trust_flow.compute(ROOT / "data")
+    if not tf or (tf["date"] != today and not force):
+        print(f"投信買賣超還沒有今天的（最新 {tf['date'] if tf else '無'}）")
+        return 0
+    md = f"{int(tf['date'][5:7])}/{int(tf['date'][8:10])}"
+    t = tf["totals"]
+    m = Msg(("【預覽】" if force else "") + "🏦 投信買賣盤拆解", f"{md}・{tf['nEtf']}／{tf['nEtfTotal']} 檔 ETF 已公布持股", accent="#0EA5E9")
+    m.line(f"投信普通股合計 {t['trust']:+,.1f} 億＝主動ETF {t['active']:+,.1f}＋被動ETF {t['passive']:+,.1f}＋其他基金 {t['other']:+,.1f}")
+
+    def who(r):
+        parts = [f"{w[0]} {w[1].replace('主動', '')} {w[2]:+,}" for w in r["who"][:2]]
+        if abs(r["other"]) >= max(50, abs(r["trust"]) * 0.2):
+            parts.append(f"其他基金 {r['other']:+,}")
+        return "・".join(parts) or f"其他基金 {r['other']:+,}（ETF 沒動）"
+    for key, title in (("sells", "投信賣壓最大"), ("buys", "投信買盤最大")):
+        rows = tf[key]
+        m.section(title, f"{len(rows)} 檔")
+        if not rows:
+            m.note("0 檔（沒有投信買賣超 ≥ 0.5 億的股票）")
+            continue
+        m.cols("投信張數", "金額")
+        for r in rows:
+            m.stock(r["name"], r["code"], f"{r['trust']:+,} 張", f"{r['amt']:+.1f} 億", color="#E5484D" if r["amt"] < 0 else "#16A34A", sub=who(r))
+    late = tf["lateEtfs"]
+    m.note("其他基金＝投信合計 − 有公布持股的 ETF 增減，推測是一般基金、全權委託、閉鎖型基金或還沒公布的 ETF（拆不開）；ETF 增減含配股等非交易變動；張數為張、金額用收盤價估"
+           + (f"；還沒公布今天持股的 ETF {len(late)} 檔：{'、'.join(late[:12])}{'…' if len(late) > 12 else ''}" if late else ""))
+    print(m.text())
+    if dry:
+        return 0
+    if send_telegram(m) and not force:
+        TRUST_STATE.parent.mkdir(parents=True, exist_ok=True)
+        TRUST_STATE.write_text(json.dumps((sent + [today])[-60:], ensure_ascii=False, indent=0), encoding="utf-8")
+    return 0
+
+
 IDEAS_STATE = ROOT / "data" / "notify" / "ideas-sent.json"
 
 
@@ -2844,6 +2899,7 @@ def main():
     ap.add_argument("--commodity-alert", action="store_true", help="商品報價大幅異動（併入 08:00 盤前推送；加 --preview 立刻發預覽）")
     ap.add_argument("--index-alert", action="store_true", help="被動式 ETF 指數調整：生效前 5 個交易日內提醒一次（週一到五 19:00；加 --preview 立刻發預覽）")
     ap.add_argument("--broker-alert", action="store_true", help="重點分點當日買賣超 ≥ 5000 萬（週一到五 20:00；加 --preview 立刻發預覽）")
+    ap.add_argument("--trust-flow-alert", action="store_true", help="投信買賣盤拆解：主動／被動 ETF／其他基金（週一到五晚上；加 --preview 立刻發預覽）")
     ap.add_argument("--ideas-alert", action="store_true", help="每日策略想法報告摘要（報告合併進 main 後發 Telegram；加 --preview 重發最新一份）")
     ap.add_argument("--active-alert", action="store_true", help="主動 ETF 停損＋融資斷頭（週一到五晚上；加 --preview 立刻發預覽）")
     ap.add_argument("--theme-ignite", action="store_true", help="族群點火（今天 RS 第一次創一年新高的族群；沒有就不發）")
@@ -2859,6 +2915,8 @@ def main():
         return check()
     if a.insider_alert:
         return insider_alert(a.dry_run)
+    if a.trust_flow_alert:
+        return trust_flow_alert(a.dry_run, force=a.preview)
     if a.ideas_alert:
         return ideas_alert(a.dry_run, force=a.preview)
     if a.buyback_alert:
