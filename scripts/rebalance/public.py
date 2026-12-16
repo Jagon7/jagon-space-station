@@ -282,14 +282,93 @@ class Public:
                     equity[c][q] = v["eq"]
         self._fill_selfreport_eps(eps, asof)
         self._apply_restated_eps(eps)
+        div = dict(self.dividends(a.year))
+        adj = self._adjust_share_basis(days, div, eps, ni, basic, a.year)
         return {
             "asof": asof, "names": names, "universe": universe, "close": close, "mcap": mcap,
             "insider": self.latest_insider(), "tv6m_avg": tv6, "tv1m_avg": tv1, "tv6m_median": med6,
             "turnover1": turnover1, "ni": dict(ni), "equity": dict(equity), "eps": dict(eps),
-            "rev": dict(self.revenue()), "div": dict(self.dividends(a.year)),
+            "rev": dict(self.revenue()), "div": div, "share_events": adj,
             "etf": {e: self.etf(e) for e in etfs}, "windows": {"6m": [win6[0], win6[-1], len(win6)],
                                                                  "1m": [win1[0], win1[-1], len(win1)]},
         }
+
+    # ---------- 股數基礎改變（面額變更、大額配股、減資） ----------
+    NICE = (1.25, 1.5, 2, 2.5, 3, 4, 5, 8, 10, 20, 25, 40, 50)
+
+    def share_events(self, days: list[str]) -> dict:
+        """
+        {代號: [(日期, 倍數 f)]}：相鄰兩個交易日收盤比 ≥ 1.5 倍或 ≤ 1/1.5（漲跌幅限制 10%，正常交易不可能），
+        代表股數基礎改變：f＝新股數 ÷ 舊股數，那天以前的每股數字（股利、EPS）要 ÷ f 才能跟現在的股價比。
+          除權（配股）：f＝1＋配股元 ÷ 10（例：6669 緯穎 2026-09-02 配股 19.83 元 → f 2.98）
+          面額變更／減資：取「前收 ÷ f」±10% 內能對到當天收盤的整數倍（例：5904 寶雅 2026-08-10 面額 10→1 元，720→79.2，f 10）；對不到就用原始比值
+        """
+        exr = {}
+        for p in sorted((self.raw / "div").glob("20*.json")):
+            for c, _y, _q, _cash, stock, _exd, xr, *_ in _read(p, []):
+                if xr and stock:
+                    exr[(c, xr)] = 1 + stock / 10
+        prev, out = {}, defaultdict(list)
+        for d in days:
+            for c, v in self.px(d).items():
+                px = v[0]
+                if not px:
+                    continue
+                p0 = prev.get(c)
+                prev[c] = px
+                if not p0:
+                    continue
+                r = p0 / px
+                if 1 / 1.5 < r < 1.5:
+                    continue
+                f = exr.get((c, d))
+                if f is None:
+                    cands = [x for x in self.NICE + tuple(1 / n for n in self.NICE) if 0.9 <= px / (p0 / x) <= 1.1]
+                    f = min(cands, key=lambda x: abs(math.log(x / r))) if cands else r
+                out[c].append((d, f))
+        return dict(out)
+
+    def _div_exdates(self) -> dict:
+        """{(代號, 年度, 期別): 除息日}（同期別多則公告取最後一則有除息日的）"""
+        out = {}
+        for p in sorted((self.raw / "div").glob("20*.json")):
+            for c, y, q, cash, _stock, exd, _xr, ann, *_ in _read(p, []):
+                if exd and (cash or 0) > 0:
+                    out[(c, y, q)] = exd
+        return out
+
+    def _adjust_share_basis(self, days: list[str], div: dict, eps: dict, ni: dict, basic: dict, Y: int) -> dict:
+        """
+        股數基礎改變後，股利和 EPS 換算成現在的股數（2026-12-16 00919 定審檢討：寶雅、緯穎沒換算 → 預估殖利率 49%、11%，兩檔都誤判納入）：
+          現金股利：除息日在事件之前的 ÷ f（董事會決議、還沒除息的已經是新股數，不動）
+          EPS：去年 Q1 起有事件 → 去年 Q1～今年各季改用「單季淨利 ÷ 現在發行股數」（財報上新舊股數混在一起，追溯重編的去年同期也只重編部分季別）
+        回傳 {代號: [(日期, f)]}（只列有換算的）
+        """
+        ev = self.share_events(days)
+        exd = self._div_exdates()
+        used = {}
+        for c, es in ev.items():
+            dv = div.get(c)
+            if dv:
+                for k in list(dv):
+                    d0 = exd.get((c, *k))
+                    if not d0 or not dv[k]:
+                        continue
+                    for d, f in es:
+                        if d > d0:
+                            dv[k] = dv[k] / f
+                            used[c] = es
+            if any(d >= f"{Y - 1}-01-01" for d, _f in es):
+                sh = (basic.get(c) or {}).get("sh")
+                qs = [f"{y}Q{n}" for y in (Y - 1, Y) for n in (1, 2, 3, 4)]
+                n_q = ni.get(c, {})
+                if sh and all(n_q.get(q) is not None for q in qs[:3] + qs[4:6]):
+                    e = eps.setdefault(c, {})
+                    for q in qs:
+                        if n_q.get(q) is not None:
+                            e[q] = round(n_q[q] * 1000 / sh, 2)
+                    used[c] = es
+        return used
 
     def _apply_restated_eps(self, eps: dict):
         """
