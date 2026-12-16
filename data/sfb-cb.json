@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-14",
+  "date": "2026-12-16",
   "data": [
     {
       "code": "2344",
@@ -2254,7 +2254,7 @@
       "code": "2368",
       "name": "金像電子",
       "market": "上市",
-      "status": "審查中",
+      "status": "生效",
       "cbType": "轉換公司債(無擔保)",
       "amount": 60.0,
       "currency": "台幣",
@@ -2267,7 +2267,7 @@
       "code": "6923",
       "name": "中台資源",
       "market": "上市",
-      "status": "審查中",
+      "status": "生效",
       "cbType": "轉換公司債(無擔保)",
       "amount": 8.0,
       "currency": "台幣",
@@ -2377,6 +2377,32 @@
       "currency": "台幣",
       "filingDate": "2026-12-11",
       "effectiveDate": "2026-12-30",
+      "withdrawDate": null,
+      "underwriter": "兆豐證券"
+    },
+    {
+      "code": "3374",
+      "name": "精材科技",
+      "market": "上櫃",
+      "status": "審查中",
+      "cbType": "轉換公司債(無擔保)",
+      "amount": 150.0,
+      "currency": "台幣",
+      "filingDate": "2026-12-15",
+      "effectiveDate": "2027-01-04",
+      "withdrawDate": null,
+      "underwriter": "凱基證券"
+    },
+    {
+      "code": "6894",
+      "name": "衛司特",
+      "market": "上櫃",
+      "status": "審查中",
+      "cbType": "轉換公司債(無擔保)",
+      "amount": 7.0,
+      "currency": "台幣",
+      "filingDate": "2026-12-15",
+      "effectiveDate": "2027-01-04",
       "withdrawDate": null,
       "underwriter": "兆豐證券"
     }
