@@ -12,6 +12,9 @@
 ② 連跌開低（dt_margincall_pre，試行）：前一晚名單（data/strategy/margincall_pre.json）08:58:40 推試撮狀態：
    試撮在跌停 → 刪單；試撮跌 ≥ 4% → 大概會成交
 09:00:45 再推一次實際開盤：哪些成交（開盤價 ≤ 限價）、哪些沒成交要刪單
+③ 狂歡開盤放空（dt_euphoria，2026-12-17 上線）：08:58:40 前 200 大試撮開高 ≥ 2% 的比例 ≥ 30%，而且市場分數 ≥ 0
+   （前一天加權跌 ≥ 1% +1；開高比例 ≥ 50% −1）→ 推試撮開高 4%～7.5%、因子分數 ≥ −1 的股票，開最高的優先、最多 10 檔；
+   09:00 開盤價放空、停損昨收 +7.5%、收盤回補。08:58:40 沒趕上 → 09:00:45 用開盤價判斷，標「⏰ 補發…不要追」；沒訊號的日子不推
 每天收盤後把候選和結果寫進 data/strategy/preopen_journal.json（給網站讀；flow_live.py 結束時呼叫 save_journal）
 09:15:05 盤中檢查（研究，1 分 K 49 天）：09:15 加權比開盤低 ≥ 0.5% → 全部賣（恐慌開盤每筆 +2.34% → +2.87%，
    2020-22、2023+ 兩段都改善；連跌開低 40 筆 +1.53% → +1.90%）；這裡用前 200 大「相對開盤」的成交金額加權平均當加權指數的近似，
@@ -35,6 +38,7 @@ T_OPEN = (9, 0, 45)    # 開盤確認
 T_CHK = (9, 15, 5)     # 盤中檢查：大盤續弱 → 全部賣
 CHK_TW = -0.5          # 加權（近似）比開盤低這麼多 → 賣
 MIN_SIM = 100          # 試撮有價格的股票少於這個數就不判斷恐慌
+EU = {"share": 0.30, "gapAll": 2.0, "hot": 0.50, "gapLo": 4.0, "gapHi": 7.5, "top": 10, "mprev": -1.0, "stop": 7.5, "th": -1}   # 狂歡開盤（docs/research/dt_euphoria.md）
 T_EXIT = (13, 25)      # 出場價：13:25 前最後一筆成交（推播寫「13:25 前賣出」）
 DATA = Path(os.environ.get("JSS_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 JOURNAL = DATA / "strategy" / "preopen_journal.json"
@@ -86,6 +90,9 @@ class PreopenLive:
         self.open: dict[str, float] = {}
         self.last: dict[str, float] = {}
         self.exit: dict[str, float] = {}   # 13:25 前最後一筆
+        self.high: dict[str, float] = {}   # 開盤後最高（狂歡開盤判斷停損）
+        self.euphoria: list = []
+        self.mprev = None                  # 前一天加權漲跌 %（strat_score.Ctx）
         self.val: dict[str, float] = {}   # 開盤後成交金額（近似加權用）
         self.rec: dict = {}
         self.panic: list = []
@@ -104,6 +111,8 @@ class PreopenLive:
                 if code not in self.open:
                     self.open[code] = price
                 self.last[code] = price
+                if price > self.high.get(code, 0.0):
+                    self.high[code] = price
                 if (tm.hour, tm.minute) < T_EXIT:
                     self.exit[code] = price
 
@@ -120,15 +129,17 @@ class PreopenLive:
 
     def _run(self):
         try:
-            if self._wait(T_SIM):
+            sim_ok = self._wait(T_SIM)
+            if sim_ok:
                 self._sim_push()
             else:
-                self.log("開盤前試撮：啟動太晚（過了 08:58:40），今天不判斷")
-                return
+                self.log("開盤前試撮：啟動太晚（過了 08:58:40），恐慌開盤、連跌開低今天不判斷；狂歡開盤改用開盤價判斷（補發）")
             if self._wait(T_SNAP):
                 with self.lock:
                     self.rec["sim0859"] = {c: p for c, p in self.sim.items()}
             if self._wait(T_OPEN):
+                if not sim_ok:
+                    self._euphoria_late()
                 self._open_push()
             if self._wait(T_CHK):
                 self._chk_push()
@@ -162,6 +173,13 @@ class PreopenLive:
         except Exception as e:  # noqa: BLE001
             self.log(f"恐慌開盤評分失敗：{e}")
         self.rec["panic"] = self.panic
+        if self.mprev is None and ctx is not None:
+            try:
+                mp = ctx.market().get("mprev")
+                self.mprev = None if mp is None else mp * 100
+            except Exception as e:  # noqa: BLE001
+                self.log(f"前一天加權抓不到：{e}")
+        eu_m = self._euphoria(sim, SS, ctx)
         mcs = []
         for c, x in self.mc.items():
             p = sim.get(c)
@@ -186,6 +204,8 @@ class PreopenLive:
             mcs.append({"code": c, "name": x.get("name"), "sim": p, "gap": None if p is None or not ref else round((p / ref - 1) * 100, 2),
                         "limit": lim, "status": st, "tier": x.get("tier"), "score": sc})
         self.rec["mc"] = mcs
+        if self.send and self.euphoria:
+            self._euphoria_push(eu_m, late=False)
         if not self.send or (not self.panic and not mcs):
             return
         try:
@@ -217,6 +237,95 @@ class PreopenLive:
         except Exception as e:  # noqa: BLE001
             self.log(f"開盤前試撮推播失敗：{e}")
 
+    def _euphoria(self, px: dict, SS=None, ctx=None) -> dict:
+        """狂歡開盤：用試撮價（或補發時用開盤價）判斷；結果放 self.euphoria、self.rec["euphoria"]"""
+        g = self._gaps(px)
+        pool = [c for c in g if c in self.pool and (self.ref.get(c) or 0) >= 10 and c[0] != "0"]   # 普通股（0 開頭是 ETF）
+        share = sum(1 for c in pool if g[c] >= EU["gapAll"]) / len(pool) if len(pool) >= MIN_SIM else None
+        mk = (1 if self.mprev is not None and self.mprev <= EU["mprev"] else 0) - (1 if share is not None and share >= EU["hot"] else 0)
+        info = {"share": None if share is None else round(share, 3), "n": len(pool), "mprev": None if self.mprev is None else round(self.mprev, 2),
+                "mktScore": mk, "triggered": False, "low": []}
+        self.euphoria = []
+        if share is not None and share >= EU["share"] and mk >= 0:
+            info["triggered"] = True
+            cand = [c for c in pool if EU["gapLo"] <= g[c] <= EU["gapHi"]
+                    and px[c] < floor_tick(self.ref[c] * (1 + EU["stop"] / 100))]   # 已經在停損價以上的不列（一開盤就停損）
+            cand.sort(key=lambda c: -g[c])   # 開最高的優先（研究規則）
+            if SS is None:
+                try:
+                    import strat_score as SS
+                    ctx = SS.Ctx(datetime.now(TPE).date().isoformat())
+                except Exception as e:  # noqa: BLE001
+                    self.log(f"狂歡開盤評分失敗：{e}")
+                    SS = ctx = None
+            out = []
+            for c in cand:
+                r = None
+                if SS is not None and ctx is not None:
+                    try:
+                        r = SS.score("euphoria", c, ctx)
+                    except Exception as e:  # noqa: BLE001
+                        self.log(f"{c} 狂歡開盤評分失敗：{e}")
+                x = {"code": c, "name": self.names.get(c, c), "gap": round(g[c], 2), "px": px[c], "ref": self.ref[c],
+                     "stop": floor_tick(self.ref[c] * (1 + EU["stop"] / 100)), "score": r}
+                if r and r["score"] < EU["th"]:
+                    info["low"].append(x)
+                    continue
+                out.append(x)
+                if len(out) >= EU["top"]:
+                    break
+            self.euphoria = out
+        why = ("試撮資料不足" if share is None else
+               f"前 200 大開高 ≥ 2% 比例 {share:.0%}（門檻 30%）、市場分數 {mk:+d}（前一天加權 "
+               + ("不知道" if self.mprev is None else f"{self.mprev:+.2f}%") + "；前一天加權跌 ≥ 1% 才 +1、開高比例 ≥ 50% −1；要 ≥ 0）")
+        info["why"] = why
+        info["cand"] = self.euphoria
+        self.rec["euphoria"] = info
+        self.log("狂歡開盤：" + why + (f" → {len(self.euphoria)} 檔" if info["triggered"] else " → 沒訊號"))
+        return info
+
+    def _euphoria_push(self, info: dict, late: bool):
+        try:
+            from line_flex import Msg
+            now = datetime.now(TPE)
+            m = Msg(("⏰ 補發・" if late else "") + "🔥 狂歡開盤放空", f"{now:%m/%d %H:%M:%S}・前 200 大{'開盤' if late else '試撮'}開高 ≥ 2%：{info['share']:.0%}",
+                    accent="#DC2626")
+            if late:
+                m.line("⏰ 補發：程式啟動晚了，08:58:40 沒判斷到，這是用開盤價判斷的 → 已經開盤，不要追", color="#D97706", bold=True)
+            m.section("放空名單", f"{len(self.euphoria)} 檔")
+            m.line("✅ 進場條件：已符合（" + info["why"] + "）→ 09:00 開盤價放空開高 4%～7.5% 的股票，開最高的優先；"
+                   "停損昨收 +7.5%；沒停損就收盤回補", bold=True)
+            for x in self.euphoria:
+                m.plan(x["name"], x["code"], "空（當沖）", "09:00 開盤" if not late else "已開盤（不要追）",
+                       ("開盤市價賣" if not late else f"開盤 {x['px']:g}（已過）") + f"（{'試撮' if not late else '開盤'} {x['px']:g}，+{x['gap']:.1f}%）",
+                       "13:30 收盤", "收盤市價回補", f"{x['stop']:g}（昨收 {x['ref']:g} +7.5%）",
+                       score=_sc_text("euphoria", x.get("score")), color="#DC2626",
+                       why="・".join((x.get("score") or {}).get("parts") or []) or "因子都在中間")
+            if info.get("low"):
+                m.note("分數低於 −1 不列：" + "、".join(f"{x['name']}" for x in info["low"][:10]))
+            m.note("回測 2014～2026：一年約 6 天有訊號、每筆 +0.59%（扣成本）、勝率 35%、夏普 0.83；大部分被停損、少數大跌賺很多，停損常被打到是正常的。"
+                   "每筆 5～10 萬、一天最多 10 檔；只查行情，不會下單")
+            self.send(m)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"狂歡開盤推播失敗：{e}")
+
+    def _euphoria_late(self):
+        """08:58:40 沒判斷到：用開盤價判斷狂歡開盤，有訊號就補發（標 ⏰ 不要追）"""
+        with self.lock:
+            op = dict(self.open)
+        try:
+            import strat_score as SS
+            ctx = SS.Ctx(datetime.now(TPE).date().isoformat())
+            mp = ctx.market().get("mprev")
+            self.mprev = None if mp is None else mp * 100
+        except Exception as e:  # noqa: BLE001
+            self.log(f"狂歡開盤評分資料讀不到：{e}")
+            SS = ctx = None
+        info = self._euphoria(op, SS, ctx)
+        info["late"] = True
+        if self.send and self.euphoria:
+            self._euphoria_push(info, late=True)
+
     def _open_push(self):
         with self.lock:
             op = dict(self.open)
@@ -225,9 +334,26 @@ class PreopenLive:
         pool = [c for c in g if c in self.pool and (self.ref.get(c) or 0) >= 10]
         share = sum(1 for c in pool if g[c] <= GAP_ALL) / len(pool) if len(pool) >= MIN_SIM else None
         self.rec["shareOpen"] = None if share is None else round(share, 3)
+        self.rec["shareUpOpen"] = (round(sum(1 for c in pool if g[c] >= EU["gapAll"]) / len(pool), 3)
+                                   if len(pool) >= MIN_SIM else None)
         self.log("開盤：前 200 大開低 ≥ 2% 比例 " + ("—" if share is None else f"{share:.0%}") +
                  f"（試撮 {self.rec.get('shareSim')}）")
         rows = [(x["code"], x["limit"], "恐慌") for x in self.panic] + [(x["code"], x["limit"], "連跌") for x in self.rec.get("mc") or []]
+        eu = [] if (self.rec.get("euphoria") or {}).get("late") else self.euphoria   # 補發那則已經用開盤價列過
+        if self.send and eu:
+            try:
+                from line_flex import Msg
+                m = Msg("🔥 狂歡開盤：開盤價確認", f"{datetime.now(TPE):%m/%d %H:%M}・前 200 大開高 ≥ 2%：" +
+                        ("—" if self.rec.get("shareUpOpen") is None else f"{self.rec['shareUpOpen']:.0%}"), accent="#DC2626")
+                m.cols("開盤（相對昨收）", "停損")
+                for x in eu:
+                    o = op.get(x["code"])
+                    gp = "" if o is None else f"（{(o / x['ref'] - 1) * 100:+.1f}%）"
+                    st = "還沒開出" if o is None else ("⚠️ 開盤已在停損價以上 → 不做" if o >= x["stop"] else f"空 {o:g}，停損 {x['stop']:g}，收盤回補")
+                    m.stock(x["name"], x["code"], "—" if o is None else f"{o:g}{gp}", st, color="#0F172A")
+                self.send(m)
+            except Exception as e:  # noqa: BLE001
+                self.log(f"狂歡開盤確認推播失敗：{e}")
         if not self.send or not rows:
             return
         try:
@@ -311,7 +437,23 @@ class PreopenLive:
                     "exitRule": None if not filled else ("09:15 大盤續弱賣" if sell915 and p915 else "13:25 前賣"),
                     "retPct": None if not filled or not out_px else round((out_px / o - 1) * 100, 2)}
 
-        rows = [row("panic", x) for x in rec.get("panic") or []] + [row("mcpre", x) for x in rec.get("mc") or []]
+        def eu_row(x: dict) -> dict:
+            c = x["code"]
+            o, hi, cl = op.get(c), self.high.get(c), self.last.get(c)
+            entered = o is not None and o < x["stop"]
+            stopped = entered and hi is not None and hi >= x["stop"]
+            out_px = (x["stop"] if stopped else cl) if entered else None
+            sc = (x.get("score") or {}).get("score")
+            return {"strat": "euphoria", "code": c, "name": x["name"], "ref": x["ref"], "sim": x["px"], "simGap": x["gap"],
+                    "limit": None, "stop": x["stop"], "score": sc, "ev": ev_pct("euphoria", sc), "status": None, "tier": None,
+                    "open": o, "openGap": None if o is None else round((o / x["ref"] - 1) * 100, 2), "filled": entered,
+                    "px0915": None, "px1325": None, "high": hi, "exit": out_px,
+                    "exitRule": None if not entered else ("停損昨收 +7.5%" if stopped else "收盤回補"),
+                    "retPct": None if not entered or not out_px else round((o / out_px - 1) * 100, 2)}   # 空單：進場價／回補價 − 1
+
+        eur = rec.get("euphoria") or {}
+        rows = ([row("panic", x) for x in rec.get("panic") or []] + [row("mcpre", x) for x in rec.get("mc") or []]
+                + [eu_row(x) for x in eur.get("cand") or []])
         share = rec.get("shareSim")
         why = ("試撮資料不足（< %d 檔有試撮價）" % MIN_SIM if share is None else
                f"前 200 大試撮跌 ≥ 2% 比例 {share:.0%}，" + ("達門檻 30%" if share >= SHARE else "未達門檻 30% → 不做"))
@@ -319,6 +461,9 @@ class PreopenLive:
         return {"date": day, "shareSim": share, "shareOpen": rec.get("shareOpen"), "nSim": rec.get("nSim"),
                 "panicTriggered": bool(rec.get("panic")), "panicWhy": why, "twApprox0915": tw, "sell0915": sell915,
                 "nPanic": sum(1 for r in rows if r["strat"] == "panic"), "nMc": sum(1 for r in rows if r["strat"] == "mcpre"),
+                "euphoriaTriggered": bool(eur.get("triggered")), "euphoriaWhy": eur.get("why"), "euphoriaLate": bool(eur.get("late")),
+                "shareUpSim": eur.get("share") if not eur.get("late") else None, "mktScore": eur.get("mktScore"),
+                "nEuphoria": sum(1 for r in rows if r["strat"] == "euphoria"),
                 "nFilled": len(fr), "avgRetPct": round(sum(r["retPct"] for r in fr) / len(fr), 2) if fr else None, "rows": rows}
 
     def save_journal(self, day: str, path: Path = JOURNAL, keep: int = 250) -> dict:
@@ -331,7 +476,7 @@ class PreopenLive:
         days = [x for x in doc.get("days") or [] if x.get("date") != day] + [d]
         days.sort(key=lambda x: x["date"])
         doc = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"),
-               "note": "恐慌開盤（panic）、連跌開低（mcpre）開盤前試撮判斷的候選與結果（scripts/preopen_live.py）。"
+               "note": "恐慌開盤（panic）、連跌開低（mcpre）、狂歡開盤（euphoria，空：開盤價放空、碰昨收 +7.5% 停損否則收盤回補）開盤前試撮判斷的候選與結果（scripts/preopen_live.py）。"
                        "成交＝開盤價 ≤ 限價且不是開跌停；出場＝09:15 大盤（前 200 大近似）比開盤低 ≥ 0.5% 用 09:15 價，否則 13:25 前最後一筆；"
                        "retPct 未扣成本；ev＝研究的預期每筆（扣成本，data/research/strat_ev.json）",
                "days": days[-keep:]}
