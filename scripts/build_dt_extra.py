@@ -7,7 +7,8 @@
     data/strategy/momo_rotation_live.json 動能輪動紙上組合（momo_rotation_live.py）
     data/research/registry.json、scorecard.json  回測數值
     data/research/strat_ev.json           分數 → 預期每筆報酬
-  輸出：public/data/limitup_lock.json、panic_rebound.json、momo_rotation.json
+    data/strategy/nh_lowdt_live.json      大型低當沖比新高（小量試行）名單與持倉（營運產生；還沒有就顯示空狀態）
+  輸出：public/data/limitup_lock.json、panic_rebound.json、momo_rotation.json、nh_lowdt.json
 """
 from __future__ import annotations
 
@@ -122,8 +123,48 @@ def build_momo(data_dir: Path, out: Path):
     print(f"動能輪動：持股 {len(doc.get('pos') or {})} 檔、交易 {len(doc.get('trades') or [])} 筆、最後執行 {doc.get('lastRun')} → public/data/momo_rotation.json")
 
 
+def build_nhlowdt(data_dir: Path, out: Path):
+    """大型低當沖比新高（sw_nh_lowdt，小量試行，2026-12-17 使用者同意）。資料格式等營運定，這裡盡量寬鬆讀：
+    當天名單 cand／picks／today，持倉 pos／holdings（list 或 {代號: {...}}）。停損＝進場 × 0.88（−12%）、到期＝第 20 個交易日，檔案沒給就自己算停損、到期寫不知道。"""
+    m = _load(data_dir / "strategy" / "nh_lowdt_live.json", None)
+    reg = _load(data_dir / "research" / "registry.json", {}) or {}
+
+    def rows(x):
+        if isinstance(x, dict):
+            return [{"code": k, **(v if isinstance(v, dict) else {})} for k, v in x.items()]
+        return [r for r in (x or []) if isinstance(r, dict)]
+
+    def pick(r, *ks):
+        for k in ks:
+            if r.get(k) is not None:
+                return r[k]
+        return None
+
+    pos = []
+    for r in rows(pick(m or {}, "pos", "holdings", "positions")):
+        entry = pick(r, "entry", "entryPrice", "price", "buy")
+        stop = pick(r, "stop", "stopPrice")
+        if stop is None and isinstance(entry, (int, float)):
+            stop = round(entry * 0.88, 2)
+        last = pick(r, "last", "close", "px")
+        pos.append({"code": r.get("code"), "name": r.get("name"), "entryDate": pick(r, "entryDate", "in", "date", "buyDate"), "entry": entry,
+                    "stop": stop, "expire": pick(r, "expire", "exitDate", "due", "out"), "last": last,
+                    "ret": pick(r, "ret", "pnl") if pick(r, "ret", "pnl") is not None else
+                    (round((last / entry - 1) * 100, 2) if isinstance(last, (int, float)) and isinstance(entry, (int, float)) and entry else None),
+                    "day": pick(r, "day", "held", "holdDays")})
+    cand = [{"code": r.get("code"), "name": r.get("name"), "close": pick(r, "close", "price"), "valueYi": pick(r, "valueYi", "value"),
+             "dtRatio": pick(r, "dtRatio", "dt", "daytradeRatio"), "note": pick(r, "note", "why")}
+            for r in rows(pick(m or {}, "cand", "picks", "today", "signals"))]
+    doc = {"ready": m is not None, "asof": pick(m or {}, "asof", "date", "lastRun"), "next": (m or {}).get("next"),
+           "updatedAt": (m or {}).get("updatedAt"), "cand": cand, "pos": pos, "trades": rows((m or {}).get("trades"))[-60:],
+           "bt": _reg(reg, "sw_nh_lowdt")}
+    _dump(out / "nh_lowdt.json", doc)
+    print(f"大型低當沖比新高：{'有資料' if m is not None else '營運還沒產生 nh_lowdt_live.json'}，名單 {len(cand)} 檔、持倉 {len(pos)} 檔 → public/data/nh_lowdt.json")
+
+
 def build(data_dir: Path, out: Path):
     out.mkdir(parents=True, exist_ok=True)
     build_limitup(data_dir, out)
     build_panic(data_dir, out)
     build_momo(data_dir, out)
+    build_nhlowdt(data_dir, out)

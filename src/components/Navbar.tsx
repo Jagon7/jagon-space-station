@@ -35,6 +35,7 @@ const navItems: NavItem[] = [
       { label: "主動ETF停損監控", href: "/active-stop" },
       { label: "除權息黑K", href: "/exdiv" },
       { label: "動能輪動", href: "/momo-rotation" },
+      { label: "大型低當沖比新高（試行）", href: "/nh-lowdt" },
     ],
   },
   {
