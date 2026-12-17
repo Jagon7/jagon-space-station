@@ -732,7 +732,7 @@
    "oosSharpe": 1.0830910070364077,
    "script": "scripts/research_dt_euphoria.py",
    "doc": "docs/research/dt_euphoria.md",
-   "live": "未上線（研究）",
+   "live": "上線（2026-12-17 使用者同意；推播程式交給營運實作中）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,

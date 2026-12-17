@@ -35,7 +35,7 @@ META = {   # 代號: (名稱, 類別, 方向, 持有交易日)
     "panic": ("恐慌開盤搶反彈", "daytrade", "多", 1),
     "mcpre": ("連跌開低搶反彈（掛單版）", "daytrade", "多", 1),
     "bigfade": ("熱門股強勢隔日回吐（研究）", "daytrade", "空", 1),
-    "euphoria": ("狂歡開盤放空（研究）", "daytrade", "空", 1),
+    "euphoria": ("狂歡開盤放空", "daytrade", "空", 1),
     "exdiv": ("除權息黑K（空 4 天）", "swing", "空", 4),
     "newHigh": ("新高法（11 天）", "swing", "多", 11),
 }
