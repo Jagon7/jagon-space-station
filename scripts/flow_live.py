@@ -68,6 +68,7 @@ class Flow:
         self.lu = None   # 漲停隔日黑K 開盤即時通知（limitup_live.LimitupLive）
         self.pre = None  # 開盤前試撮判斷：恐慌開盤、連跌開低（preopen_live.PreopenLive）
         self.nh = None   # 大型低當沖比新高（試行）盤中停損（nh_lowdt_live.StopWatch）
+        self.wap = None  # 疑似投信連續賣（wap_live.WapWatch）：每 5 分鐘主動買賣金額，11:30 推參考名單
 
     def on_tick(self, _exchange, t):
         if getattr(t, "intraday_odd", False):
@@ -84,6 +85,11 @@ class Flow:
         if self.ex is not None:
             try:
                 self.ex.feed(code, t.datetime, float(t.close or 0))
+            except Exception:  # noqa: BLE001
+                pass
+        if self.wap is not None:
+            try:
+                self.wap.feed(code, t.datetime, int(t.tick_type or 0), float(t.amount or 0), float(t.close or 0), float(t.pct_chg or 0))
             except Exception:  # noqa: BLE001
                 pass
         if self.nh is not None:
@@ -280,6 +286,15 @@ def main():
     flow.ex = ex
     flow.lu = lu
     flow.nh = nh
+    wap = None
+    try:
+        import wap_live
+        wap = wap_live.WapWatch.load(send=send, log=log)
+        miss = [c for c in (wap.codes if wap else []) if c not in names]
+        log(f"疑似投信連續賣：股池 {len(wap.codes)} 檔" + (f"（{len(miss)} 檔沒訂閱到）" if miss else "") if wap else "疑似投信連續賣：沒有股池")
+    except Exception as e:  # noqa: BLE001
+        log(f"疑似投信連續賣沒啟動：{e}")
+    flow.wap = wap
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     api.set_on_tick_stk_v1_callback(flow.on_tick)
@@ -333,6 +348,11 @@ def main():
                 ex.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"力竭反轉檢查失敗：{e}")
+        if wap is not None:
+            try:
+                wap.check(now)
+            except Exception as e:  # noqa: BLE001
+                log(f"疑似投信連續賣檢查失敗：{e}")
         if nh is not None:
             try:
                 nh.check(now, names)
