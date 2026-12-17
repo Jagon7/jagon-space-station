@@ -196,8 +196,74 @@ def main():
             L.append(f"| {f} | {f2(cell['thr'])} | " + " | ".join(
                 f"{cell[p]['n']}／{f2(cell[p]['avg'], '{:+.2f}%')}／{f2(cell[p]['t'])}／{f2(cell[p]['win'], '{:.0f}%')}" for p in ("IS", "OOS")) + " |")
         L.append("")
+    L += phase2(rows, days, inst, cut)
     DOC.write_text("\n".join(L), encoding="utf-8")
     print("\n".join(L))
+
+
+def phase2(rows, days, inst, cut) -> list:
+    """第二階段（2026-12-17 使用者要繼續做）：
+    a 明天法人會不會繼續同方向大買／大賣（今天盤中特徵 → 明天 T86）
+    b 偵測到之後，今天收盤進場、抱 1／3／5 天（收盤→收盤，扣波段成本 bt/costs stock_swing）
+    c 標籤收緊到 ±20% 成交股數，今天的 AUC"""
+    px = {}
+    for f in sorted((DATA / "daily").glob("20*.json")):
+        q = json.loads(f.read_text(encoding="utf-8")).get("q") or {}
+        px[f.stem] = {c: v[5] for c, v in q.items() if v and len(v) > 5 and v[5]}
+    pdays = sorted(px)
+    pi = {d: i for i, d in enumerate(pdays)}
+    di = {d: i for i, d in enumerate(days)}
+    cost_sw = costs.cost("stock_swing") * 100
+    for r in rows:
+        i = di.get(r["d"])
+        nd = days[i + 1] if i is not None and i + 1 < len(days) else None
+        nl = (inst.get(nd) or {}).get(r["c"]) if nd else None
+        r["nF"] = r["nT"] = None
+        if nl is not None:
+            r["nF"], r["nT"] = nl[0], nl[1]   # 股數；正負號就夠判斷方向，大小用今天成交股數換算比較
+        j = pi.get(r["d"])
+        c0 = px[r["d"]].get(r["c"]) if j is not None else None
+        for h in (1, 3, 5):
+            r[f"r{h}"] = None
+            if c0 and j + h < len(pdays):
+                c1 = px[pdays[j + h]].get(r["c"])
+                r[f"r{h}"] = (c1 / c0 - 1) * 100 if c1 else None
+    f2 = lambda v, fmt="{:.2f}": "—" if v is None else fmt.format(v)  # noqa: E731
+    L = ["## 第二階段：隔天以後", "",
+         f"- 收盤進場、抱 1／3／5 天（收盤→收盤），扣波段成本 {cost_sw:.2f}%；門檻＝樣本內 |特徵| 90 分位；順特徵方向做（負的＝放空）。",
+         "- 明天法人：今天特徵能不能預測明天外資／投信淨買的方向（AUC，0.5＝猜；用明天淨買股數的正負）。", ""]
+    feats_ = ["imb", "big", "tstat", "imbZ", "bigZ", "tstatZ"]
+    for T in T_BARS:
+        R = [r for r in rows if r["T"] == T]
+        IS = [r for r in R if r["d"] < cut]
+        L += [f"### 判斷時點 {T}", "", "| 特徵 | 明天外資買（內／外 AUC） | 明天投信買（內／外 AUC） | " +
+              " | ".join(f"抱 {h} 天 內：筆／每筆／t" for h in (1, 3, 5)) + " | 樣本外 抱 5 天：筆／每筆／t |", "|---|---|---|---|---|---|---|"]
+        for f in feats_:
+            cells = []
+            for key in ("nF", "nT"):
+                a = []
+                for X in (IS, [r for r in R if r["d"] >= cut]):
+                    Y = [r for r in X if r[key] is not None and r[key] != 0]
+                    a.append(auc([r[f] for r in Y], [r[key] > 0 for r in Y]))
+                cells.append(f"{f2(a[0])}／{f2(a[1])}")
+            thr = float(np.quantile([abs(r[f]) for r in IS], 0.9)) if IS else 0
+            tr = []
+            for h in (1, 3, 5):
+                pn = [(1 if r[f] > 0 else -1) * r[f"r{h}"] - cost_sw for r in IS if abs(r[f]) > thr and r[f"r{h}"] is not None]
+                t = st.mean(pn) / (st.stdev(pn) / len(pn) ** 0.5) if len(pn) > 2 and st.stdev(pn) else None
+                tr.append(f"{len(pn)}／{f2(st.mean(pn) if pn else None, '{:+.2f}%')}／{f2(t)}")
+            po = [(1 if r[f] > 0 else -1) * r["r5"] - cost_sw for r in R if r["d"] >= cut and abs(r[f]) > thr and r["r5"] is not None]
+            to = st.mean(po) / (st.stdev(po) / len(po) ** 0.5) if len(po) > 2 and st.stdev(po) else None
+            L.append(f"| {f} | {cells[0]} | {cells[1]} | " + " | ".join(tr) + f" | {len(po)}／{f2(st.mean(po) if po else None, '{:+.2f}%')}／{f2(to)} |")
+        L.append("")
+        # c 標籤 ±20%
+        L += [f"標籤收緊到 ±20%（{T}，今天的 AUC，樣本內／樣本外）：" + "；".join(
+            f"{who}{side} " + "、".join(f"{f} {f2(auc([r[f] * sg for r in X], [r[key] * sg >= 20 for r in X]))}"
+                                       for f in ("bigZ", "tstat") for X in (IS,)) + "／" +
+            "、".join(f"{f} {f2(auc([r[f] * sg for r in X], [r[key] * sg >= 20 for r in X]))}"
+                     for f in ("bigZ", "tstat") for X in ([r for r in R if r["d"] >= cut],))
+            for who, key in (("外資", "fPct"), ("投信", "tPct")) for side, sg in (("大買", 1), ("大賣", -1))), ""]
+    return L
 
 
 if __name__ == "__main__":
