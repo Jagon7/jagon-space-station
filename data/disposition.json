@@ -2,16 +2,6 @@
   "date": "2026-12-17",
   "data": [
     {
-      "code": "8155",
-      "name": "博智",
-      "count": 4,
-      "condition": "連續3個營業日",
-      "period": "115/12/11~115/12/17",
-      "endDate": "2026-12-17",
-      "announceDate": "115/12/10",
-      "market": "上櫃"
-    },
-    {
       "code": "3051",
       "name": "力特",
       "count": 1,
@@ -128,7 +118,7 @@
       "condition": "連續三次",
       "period": "115/12/18～115/12/24",
       "endDate": "2026-12-24",
-      "announceDate": "*115/12/17",
+      "announceDate": "115/12/17",
       "market": "上市"
     },
     {
