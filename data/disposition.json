@@ -2,6 +2,16 @@
   "date": "2026-12-17",
   "data": [
     {
+      "code": "8155",
+      "name": "博智",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/11~115/12/17",
+      "endDate": "2026-12-17",
+      "announceDate": "115/12/10",
+      "market": "上櫃"
+    },
+    {
       "code": "3051",
       "name": "力特",
       "count": 1,
@@ -10,6 +20,76 @@
       "endDate": "2026-12-18",
       "announceDate": "115/12/11",
       "market": "上市"
+    },
+    {
+      "code": "3529",
+      "name": "力旺",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/14~115/12/18",
+      "endDate": "2026-12-18",
+      "announceDate": "115/12/11",
+      "market": "上櫃"
+    },
+    {
+      "code": "5490",
+      "name": "同亨",
+      "count": 2,
+      "condition": "連續3個營業日及沖銷標準",
+      "period": "115/12/10~115/12/18",
+      "endDate": "2026-12-18",
+      "announceDate": "115/12/09",
+      "market": "上櫃"
+    },
+    {
+      "code": "6245",
+      "name": "立端",
+      "count": 2,
+      "condition": "連續3個營業日及沖銷標準",
+      "period": "115/12/10~115/12/18",
+      "endDate": "2026-12-18",
+      "announceDate": "115/12/09",
+      "market": "上櫃"
+    },
+    {
+      "code": "1799",
+      "name": "易威",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/15~115/12/21",
+      "endDate": "2026-12-21",
+      "announceDate": "115/12/14",
+      "market": "上櫃"
+    },
+    {
+      "code": "4174",
+      "name": "浩鼎",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/15~115/12/21",
+      "endDate": "2026-12-21",
+      "announceDate": "115/12/14",
+      "market": "上櫃"
+    },
+    {
+      "code": "6590",
+      "name": "普鴻",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/15~115/12/21",
+      "endDate": "2026-12-21",
+      "announceDate": "115/12/14",
+      "market": "上櫃"
+    },
+    {
+      "code": "6865",
+      "name": "偉康科技",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/15~115/12/21",
+      "endDate": "2026-12-21",
+      "announceDate": "115/12/14",
+      "market": "上櫃"
     },
     {
       "code": "8046",
@@ -22,6 +102,26 @@
       "market": "上市"
     },
     {
+      "code": "6274",
+      "name": "台燿",
+      "count": 2,
+      "condition": "連續3個營業日",
+      "period": "115/12/16~115/12/22",
+      "endDate": "2026-12-22",
+      "announceDate": "115/12/15",
+      "market": "上櫃"
+    },
+    {
+      "code": "6423",
+      "name": "億而得",
+      "count": 5,
+      "condition": "連續3個營業日",
+      "period": "115/12/17~115/12/23",
+      "endDate": "2026-12-23",
+      "announceDate": "115/12/16",
+      "market": "上櫃"
+    },
+    {
       "code": "1795",
       "name": "美時",
       "count": 1,
@@ -30,6 +130,36 @@
       "endDate": "2026-12-24",
       "announceDate": "*115/12/17",
       "market": "上市"
+    },
+    {
+      "code": "6241",
+      "name": "鑫永洋",
+      "count": 2,
+      "condition": "連續3個營業日",
+      "period": "115/12/18~115/12/24",
+      "endDate": "2026-12-24",
+      "announceDate": "115/12/17",
+      "market": "上櫃"
+    },
+    {
+      "code": "3564",
+      "name": "其陽",
+      "count": 5,
+      "condition": "連續3個營業日及沖銷標準",
+      "period": "115/12/17~115/12/28",
+      "endDate": "2026-12-28",
+      "announceDate": "115/12/16",
+      "market": "上櫃"
+    },
+    {
+      "code": "7717",
+      "name": "萊德光電-KY",
+      "count": 2,
+      "condition": "連續5個營業日及沖銷標準",
+      "period": "115/12/18~115/12/29",
+      "endDate": "2026-12-29",
+      "announceDate": "115/12/17",
+      "market": "上櫃"
     }
   ]
 }
