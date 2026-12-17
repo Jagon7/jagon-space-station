@@ -242,6 +242,14 @@ def exhaust_trades():
     return out
 
 
+def euphoria_trades():
+    """狂歡開盤放空（dt_euphoria，2026-12-17 上線）：直接用研究程式的回測（research_dt_euphoria.run，參數＝SPEC.params，跟上線一致）
+    需要 data/research/yahoo_adj（只有 Actions 有）→ [(日期, 代號, 每筆 %（扣成本）, 是否停損)]"""
+    import research_dt_euphoria as eu
+    res = eu.run(eu.SPEC.params)
+    return [(t["in"], t["code"], t["ret"] * 100, t.get("why") == "停損") for t in res.trades]
+
+
 def intraday_report(rows, name):
     trades, byd = [], defaultdict(list)
     for d, c, r, stopped in rows:
@@ -686,6 +694,7 @@ def main():
         "luLock": lambda: (lambda s: daytrade_report(s[0], "漲停隔日黑K（一家主鎖）", s[1]))(sig_lulock(P)),
         "gWeak": lambda: daytrade_report(sig_gweak(P), "空族群弱勢"),
         "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中）"),
+        "euphoria": lambda: intraday_report(euphoria_trades(), "狂歡開盤放空（09:00 開盤空、收盤補）"),
         "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),
         "newHigh": lambda: swing_report(newhigh_trades(), "新高法（隔天開盤買、拿 10 天）"),
         "bottom": lambda: (lambda r: swing_report(r[0], "抄底訊號（加權指數，拿 20 天）", days=r[1]))(bottom_trades()),
