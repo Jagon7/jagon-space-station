@@ -616,6 +616,16 @@
 },
 "basis": "價差 +67 點，比昨天平均 -0.22% → 偏逆",
 "override": null,
-"feat": null
+"feat": null,
+"result": {
+"bo": 261.0,
+"mr": 0.0,
+"pnl": 261.0,
+"best": "BO",
+"close": 38529,
+"hi": 38575,
+"lo": 37651,
+"right": true
+}
 }
 }
