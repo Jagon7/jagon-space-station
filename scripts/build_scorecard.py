@@ -21,6 +21,18 @@ ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "t
 DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria"}
 
 
+def alerts(data_dir: Path) -> dict:
+    """registry.json 的 alert（研究標註的使用者決定，例如「偏離中、先不停、部位減半」），換成總表／復盤用的 key（g85、theme、txNight…）。"""
+    reg = (_load(data_dir / "research" / "registry.json", {}) or {}).get("items") or {}
+    out = {}
+    for k in ORDER + ["momoRotation"]:
+        for rid in (f"live_{k.lower()}", "live_" + re.sub(r"(?<!^)([A-Z])", r"_\1", k).lower()):
+            if (reg.get(rid) or {}).get("alert"):
+                out[k] = {"alert": reg[rid]["alert"], "live": reg[rid].get("live")}
+                break
+    return out
+
+
 def _r(x, n=2):
     return None if x is None else round(x, n)
 
@@ -71,6 +83,7 @@ def build(data_dir: Path, public_dir: Path):
     par = _load(data_dir / "strategy" / "daytrade_params.json", {}) or {}
     lu = _load(data_dir / "strategy" / "limitup_lock.json", {}) or {}
     import daytrade_lab as lab
+    al = alerts(data_dir)
     rows = []
     for k in ORDER:
         v, n = sc.get(k), notes.get(k)
@@ -90,7 +103,7 @@ def build(data_dir: Path, public_dir: Path):
                         trades.append({"date": d, "code": x["code"], "name": x.get("name"), "gap": x.get("gap"), "net": x.get("net"),
                                        "status": x.get("status"), "sim": bool(day.get("sim"))})
         rows.append({
-            "key": k, "name": n["name"], "kind": n["kind"], "verdict": n["verdict"], "conclusion": n["conclusion"],
+            "key": k, "alert": (al.get(k) or {}).get("alert"), "status": (al.get(k) or {}).get("live"), "name": n["name"], "kind": n["kind"], "verdict": n["verdict"], "conclusion": n["conclusion"],
             "stop": n.get("stop"), "frame": n.get("frame"), "opts": n.get("opts"), "use": n.get("use"),
             "from": v["from"], "to": v["to"], "years": v["years"], "sharpe": _r(v.get("sharpe")), "avg": _r(t.get("avg")), "med": _r(t.get("med")),
             "win": _r(t.get("win"), 0), "payoff": _r(t.get("payoff")), "lossStreak": t.get("lossStreak"), "mdd": _r(v.get("mdd"), 1), "mddAt": v.get("mddAt"),
@@ -156,6 +169,9 @@ def xlsx(doc: dict, path: Path) -> bool:
           [[r["name"], r["verdict"], r["sharpe"], r["avg"], r["win"], r["mdd"], r["mddDays"], r["perYearPct"], r["perYear"], r["hold"],
             r["capUnits"], r["stopRate"], f"{r['from']}～{r['to']}", r["conclusion"]] for r in doc["rows"]],
           [26, 12, 7, 10, 7, 10, 10, 12, 9, 8, 9, 9, 23, 80])
+    for i, r in enumerate(doc["rows"], 2):
+        if r.get("alert"):
+            ws.cell(row=i, column=14, value=f"⚠ {r['alert']}。{r['conclusion']}")
     ws.cell(row=len(doc["rows"]) + 3, column=1, value=f"更新：{doc['updatedAt']}；口徑見 AGENTS.md／docs/strategies.md；已刪除：" +
             "、".join(x["name"] for x in doc["removed"]))
 
