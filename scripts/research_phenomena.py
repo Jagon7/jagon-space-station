@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""
+現象掃描（多層交錯、先找現象再做策略；2026-12-17 使用者同意的新研究流程）
+
+一次算一個「事件」之後多個時間點的報酬，再用第二、三層條件切開，找出樣本內穩定、夠大的格子。
+只有通過的格子才值得寫 Spec 跑八步驗證（docs/BACKTEST_SOP.md）。
+
+流程（寫死）：
+  1 事件 EVENTS[名稱]：第 t 天收盤後才知道的條件（只用當時已知的資料）
+  2 報酬（還原價）：隔天跳空（t 收→t+1 開）、隔天開→收（＝持有 1 天）、t+1 開買到 t+h 收（h＝3、5、10、20）
+  3 對照：同一天整個股池（20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元）的平均 → 超額＝事件 − 股池（扣掉大盤 beta，錘子線的教訓）
+     每天先平均再跨日算 t（同一天的股票會一起漲跌）
+  4 分層：單層每一組＋任兩層交叉；每層各組互補，所以「反過來」自動一起比；「不加條件」＝第 0 列
+  5 現象門檻（只看樣本內 ≤ IS_END）：樣本內 ≥ 30 筆、超額 |t| ≥ 3、樣本內前後兩半同方向、超額 ≥ 成本門檻
+     （隔天跳空／開→收：0.5%；3 天以上：1.5%）；樣本外只列出來驗證，不拿來挑
+  6 報告列出總共掃了幾格（多重比較），通過的格子依樣本內 t 排序
+資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）
+輸出：data/research/phenomena/<事件>.json、docs/research/phenomena/<事件>.md
+用法：python scripts/research_phenomena.py <事件> [<事件> ...]｜all｜list
+"""
+from __future__ import annotations
+
+import glob
+import gzip
+import itertools
+import json
+import sys
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import research_newstrat_lib as N  # noqa: E402
+
+G = N.G
+IS_END = "2019-12-31"
+OUTD = N.P.DATA / "research" / "phenomena"
+DOCD = Path(__file__).resolve().parent.parent / "docs" / "research" / "phenomena"
+HORIZONS = ["隔天跳空", "隔天開→收", "3 天", "5 天", "10 天", "20 天"]   # 「1 天」＝隔天開→收，不重複
+COST_TH = {"隔天跳空": 0.5, "隔天開→收": 0.5, "3 天": 1.5, "5 天": 1.5, "10 天": 1.5, "20 天": 1.5}
+T_MIN = 3.0
+N_MIN = 30          # 樣本內至少幾筆才算
+
+
+# ------------------------------------------------------------------ 資料
+def _shift(x, k=1):
+    y = np.full_like(x, np.nan)
+    y[k:] = x[:-k]
+    return y
+
+
+def dt_ratio() -> np.ndarray:
+    """當沖股數 ÷ 成交股數（同 research_ideas_20261217.dt_ratio；dt_hist 只存當沖買進 ≥ 3,000 萬的股票）"""
+    if "DTR" in G:
+        return G["DTR"]
+    di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
+    V, VAL = G["V"], G["VAL"]
+    R = np.full(G["C"].shape, np.nan)
+    for f in sorted(glob.glob(str(N.P.DATA / "research" / "dt_hist" / "20*.json"))):
+        for d, v in json.loads(Path(f).read_text(encoding="utf-8")).items():
+            t = di.get(d)
+            if t is None or not (v.get("tw") or v.get("tp")):
+                continue
+            with np.errstate(invalid="ignore", divide="ignore"):
+                ub = 3e7 / VAL[t]
+            R[t] = np.where(ub <= 0.05, 0.0, np.nan)
+            for c, x in {**(v.get("tw") or {}), **(v.get("tp") or {})}.items():
+                j = ci.get(c)
+                if j is not None and V[t, j] > 0:
+                    R[t, j] = min(1.0, x / V[t, j])
+    G["DTR"] = R
+    return R
+
+
+def margin_bal() -> np.ndarray:
+    """融資餘額（張）（同 research_ideas_20261215.margin(0)）"""
+    if "MG0" in G:
+        return G["MG0"]
+    di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
+    M = np.full(G["C"].shape, np.nan)
+    for f in ("margin_stock_hist.json.gz", "margin_stock.json.gz"):
+        p = N.P.DATA / "research" / f
+        if not p.exists():
+            continue
+        z = json.load(gzip.open(p))
+        rows = [di.get(d) for d in z["days"]]
+        for c, v in z["codes"].items():
+            j = ci.get(c)
+            if j is None:
+                continue
+            for t, x in zip(rows, v):
+                if t is not None and x and x[0] is not None:
+                    M[t, j] = x[0]
+    G["MG0"] = M
+    return M
+
+
+def b(x) -> np.ndarray:
+    return np.nan_to_num(x, nan=False).astype(bool)
+
+
+# ------------------------------------------------------------------ 事件（第 t 天收盤後知道）
+def _ev_hammer():
+    O, H, L, C = G["O"], G["H"], G["L"], G["C"]
+    F = N.feats()
+    with np.errstate(invalid="ignore"):
+        rng, body = H - L, np.abs(C - O)
+        lo_b, hi_b = np.minimum(O, C), np.maximum(O, C)
+        return ((lo_b - L >= 2 * body) & (lo_b >= L + 0.6 * rng) & (H - hi_b <= 0.1 * rng) & (rng >= 0.02 * G["REF"])
+                & (F["r20"] <= -0.10) & (G["A"] < F["ma20"]))
+
+
+def _events() -> dict:
+    F = N.feats()
+    O, C, V, REF = G["O"], G["C"], G["V"], G["REF"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        lu, ld = C >= F["lu"], C <= F["ld"]
+        return {
+            "big_black": ("大量收黑：量 ≥ 2 倍 20 日均量、收黑、跌 ≥ 3%", lambda: (V >= 2 * F["v20p"]) & (C < O) & (F["r1"] <= -0.03)),
+            "big_red": ("大量長紅：量 ≥ 2 倍 20 日均量、收紅、漲 ≥ 3%", lambda: (V >= 2 * F["v20p"]) & (C > O) & (F["r1"] >= 0.03)),
+            "limit_up": ("收漲停", lambda: lu),
+            "limit_up_first": ("首次漲停（前一天沒漲停）", lambda: lu & ~b(_shift(lu.astype(float)))),
+            "limit_down": ("收跌停", lambda: ld),
+            "new_high60": ("收盤創 60 日新高（還原價）", lambda: G["A"] >= F["hi60"] - 1e-9),
+            "gap_up_fade": ("開高 ≥ 3% 但收黑（開高走低）", lambda: (O >= REF * 1.03) & (C < O)),
+            "gap_down_rebound": ("開低 ≤ −3% 但收紅（開低走高）", lambda: (O <= REF * 0.97) & (C > O)),
+            "deep_drop5": ("5 天跌 ≥ 15%", lambda: F["r5"] <= -0.15),
+            "hammer": ("錘子線（下跌趨勢後；同 research_hammer.py）", _ev_hammer),
+        }
+
+
+# ------------------------------------------------------------------ 分層（每層各組互補）
+def _layers() -> dict:
+    F = N.feats()
+    T, Nn = G["C"].shape
+    one = np.ones((T, Nn), bool)
+    tw = G["TW"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        twr = np.r_[np.nan, tw[1:] / tw[:-1] - 1]
+        vol20 = np.array([np.nanstd(twr[max(0, i - 19):i + 1]) for i in range(T)])
+    days = np.array(G["days"])
+    med = np.nanmedian(vol20[days <= IS_END])                      # 門檻只用樣本內
+    L = {
+        "大盤": {"季線上": (tw > F["tw_ma60"])[:, None] & one, "季線下": (tw <= F["tw_ma60"])[:, None] & one},
+        "大盤波動": {"波動高": (vol20 > med)[:, None] & one, "波動低": (vol20 <= med)[:, None] & one},
+        "成交值": {"≥ 10 億": F["val20"] >= 1e9, "2～10 億": (F["val20"] >= 2e8) & (F["val20"] < 1e9), "< 2 億": F["val20"] < 2e8},
+        "20 天走勢": {"20 天漲": F["r20"] > 0, "20 天跌": F["r20"] <= 0},
+    }
+    try:
+        R = dt_ratio()
+        if np.isfinite(R).sum() > 1e5:
+            L["當沖比"] = {"< 20%": R < 0.2, "20～40%": (R >= 0.2) & (R < 0.4), "≥ 40%": R >= 0.4}
+    except Exception as e:  # noqa: BLE001
+        print("當沖比讀不到：", repr(e)[:120])
+    try:
+        M = margin_bal()
+        if np.isfinite(M).sum() > 1e5:
+            with np.errstate(invalid="ignore", divide="ignore"):
+                ch = M / _shift(M, 5) - 1
+            L["融資 5 天"] = {"增 ≥ 5%": ch >= 0.05, "減 ≥ 5%": ch <= -0.05, "持平": (ch > -0.05) & (ch < 0.05)}
+    except Exception as e:  # noqa: BLE001
+        print("融資讀不到：", repr(e)[:120])
+    return {g: {k: b(v) for k, v in cells.items()} for g, cells in L.items()}
+
+
+# ------------------------------------------------------------------ 報酬（還原價，%）
+def _returns() -> dict:
+    A, O, C, K = G["A"], G["O"], G["C"], G["K"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        Oa = O * K
+        out = {"隔天跳空": np.r_[Oa[1:], np.full((1, A.shape[1]), np.nan)] / A - 1,
+               "隔天開→收": np.r_[(C[1:] / O[1:]), np.full((1, A.shape[1]), np.nan)] - 1}
+        for h in (3, 5, 10, 20):
+            r = np.full_like(A, np.nan)
+            r[:-h] = A[h:] / Oa[1:len(A) - h + 1] - 1
+            out[f"{h} 天"] = r
+    bad = G["BAD"]
+    return {k: np.where(bad, np.nan, v * 100) for k, v in out.items()}
+
+
+def _per_date(mask, R, U):
+    """每天：事件平均、股池平均 → 超額；回傳 (日期索引, 超額, 事件平均, 筆數)"""
+    m = mask & np.isfinite(R)
+    n = m.sum(1)
+    s = np.where(m, R, 0).sum(1)
+    u = U & np.isfinite(R)
+    nu = u.sum(1)
+    su = np.where(u, R, 0).sum(1)
+    ok = (n > 0) & (nu > 20)
+    ev = np.where(ok, s / np.maximum(n, 1), np.nan)
+    ex = ev - np.where(ok, su / np.maximum(nu, 1), np.nan)
+    return ok, ex, ev, n
+
+
+def _stat(ok, ex, ev, n, sel):
+    k = ok & sel
+    x = ex[k]
+    if len(x) < 10:
+        return None
+    sd = x.std(ddof=1)
+    return {"days": int(k.sum()), "n": int(n[k].sum()), "ex": float(x.mean()), "raw": float(ev[k].mean()),
+            "t": float(x.mean() / (sd / len(x) ** 0.5)) if sd else 0.0}
+
+
+def scan(name: str) -> dict:
+    ev_def = _events()[name]
+    E = b(ev_def[1]())
+    U = N.liquid(False)
+    E = E & U
+    LY = _layers()
+    RET = _returns()
+    days = np.array(G["days"])
+    is_ = days <= IS_END
+    is_days = np.where(is_)[0]
+    half = days[is_days[len(is_days) // 2]] if len(is_days) else IS_END
+    periods = {"IS": is_, "IS1": days <= half, "IS2": (days > half) & is_, "OOS": ~is_}
+    cells = [("（不加條件）", np.ones_like(E))]
+    for g, cs in LY.items():
+        cells += [(f"{g}｜{k}", m) for k, m in cs.items()]
+    for (g1, c1), (g2, c2) in itertools.combinations(LY.items(), 2):
+        for (k1, m1), (k2, m2) in itertools.product(c1.items(), c2.items()):
+            cells.append((f"{g1}｜{k1} × {g2}｜{k2}", m1 & m2))
+    rows, passed = [], []
+    for h in HORIZONS:
+        R = RET[h]
+        for label, m in cells:
+            ok, ex, ev, n = _per_date(E & m, R, U)
+            st = {p: _stat(ok, ex, ev, n, sel) for p, sel in periods.items()}
+            a, a1, a2 = st["IS"], st["IS1"], st["IS2"]
+            row = {"h": h, "cell": label, **st}
+            if a and a1 and a2:
+                good = (a["n"] >= N_MIN and abs(a["t"]) >= T_MIN and np.sign(a1["ex"]) == np.sign(a2["ex"]) == np.sign(a["ex"])
+                        and abs(a["ex"]) >= COST_TH[h])
+                row["pass"] = bool(good)
+                if good:
+                    passed.append(row)
+            rows.append(row)
+    passed.sort(key=lambda r: -abs(r["IS"]["t"]))
+    res = {"event": name, "desc": ev_def[0], "asOf": date.today().isoformat(), "is_end": IS_END, "half": str(half),
+           "cells": len(cells), "horizons": len(HORIZONS), "scanned": len(rows), "passed": len(passed),
+           "layers": {g: list(cs) for g, cs in LY.items()}, "rows": rows}
+    OUTD.mkdir(parents=True, exist_ok=True)
+    DOCD.mkdir(parents=True, exist_ok=True)
+    (OUTD / f"{name}.json").write_text(json.dumps(res, ensure_ascii=False, separators=(",", ":"), default=float), encoding="utf-8")
+    f = lambda s: "—" if not s else f"{s['ex']:+.2f}%（t {s['t']:+.1f}、{s['n']} 筆）"  # noqa: E731
+    base = [r for r in rows if r["cell"] == "（不加條件）"]
+    L = [f"# 現象掃描：{ev_def[0]}（{name}）", "",
+         f"> `scripts/research_phenomena.py {name}`・{res['asOf']}・樣本內 ≤ {IS_END}（前後半以 {half} 切）・"
+         f"報酬＝事件 − 同日股池平均（超額，扣掉大盤 beta）・每天先平均再算 t", "",
+         f"- 掃了 **{res['scanned']} 格**（{res['cells']} 種條件 × {res['horizons']} 個時間點）→ 通過 **{res['passed']} 格**"
+         f"（樣本內 ≥ {N_MIN} 筆、|t| ≥ {T_MIN:g}、前後半同方向、超額 ≥ 成本門檻：當沖類 0.5%、波段 1.5%）",
+         "- 多重比較：隨機情況下 |t| ≥ 3 約 0.27%，掃這麼多格會有約 " + f"{res['scanned'] * 0.0027:.1f} 格是運氣；通過的還要看樣本外和八步驗證", "",
+         "## 不加條件（事件本身）", "", "| 時間點 | 樣本內超額 | 樣本內原始 | 樣本外超額 |", "|---|---|---|---|"]
+    L += [f"| {r['h']} | {f(r['IS'])} | " + ("—" if not r["IS"] else f"{r['IS']['raw']:+.2f}%") + f" | {f(r['OOS'])} |" for r in base]
+    L += ["", "## 通過的格子（依樣本內 t 排序，最多 40 格）", "",
+          "| 時間點 | 條件 | 樣本內超額 | 前半／後半 | 樣本外超額 |", "|---|---|---|---|---|"]
+    for r in passed[:40]:
+        L.append(f"| {r['h']} | {r['cell']} | {f(r['IS'])} | {r['IS1']['ex']:+.2f}%／{r['IS2']['ex']:+.2f}% | {f(r['OOS'])} |")
+    if not passed:
+        L.append("| — | 沒有格子通過 | | | |")
+    (DOCD / f"{name}.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    print("\n".join(L[:20 + len(base) + min(40, len(passed))]), flush=True)
+    return res
+
+
+def main():
+    ev = _events()
+    a = [x for x in sys.argv[1:] if not x.startswith("-")]
+    if not a or a == ["list"]:
+        for k, v in ev.items():
+            print(k, "：", v[0])
+        return
+    names = list(ev) if a == ["all"] else a
+    for n in names:
+        if n not in ev:
+            print("沒有這個事件：", n)
+            continue
+        print("=" * 20, n, flush=True)
+        scan(n)
+
+
+if __name__ == "__main__":
+    main()
