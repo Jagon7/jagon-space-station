@@ -322,6 +322,20 @@ def build_flow_validation():
     (ROOT / "public" / "data" / "flow-validation.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+def build_preopen_journal():
+    """恐慌開盤／連跌開低實際結果（營運寫的 data/strategy/preopen_journal.json）→ public/data/preopen_journal.json，照原樣複製；
+    還沒有這個檔就寫空的，頁面顯示「還沒有資料」"""
+    src = DATA_DIR / "strategy" / "preopen_journal.json"
+    out = ROOT / "public" / "data"
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        doc = json.loads(src.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        doc = {"days": [], "missing": True}
+    (out / "preopen_journal.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"開盤前實際結果：{len(doc.get('days') or [])} 天" + ("（還沒有 data/strategy/preopen_journal.json）" if doc.get("missing") else "") + " → public/data/preopen_journal.json")
+
+
 if __name__ == "__main__":
     build_flow_validation()
     build_etf_views.build()
@@ -354,5 +368,6 @@ if __name__ == "__main__":
     build_scorecard.build(DATA_DIR, ROOT / "public" / "data")
     build_bottom.build(DATA_DIR, ROOT / "public" / "data")
     build_dt_extra.build(DATA_DIR, ROOT / "public" / "data")
+    build_preopen_journal()
     build_dual_momentum.build(DATA_DIR, ROOT / "public" / "data")
     build_home.build(DATA_DIR, ROOT / "public" / "data")

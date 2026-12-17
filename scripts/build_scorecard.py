@@ -17,8 +17,8 @@ from pathlib import Path
 
 from build_strategy import TPE, _load
 
-ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "dtFade", "txMomo", "txRebound", "bottom"]
-DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust"}
+ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "dtFade", "txMomo", "txRebound", "bottom"]
+DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria"}
 
 
 def _r(x, n=2):
