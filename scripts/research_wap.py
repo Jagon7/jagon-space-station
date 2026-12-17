@@ -44,6 +44,7 @@ COST = costs.cost("stock_daytrade") * 100 if hasattr(costs, "cost") else 0.23
 
 def fetch_inst(days: list, codes: set) -> dict:
     import fetch_t86_hist as F
+    OUTD.mkdir(parents=True, exist_ok=True)
     p = OUTD / "inst.json"
     have = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     todo = [d for d in days if d not in have]
