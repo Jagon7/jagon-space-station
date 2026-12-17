@@ -19,6 +19,8 @@ from build_strategy import TPE, _load
 
 ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "dtFade", "txMomo", "txRebound", "bottom"]
 DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria"}
+# strategy_notes.json 還沒收錄的策略，先用 registry 的名稱、判定、上線狀態（結論、停損等等標「不知道」）
+REG_ID = {"euphoria": "dt_euphoria"}
 
 
 def alerts(data_dir: Path) -> dict:
@@ -84,9 +86,13 @@ def build(data_dir: Path, public_dir: Path):
     lu = _load(data_dir / "strategy" / "limitup_lock.json", {}) or {}
     import daytrade_lab as lab
     al = alerts(data_dir)
+    regi = (_load(data_dir / "research" / "registry.json", {}) or {}).get("items") or {}
     rows = []
     for k in ORDER:
         v, n = sc.get(k), notes.get(k)
+        if v and not n and (x := regi.get(REG_ID.get(k, ""))):
+            n = {"name": x.get("name") or v.get("name") or k, "kind": "dt" if k in DT else "sw", "verdict": x.get("verdict") or "—",
+                 "conclusion": f"{x.get('live') or '未上線'}。研究的策略說明（strategy_notes.json）還沒收錄這個策略，結論、停損、優化點：不知道（見 {x.get('doc') or '研究報告'}）"}
         if not v or not n:
             continue
         t = v.get("trades") or {}
