@@ -334,6 +334,12 @@ def main():
     out.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     shutil.copy(out, DATA / "flow" / "latest.json")
     log(f"收盤：{out}")
+    if flow.pre is not None:   # 恐慌開盤、連跌開低的候選和結果 → data/strategy/preopen_journal.json（給網站）
+        try:
+            j = flow.pre.save_journal(doc["date"])
+            log(f"開盤前試撮紀錄：恐慌 {j['nPanic']} 檔、連跌 {j['nMc']} 檔、成交 {j['nFilled']} 檔（{j['panicWhy']}）")
+        except Exception as e:  # noqa: BLE001
+            log(f"開盤前試撮紀錄寫入失敗：{e}")
     return 0
 
 
