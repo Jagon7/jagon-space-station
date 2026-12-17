@@ -1190,7 +1190,7 @@
    "oosSharpe": 1.2261514711640091,
    "script": "scripts/research_nh_lowdt.py",
    "doc": "docs/research/sw_nh_lowdt.md",
-   "live": "未上線（研究）",
+   "live": "小量試行（2026-12-17 使用者同意，停損 −12%；推播交給營運）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
