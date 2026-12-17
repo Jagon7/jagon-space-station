@@ -1175,6 +1175,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_nh_lowdt": {
+   "name": "大型低當沖比股創 60 日新高（抱 20 天）",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-17",
+   "sharpe": 0.9795230196157052,
+   "ann": 18.821506404713027,
+   "mdd": -41.44048450194148,
+   "n": 786,
+   "oosSharpe": 1.2261514711640091,
+   "script": "scripts/research_nh_lowdt.py",
+   "doc": "docs/research/sw_nh_lowdt.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
