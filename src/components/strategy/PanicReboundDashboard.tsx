@@ -60,6 +60,70 @@ function Table({ rows, kind }: { rows: Row[]; kind: "panic" | "mc" }) {
   );
 }
 
+type JRow = { strat: string; code: string; name: string; limit: number | null; open: number | null; filled: boolean | null; exit: number | null;
+  exitRule: string | null; retPct: number | null; score: number | null; ev: number | null };
+type JDay = { date: string; panicTriggered: boolean | null; panicWhy: string | null; nFilled: number | null; avgRetPct: number | null; rows: JRow[] };
+const STRAT: Record<string, string> = { panic: "恐慌開盤", mcpre: "連跌開低" };
+const tone = (v: number | null | undefined) => (v == null || v === 0 ? "text-slate-300" : v > 0 ? "text-[#f05252]" : "text-[#22c55e]");
+
+function Journal() {
+  const { data, error } = useStaticJson<{ days: JDay[]; missing?: boolean }>("preopen_journal.json");
+  const days = data?.days ?? [];
+  return (
+    <section className="mb-6">
+      <h2 className="mb-1 text-base font-semibold text-white">每天實際結果</h2>
+      <p className="mb-3 text-xs leading-relaxed text-[#8b97ab]">開盤價 ≤ 限價才算成交；出場價、出場規則、報酬照營運每天的紀錄（preopen_journal.json）。</p>
+      {!data ? <div className="text-xs text-[#7c8aa0]">{error ? "資料載入失敗" : "載入中…"}</div>
+        : !days.length ? <div className="text-xs text-[#7c8aa0]">還沒有資料{data.missing ? "（營運的實際結果紀錄還沒產生）" : ""}。</div>
+        : (
+          <div className="space-y-4">
+            {days.map((d) => (
+              <div key={d.date} className="rounded-xl border border-[#243247] bg-[#0d1220] p-4">
+                <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#8b97ab]">
+                  <span className="text-sm font-semibold text-white">{md(d.date)}</span>
+                  <span>恐慌開盤：<b className="text-slate-300">{d.panicTriggered == null ? "不知道" : d.panicTriggered ? "觸發" : "沒觸發"}</b>{d.panicWhy ? `（${d.panicWhy}）` : ""}</span>
+                  <span>成交 <b className="font-mono text-slate-300">{d.nFilled ?? "—"}</b> 筆</span>
+                  <span>平均 <b className={`font-mono ${tone(d.avgRetPct)}`}>{d.avgRetPct == null ? "—" : sg(d.avgRetPct, 2)}</b></span>
+                </div>
+                {d.rows?.length ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs [&_td]:px-2 [&_th]:px-2 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:first-child]:pl-0 [&_th:first-child]:pl-0">
+                      <thead className="text-[#7c8aa0]">
+                        <tr className="border-b border-[#243247]">
+                          <th className="py-1.5 text-left font-normal">策略</th><th className="text-left font-normal">股票</th>
+                          <th className="text-right font-normal">分數</th><th className="text-right font-normal">預期每筆</th>
+                          <th className="text-right font-normal">限價</th><th className="text-right font-normal">開盤</th>
+                          <th className="text-right font-normal">成交？</th><th className="text-right font-normal">出場</th>
+                          <th className="text-left font-normal">出場規則</th><th className="text-right font-normal">報酬</th>
+                        </tr>
+                      </thead>
+                      <tbody className="font-mono">
+                        {d.rows.map((r) => (
+                          <tr key={`${r.strat}-${r.code}`} className="border-b border-[#1a2336]">
+                            <td className="py-1.5 font-sans text-[#8b97ab]">{STRAT[r.strat] ?? r.strat}</td>
+                            <td className="font-sans"><span className="text-slate-200">{r.name}</span><span className="ml-1.5 text-[#8b97ab]">{r.code}</span></td>
+                            <td className="text-right text-slate-300">{sc(r.score)}</td>
+                            <td className="text-right text-slate-300">{r.ev == null ? "不知道" : sg(r.ev, 2)}</td>
+                            <td className="text-right text-slate-300">{r.limit ?? "—"}</td>
+                            <td className="text-right text-slate-300">{r.open ?? "—"}</td>
+                            <td className={`text-right ${r.filled ? "text-[#f05252]" : "text-[#8b97ab]"}`}>{r.filled == null ? "—" : r.filled ? "成交" : "沒成交"}</td>
+                            <td className="text-right text-slate-300">{r.exit ?? "—"}</td>
+                            <td className="font-sans text-[#8b97ab]">{r.exitRule ?? "—"}</td>
+                            <td className={`text-right ${tone(r.retPct)}`}>{r.retPct == null ? "—" : sg(r.retPct, 2)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : <div className="text-xs text-[#7c8aa0]">當天沒有名單。</div>}
+              </div>
+            ))}
+          </div>
+        )}
+    </section>
+  );
+}
+
 export default function PanicReboundDashboard() {
   const { data, error } = useStaticJson<Data>("panic_rebound.json");
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
@@ -100,6 +164,8 @@ export default function PanicReboundDashboard() {
         ) : <span className="text-xs text-[#7c8aa0]">明天 0 檔：沒有近 3 天跌 ≥ {pre.params?.drop ?? "—"}% 的股票。</span>}
         <div className="mt-2"><BtLine b={data.bt.mcpre} label="連跌開低" /></div>
       </section>
+
+      <Journal />
 
       <section className="mb-6">
         <h2 className="mb-1 text-base font-semibold text-white">每天開盤前的紀錄</h2>
