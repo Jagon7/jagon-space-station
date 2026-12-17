@@ -11,7 +11,7 @@
   分層：紅 K／黑 K、量 ≥ 1.5 倍、大盤在季線上／下、20 天跌 ≥ 20%、下影 ≥ 3 倍實體
   樣本內 ≤ 2019-12-31、之後樣本外
   策略（八步驗證）：錘子線隔天開盤買、抱 H 天、最多 10 檔等權（sw_sim），下影長的優先
-用法：python scripts/research_hammer.py [scan|sop]（不給＝兩個都跑）
+用法：python scripts/research_hammer.py [scan|sop|deep]（不給＝全部跑）
 """
 from __future__ import annotations
 
@@ -96,14 +96,15 @@ def scan():
         row = {"h": h}
         for pn, lo, hi in periods:
             row[pn] = {"錘子線": daily_stats(ham, R, lo, hi), "對照（下跌、非錘子）": daily_stats(ctrl, R, lo, hi),
-                       **{k: daily_stats(ham & m, R, lo, hi) for k, m in layers.items()}}
+                       **{k: daily_stats(ham & m, R, lo, hi) for k, m in layers.items()},
+                       **{"對照｜" + k: daily_stats(ctrl & m, R, lo, hi) for k, m in layers.items() if k.startswith("抄底")}}
         res["rows"].append(row)
         print(h, {pn: (row[pn]["錘子線"] or {}).get("avg") for pn, *_ in periods}, flush=True)
     OUT.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     f = lambda c: "—" if not c else f"{c['avg']:+.2f}%（t {c['t']:+.1f}、{c['n']} 筆）"  # noqa: E731
     L = ["# 錘子線現象掃描（個股、下跌趨勢後）", "",
          f"> `scripts/research_hammer.py scan`・Yahoo 還原日線・樣本內 ≤ {IS_END}・隔天開盤買到第 h 天收盤，不扣成本（波段來回成本約 0.47%）・每天先平均再算 t", ""]
-    keys = ["錘子線", "對照（下跌、非錘子）"] + list(layers)
+    keys = ["錘子線", "對照（下跌、非錘子）"] + list(layers) + ["對照｜" + k for k in layers if k.startswith("抄底")]
     for row in res["rows"]:
         L += [f"## 持有 {row['h']} 天", "", "| 組別 | 樣本內 | 樣本外 |", "|---|---|---|"]
         L += [f"| {k} | {f(row['樣本內'].get(k))} | {f(row['樣本外'].get(k))} |" for k in keys]
@@ -139,6 +140,50 @@ SPEC = Spec(
     script="scripts/research_hammer.py", live="未上線（研究）", oos_clean=True)
 
 
+SPEC_DEEP = Spec(
+    id="sw_hammer_deep", name="大盤深跌時的個股錘子線（抄底，抱 20 天）", kind="swing",
+    idea="加權指數距 60 日高點跌 ≥ dd（大盤深跌、bottom_watch 的抄底區）時，個股出現錘子線（下跌後長下影、實體在上、幾乎沒上影）→ 隔天開盤買、抱 H 天。",
+    economics="誰虧錢給你：大盤恐慌時被迫賣出的人（融資斷頭、停損、贖回），錘子線代表當天低檔有人承接、賣壓被吸收。"
+              "為什麼沒被套利掉：深跌時大家不敢接、資金有限；訊號一年只集中在幾波大跌，報酬不平均。"
+              "什麼情況會失效：空頭還沒走完（再破底）；只是大盤 beta（跟沒錘子線的股票一樣漲）。",
+    hypothesis="大盤深跌時個股錘子線＝恐慌賣壓被承接，之後反彈比一般下跌股強",
+    universe=SPEC.universe, entry="t 收盤：加權距 60 日高點跌 ≥ dd、個股下跌趨勢＋錘子線 → t+1 開盤買；下影長的優先；最多 10 檔",
+    exit="持有 H 個交易日、第 H 天收盤賣", stop="不設停損（−8% 當變體）", sizing="10 個等權格子、複利",
+    execution="收盤確認、隔天開盤成交", start="2012-01-02", is_end=IS_END, params={"H": 20, "dd": 0.12},
+    grid={"H": [10, 20, 40], "dd": [0.10, 0.12, 0.15]}, cost="stock_swing", capital_note="10 格等權、複利",
+    data=SPEC.data, script="scripts/research_hammer.py", live="未上線（研究）",
+    oos_clean=False, notes=["分層（大盤深跌 ≥ 12%）是看過現象掃描全期結果才選的，樣本外不乾淨"])
+
+
+def tw_dd():
+    tw = G["TW"]
+    hi60 = np.array([np.nanmax(tw[max(0, i - 59):i + 1]) for i in range(len(tw))])
+    return tw / hi60 - 1
+
+
+def run_deep(p, cost_mult=1.0, seed=None, stop=None, ctrl=False):
+    ham, base, _ = masks()
+    gate = tw_dd() <= -p["dd"]
+    sig = (base & ~ham) if ctrl else ham
+    with np.errstate(invalid="ignore", divide="ignore"):
+        body = np.abs(G["C"] - G["O"])
+        score = np.nan_to_num((np.minimum(G["O"], G["C"]) - G["L"]) / np.maximum(body, 0.01 * G["C"]))
+    return N.sw_sim(sig & gate[:, None], score, H=p["H"], N=10, cost_mult=cost_mult, start=SPEC_DEEP.start, seed=seed, stop=stop)
+
+
+def sop_deep():
+    p = SPEC_DEEP.params
+    mc = N.quick(run_deep(p, ctrl=True), "對照：深跌時下跌非錘子")
+    m8 = N.quick(run_deep(p, stop=0.08), "停損 −8%")
+    f = lambda m: f"夏普 {m.get('sharpe') or 0:.2f}、每筆 {(m.get('trades') or {}).get('avg') or 0:+.2f}%、DD {m.get('mdd') or 0:.1f}%"  # noqa: E731
+    texts = {"conclusion": "（見 docs/research/hammer_scan.md 抄底分層與下方驗證）",
+             "opt": [("持有天數 H、深跌門檻 dd（已測）", "見第 5 步"), ("對照：同樣深跌時、下跌但沒錘子線的股票（已測）", f(mc)),
+                     ("停損 −8%（已測）", f(m8)), ("錘子線低點停損", "未測"), ("量 ≥ 1.5 倍、黑 K 分層", "見 hammer_scan.md")],
+             "app": "研究中，不上線。若有效可接在 bottom_watch 的抄底區推播（交給營運）。"}
+    N.main_for(SPEC_DEEP, run_deep, texts, N.data_check_px,
+               "只有現在還掛牌的股票（沒有下市股資料）→ 深跌時弱勢股下市的會被漏掉，存活者偏差在抄底策略特別嚴重，實際會比回測差")
+
+
 def run(p, cost_mult=1.0, seed=None, stop=None):
     ham, _, _ = masks()
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -165,3 +210,5 @@ if __name__ == "__main__":
         scan()
     if not a or "sop" in a:
         sop()
+    if not a or "deep" in a:
+        sop_deep()
