@@ -757,6 +757,8 @@ def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     dal = tv.get("dtAlert") or []
     SS, ctx = _scorer(nxt) if nxt else (None, None)
     dal, d_low = _rank(SS, ctx, "dtFade", dal)   # 順位＝因子分數；低於門檻的不推
+    if eve:
+        _pv("dtFade", dal, d_low)
     m.section("高當沖比＋開高走低", f"{len(dal)} 檔" + (f"・低分不推 {len(d_low)}" if d_low else ""))
     fp = (tv.get("params") or {}).get("dtFade") or {}
     g_lo, g_hi = fp.get("gapMin", -99), fp.get("gapMax", 99)
@@ -1108,6 +1110,39 @@ def _scorer(day: str):
         return None, None
 
 
+DT_PREVIEW: dict | None = None   # 明日預覽時收集各策略候選 → data/strategy/dt_preview.json（網站讀，順序跟推播一樣）
+PV_KEYS = ("close", "chg", "ret", "stop", "stopCap", "limit", "lo", "hi", "openLo", "openHi", "star", "starWhy", "tier", "rank",
+           "group", "leaderName", "drop3", "marginChg3", "main", "top1", "dt", "turnover", "gapMax", "hiLo", "hiHi")
+
+
+def _pv(strat: str, shown: list, low: list = (), SS=None, ctx=None):
+    """明日預覽：把這個策略推播的候選（順序同推播）＋低於門檻沒推的記進 DT_PREVIEW"""
+    if DT_PREVIEW is None:
+        return
+    rows = []
+    for c, below in [(c, False) for c in shown] + [(c, True) for c in low]:
+        r = c.get("_score")
+        if r is None and SS is not None and ctx is not None:
+            try:
+                r = SS.score(strat, c["code"], ctx)
+            except Exception:  # noqa: BLE001
+                r = None
+        sc = r.get("score") if r else None
+        ev = None
+        if sc is not None:
+            try:
+                import research_strat_ev
+                ev = research_strat_ev.lookup(_ev_doc(), strat, int(sc))
+            except Exception:  # noqa: BLE001
+                ev = None
+        row = {"code": c.get("code"), "name": c.get("name"), "score": sc, "scoreRange": [r.get("lo"), r.get("hi")] if r else None,
+               "scoreStatus": (r.get("status") if r else None), "belowThreshold": below, "scoreWhy": _scwhy(c) if c.get("_score") else "",
+               "ev": ev}
+        row.update({k: c[k] for k in PV_KEYS if k in c and isinstance(c[k], (int, float, str, bool, type(None)))})
+        rows.append(row)
+    DT_PREVIEW["strats"][strat] = rows
+
+
 def _rank(SS, ctx, strat: str, cands: list, extra=None) -> tuple[list, list]:
     if not SS or not cands:
         return list(cands), []
@@ -1273,7 +1308,23 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
     if today in state["sent"] and not force:
         print("今天的明日預覽已發過")
         return 0
+    global DT_PREVIEW
+    DT_PREVIEW = {"strats": {}}
+
     def _mcpre():
+        try:   # 網站用：連跌開低名單（順序同 margincall_pre.card：分數上限高→低、🅰 先、跌幅）
+            import margincall_pre
+            import strat_score as SS_
+            mc = margincall_pre._load(margincall_pre.OUT, {}) or {}
+            if mc.get("next") == today and mc.get("ready"):
+                ctx_ = SS_.Ctx(today)
+                cs = [dict(z) for z in mc.get("cand") or []]
+                for z in cs:
+                    z["_score"] = SS_.score("mcpre", z["code"], ctx_)
+                cs.sort(key=lambda z: (-(z.get("_score") or {}).get("hi", 0), z["tier"] != "A", z["drop3"]))
+                _pv("mcpre", [z for z in cs if (z["_score"] or {}).get("status") != "no"], [z for z in cs if (z["_score"] or {}).get("status") == "no"])
+        except Exception as e:  # noqa: BLE001
+            print(f"連跌開低預覽資料失敗：{e}")
         try:   # 連跌後開低搶反彈（開盤前掛單版，試行）：前一晚給名單、明早開盤前掛限價（scripts/margincall_pre.py）
             import margincall_pre
             mc = margincall_pre._load(margincall_pre.OUT, {}) or {}
@@ -1290,6 +1341,19 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
     for k in sorted(sends, key=lambda k: min(o.index(x) if x in o else len(o) for x in grp[k])):
         sends[k]()
     theme_ignite_alert(dry, force=force)
+    if not dry:
+        try:
+            o = _dt_order()
+            doc = {"asof": last, "next": today, "updatedAt": now.isoformat(timespec="minutes"), "order": o,
+                   "note": "當沖明日預覽的候選（順序同 Telegram 推播；strats 依 order 排，各策略內依因子分數）。belowThreshold＝分數低於門檻、推播沒列；"
+                           "ev＝研究的預期每筆報酬 %（扣成本，data/research/strat_ev.json）；明早 08:30 正式版會依美股與最新公告更新",
+                   "strats": {k: DT_PREVIEW["strats"][k] for k in _by_order(DT_PREVIEW["strats"])}}
+            path = ROOT / "data" / "strategy" / "dt_preview.json"
+            path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+            print(f"明日預覽資料：{path}（{', '.join(f'{k} {len(v)}' for k, v in doc['strats'].items())}）")
+        except Exception as e:  # noqa: BLE001
+            print(f"明日預覽資料寫入失敗：{e}")
+    DT_PREVIEW = None
     if not dry and not force:
         state["sent"] = sorted(set(state["sent"]) | {today})[-60:]
         DT_EVE_STATE.parent.mkdir(parents=True, exist_ok=True)
@@ -1361,6 +1425,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if not eve:
         euphoria_hint(m, ctx)
     cand, low = _rank(SS, ctx, "g85", cand)   # 順位＝因子分數高→低（同分先 ★、再看成交排名）；低於門檻的今天不推
+    if eve:
+        _pv("g85", cand, low)
     nstar = sum(1 for c in cand if c.get("star"))
     blocks: dict[str, list] = {}   # 各策略一段，最後照 strat_ev.json 的 order.daytrade 排（2026-12-17 起）
 
@@ -1398,6 +1464,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     gw = load("group_weak.json", {}) or {}
     gwc = (gw.get("cand") or []) if gw.get("next") == today.isoformat() else []   # 2026-12-12 修：原本 a or b if c else d 會用到舊名單
     gwc, gw_low = _rank(SS, ctx, "gWeak", gwc)
+    if eve and gw.get("next") == today.isoformat():
+        _pv("gWeak", gwc, gw_low)
     if gwc or gw_low:
         m.section("空族群弱勢（另一個策略）", f"{len(gwc)} 檔" + (f"・低分不推 {len(gw_low)}" if gw_low else ""))
         gp = (load_data("strategy/daytrade_params.json", {}) or {}).get("current", {}).get("gWeak") or {}
@@ -1424,6 +1492,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     ex = load("exhaust.json", {}) or {}
     exc = (ex.get("cand") or []) if ex.get("next") == today.isoformat() else []
     exc, ex_low = _rank(SS, ctx, "exhaust", exc)   # 低於門檻的盤中也不盯（exhaust_live.py 同一套評分）
+    if eve and ex.get("next") == today.isoformat():
+        _pv("exhaust", exc, ex_low)
     if exc or ex_low:
         bt = (ex.get("backtest") or {}).get("all") or {}
         m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", f"監看 {len(exc)} 檔" + (f"・低分不盯 {len(ex_low)}" if ex_low else ""))
@@ -1454,6 +1524,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     luc = (lu.get("cand") or []) if lu.get("next") == today.isoformat() and lu.get("ready") else []
     if luc:
         luc, _ = _rank(SS, ctx, "luLock", luc)   # 只排序（低分組也還賺，不設門檻）
+        if eve:
+            _pv("luLock", luc)
         lp = lu.get("params") or {}
         bt = lu.get("backtest") or {}
         m.section("漲停隔日黑K（一家主鎖，開盤才判斷）", f"{len(luc)} 檔")
