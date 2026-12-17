@@ -118,7 +118,8 @@ def save(out: dict, md: str) -> Path:
     except (OSError, ValueError):
         reg = {"items": {}}
     t = full.get("trades") or {}
-    reg["items"][sp["id"]] = {"name": sp["name"], "kind": sp["kind"], "verdict": out["gate"]["verdict"], "date": date.today().isoformat(),
+    keep = {k: v for k, v in (reg["items"].get(sp["id"]) or {}).items() if k == "alert"}  # 使用者決定的狀態註記（例：偏離中、部位減半），重跑不洗掉
+    reg["items"][sp["id"]] = {**keep, "name": sp["name"], "kind": sp["kind"], "verdict": out["gate"]["verdict"], "date": date.today().isoformat(),
                               "sharpe": full.get("sharpe"), "ann": annual(full), "mdd": full.get("mdd"), "n": t.get("n"),
                               "oosSharpe": (out["steps"].get("oos") or {}).get("sharpe"), "script": sp["script"], "doc": f"docs/research/{sp['id']}.md",
                               "live": sp["live"] or "未上線", "gate": GATE}

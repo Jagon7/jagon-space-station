@@ -325,7 +325,7 @@ P0 = SC.params()
 JOBS = {
     "g85": (_dt_spec("live_g85", "85g 開高走低（當沖空）", "前一天漲停或 5 日漲 ≥ run5%、成交金額前 top 名、離 20 日線 < extMax%；隔天開高 gapLo～gapHi%",
                      P0["g85"], {"top": [20, 30, 50], "run5": [6.0, 8.0, 10.0], "gapHi": [2.0, 3.0, 5.0], "extMax": [15.0, 20.0, 30.0]},
-                     "2019-12-31", live="上線（daytrade 推播，Telegram）", hyp="短線急漲股隔天開高，散戶追價、主力趁開高出貨，盤中容易走低"), dt_run("g85"), False),
+                     "2019-12-31", live="上線・部位減半（daytrade 推播，Telegram）", hyp="短線急漲股隔天開高，散戶追價、主力趁開高出貨，盤中容易走低"), dt_run("g85"), False),
     "dtFade": (_dt_spec("live_dtfade", "高當沖比＋開高走低（當沖空）", "當沖比 ≥ dtMin%、收黑K、漲幅 ≥ minRet%、成交 ≥ minVal 億；隔天開高 gapMin～gapMax%",
                         P0["dtFade"], {"dtMin": [60.0, 70.0, 80.0], "gapMax": [2.0, 3.0, 5.0]}, "2020-06-30", start="2014-01-01",
                         data=DT_DATA + ["data/research/dt_hist（當沖量 2014 起）"], live="上線（daytrade 推播）",
@@ -362,7 +362,7 @@ JOBS = {
                    exit="持有 hold 個交易日", stop="不設停損", sizing="每個族群 1 單位", execution="訊號日收盤成交",
                    data=["data/research/yahoo_adj", "theme_groups（現在的族群成分）"], start="2012-01-01", is_end="2019-12-31",
                    params={"hold": 120}, grid={"hold": [60, 90, 120]}, cost="stock_swing", capital_note="每個族群 1 單位，本金＝同時持有 p90 × 1 單位",
-                   live="上線（族群點火推播）", script="scripts/research_live_sop.py", oos_clean=False), sw_run("theme", index=True), True),
+                   live="上線・部位減半（族群點火推播）", script="scripts/research_live_sop.py", oos_clean=False), sw_run("theme", index=True), True),
     "bottom": (Spec(id="live_bottom", name="底部訊號（加權指數 20 天）", kind="asset", hypothesis="深跌後美股大漲或 VIX 回落＝恐慌結束，指數短線反彈",
                     universe="加權指數（實際用 0050 或台指期）", entry="深跌＋美股大漲，或深跌＋VIX 回落＋止跌 → 當天收盤買", exit="持有 hold 個交易日",
                     stop="不設停損", sizing="1 單位", execution="訊號日收盤成交；成本 0.1%", data=["data/research/bottom.json（2005 起）", "data/research/yahoo/_TWII.json"],
