@@ -7,7 +7,7 @@
 
 流程（寫死）：
   1 事件 EVENTS[名稱]：第 t 天收盤後才知道的條件（只用當時已知的資料）
-  2 報酬（還原價）：隔天跳空（t 收→t+1 開）、隔天開→收（＝持有 1 天）、t+1 開買到 t+h 收（h＝3、5、10、20）
+  2 報酬（還原價）：隔天跳空（t 收→t+1 開；收在漲跌停的不算，因為收盤成交不到）、隔天開→收（＝持有 1 天）、t+1 開買到 t+h 收（h＝3、5、10、20）
   3 對照：同一天整個股池（20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元）的平均 → 超額＝事件 − 股池（扣掉大盤 beta，錘子線的教訓）
      每天先平均再跨日算 t（同一天的股票會一起漲跌）
   4 分層：單層每一組＋任兩層交叉；每層各組互補，所以「反過來」自動一起比；「不加條件」＝第 0 列
@@ -176,7 +176,13 @@ def _returns() -> dict:
             r[:-h] = A[h:] / Oa[1:len(A) - h + 1] - 1
             out[f"{h} 天"] = r
     bad = G["BAD"]
-    return {k: np.where(bad, np.nan, v * 100) for k, v in out.items()}
+    out = {k: np.where(bad, np.nan, v * 100) for k, v in out.items()}
+    # 隔天跳空要在 t 收盤成交：收漲停買不到、收跌停空不到 → 這些股票不算（2026-12-17：漲跌停事件的跳空 t 25～46 是做不到的假訊號）
+    F = N.feats()
+    with np.errstate(invalid="ignore"):
+        at_limit = b((C >= F["lu"]) | (C <= F["ld"]))
+    out["隔天跳空"] = np.where(at_limit, np.nan, out["隔天跳空"])
+    return out
 
 
 def _per_date(mask, R, U):
