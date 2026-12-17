@@ -34,6 +34,7 @@ const navItems: NavItem[] = [
       { label: "CB 詢圈偵察", href: "/cb-watch" },
       { label: "主動ETF停損監控", href: "/active-stop" },
       { label: "除權息黑K", href: "/exdiv" },
+      { label: "動能輪動", href: "/momo-rotation" },
     ],
   },
   {
@@ -42,6 +43,8 @@ const navItems: NavItem[] = [
       { label: "散戶擁擠力竭", href: "/turnover" },
       { label: "85g 當沖策略", href: "/85g" },
       { label: "空族群弱勢", href: "/group-weak" },
+      { label: "漲停隔日黑K", href: "/limitup-lock" },
+      { label: "恐慌開盤／連跌開低", href: "/panic-rebound" },
       { label: "台指期當沖", href: "/tx-daytrade" },
     ],
   },
