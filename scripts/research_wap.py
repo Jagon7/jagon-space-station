@@ -197,6 +197,7 @@ def main():
                 f"{cell[p]['n']}／{f2(cell[p]['avg'], '{:+.2f}%')}／{f2(cell[p]['t'])}／{f2(cell[p]['win'], '{:.0f}%')}" for p in ("IS", "OOS")) + " |")
         L.append("")
     L += phase2(rows, days, inst, cut)
+    L += phase3(rows, days, inst, cut)
     DOC.write_text("\n".join(L), encoding="utf-8")
     print("\n".join(L))
 
@@ -263,6 +264,48 @@ def phase2(rows, days, inst, cut) -> list:
             "、".join(f"{f} {f2(auc([r[f] * sg for r in X], [r[key] * sg >= 20 for r in X]))}"
                      for f in ("bigZ", "tstat") for X in ([r for r in R if r["d"] >= cut],))
             for who, key in (("外資", "fPct"), ("投信", "tPct")) for side, sg in (("大買", 1), ("大賣", -1))), ""]
+    return L
+
+
+def phase3(rows, days, inst, cut) -> list:
+    """第三階段（2026-12-17 使用者選「乙」：盤中「疑似投信連續買／賣」參考名單，只當參考、不是交易訊號）
+    規則（事先寫死）：判斷時點的 tstat（每 5 分鐘失衡的 t 值＝方向穩定度）；門檻＝樣本內 |tstat| 90 分位；
+      每天買方取 tstat 最大的前 K 檔、賣方取最小的前 K 檔（都要超過門檻），K＝5、10
+    命中率：當天投信淨買（賣）超 ≥ 10%／≥ 20% 成交股數、當天投信淨買（賣）方向對、明天投信方向對；附全體基準率"""
+    di = {d: i for i, d in enumerate(days)}
+    L = ["", "## 第三階段：盤中「疑似投信連續買／賣」參考名單（tstat 排名）", "",
+         "- 每天前 100 大成交股裡，tstat（方向穩定度）超過樣本內 |tstat| 90 分位的，買方取最大的前 K 檔、賣方取最小的前 K 檔。",
+         "- 命中率＝名單裡當天投信真的大買（賣）的比例；基準＝同時點全部股票的比例（不挑的話會猜中多少）。", "",
+         "| 時點 | 門檻 | 方向 | K | 期間 | 名單筆數 | 平均每天幾檔 | 當天 ≥10%（基準） | 當天 ≥20%（基準） | 當天方向對（基準） | 明天方向對（基準） |",
+         "|---|---|---|---|---|---|---|---|---|---|---|"]
+    pct = lambda xs: f"{sum(xs) / len(xs) * 100:.0f}%" if xs else "—"  # noqa: E731
+    for T in T_BARS:
+        R = [r for r in rows if r["T"] == T]
+        thr = float(np.quantile([abs(r["tstat"]) for r in R if r["d"] < cut], 0.9)) if R else 0.0
+        for side, sg in (("買", 1), ("賣", -1)):
+            for K in (5, 10):
+                for p in ("IS", "OOS"):
+                    X = [r for r in R if (r["d"] < cut) == (p == "IS")]
+                    byd = {}
+                    for r in X:
+                        byd.setdefault(r["d"], []).append(r)
+                    pick = []
+                    for d, rs in byd.items():
+                        rs = sorted([r for r in rs if r["tstat"] * sg > thr], key=lambda r: -r["tstat"] * sg)[:K]
+                        pick += rs
+
+                    def nxt(r):
+                        i = di.get(r["d"])
+                        if i is None or i + 1 >= len(days):
+                            return None
+                        lab = (inst.get(days[i + 1]) or {}).get(r["c"])
+                        return None if not lab else (lab[1] * sg > 0)
+                    def stats(Y):
+                        nx = [x for x in (nxt(r) for r in Y) if x is not None]
+                        return ([r["tPct"] * sg >= 10 for r in Y], [r["tPct"] * sg >= 20 for r in Y], [r["tPct"] * sg > 0 for r in Y], nx)
+                    a, b = stats(pick), stats(X)
+                    L.append(f"| {T} | {thr:.2f} | {side} | {K} | {'樣本內' if p == 'IS' else '樣本外'} | {len(pick)} | {len(pick) / max(1, len(byd)):.1f} | "
+                             + " | ".join(f"{pct(x)}（{pct(y)}）" for x, y in zip(a, b)) + " |")
     return L
 
 
