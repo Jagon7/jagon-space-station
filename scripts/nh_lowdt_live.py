@@ -160,11 +160,11 @@ def step(state: dict, d: str, q: dict, ti: int, sig) -> dict:
     ev = {"date": d, "filled": [], "sold": [], "skipped": []}
     pend = state.get("pending") or {}
     if pend.get("for") == d and pend.get("buy"):
-        tot = state["cash"] + sum(p["val"] for p in state["pos"].values())
+        tot = state["cash"] + sum(p["val"] for p in state["hold"].values())
         for c in pend["buy"]:
-            if len(state["pos"]) >= N:
+            if len(state["hold"]) >= N:
                 break
-            if c in state["pos"]:
+            if c in state["hold"]:
                 continue
             v = q.get(c)
             nm = (v or [c])[0]
@@ -181,11 +181,11 @@ def step(state: dict, d: str, q: dict, ti: int, sig) -> dict:
             state["cash"] -= amt
             p = {"name": nm, "date": d, "ti": ti, "entry": v[2], "stop": round(v[2] * (1 - STOP), 2), "exit": add_td(d, H - 1),
                  "cost": amt, "val": amt * (1 - CST / 2), "ref": v[2], "lastc": None}
-            state["pos"][c] = p
+            state["hold"][c] = p
             ev["filled"].append({"code": c, "name": nm, "open": v[2], "stop": p["stop"], "exit": p["exit"]})
     state["pending"] = {}
-    for c in list(state["pos"]):
-        p = state["pos"][c]
+    for c in list(state["hold"]):
+        p = state["hold"][c]
         v = q.get(c)
         if not v or not v[5] or not v[2]:
             continue   # 停牌：不動
@@ -217,22 +217,35 @@ def step(state: dict, d: str, q: dict, ti: int, sig) -> dict:
                  "exitPx": round(exitp, 2), "ret": round((cash_in / p["cost"] - 1) * 100, 2), "why": why}
             state["trades"].append(t)
             ev["sold"].append(t)
-            del state["pos"][c]
+            del state["hold"][c]
             continue
         p["val"] *= cl / p["ref"]
         p["ref"] = p["lastc"] = cl
         p["close"] = cl
-    nav = state["cash"] + sum(p["val"] for p in state["pos"].values())
+    nav = state["cash"] + sum(p["val"] for p in state["hold"].values())
     state["nav"].append([d, round(nav, 6)])
     ev["nav"] = nav
     rows, why = sig
     ev["rows"], ev["why"] = rows, why
-    ev["free"] = N - len(state["pos"])
+    ev["free"] = N - len(state["hold"])
     ev["next"] = next_td(d)
     if rows and ev["free"] > 0:
-        state["pending"] = {"for": ev["next"], "buy": [r["code"] for r in rows if r["code"] not in state["pos"]]}
+        state["pending"] = {"for": ev["next"], "buy": [r["code"] for r in rows if r["code"] not in state["hold"]]}
     state["lastSignal"] = {"date": d, "rows": rows, "free": ev["free"], "why": why}
     return ev
+
+
+def view(state: dict, ti: int):
+    """網站用欄位（網站 #427 的格式）：asof、next、cand、pos（list）、trades；內部持倉在 hold"""
+    ls = state.get("lastSignal") or {}
+    state["asof"] = state.get("lastRun")
+    state["next"] = next_td(state["lastRun"]) if state.get("lastRun") else None
+    state["cand"] = [{"code": r["code"], "name": r["name"], "close": r["close"], "valueYi": r["val20"], "dtRatio": r["dtr"],
+                      "buy": k < (ls.get("free") or 0)} for k, r in enumerate(ls.get("rows") or [])]
+    state["candWhy"] = ls.get("why")
+    state["pos"] = [{"code": c, "name": p["name"], "entryDate": p["date"], "entry": p["entry"], "stop": p["stop"], "expire": p["exit"],
+                     "last": p.get("close", p["entry"]), "ret": round((p["val"] / p["cost"] - 1) * 100, 2), "day": ti - p["ti"] + 1}
+                    for c, p in sorted(state["hold"].items(), key=lambda kv: kv[1]["date"])]
 
 
 def card(state: dict, ev: dict, dry: bool):
@@ -242,8 +255,8 @@ def card(state: dict, ev: dict, dry: bool):
     m = Msg(("【測試】" if dry else "") + "📈 大型低當沖比新高（試行）",
             f"{d[5:].replace('-', '/')} 收盤・試行淨值 {(ev['nav'] / nav0 - 1) * 100:+.1f}%（{state['start'][5:].replace('-', '/')} 起）", accent="#0EA5E9")
     rows, free = ev["rows"], ev["free"]
-    buys = [r for r in (rows or []) if r["code"] not in state["pos"]]
-    exits = [(c, p) for c, p in state["pos"].items() if p["exit"] <= d1]
+    buys = [r for r in (rows or []) if r["code"] not in state["hold"]]
+    exits = [(c, p) for c, p in state["hold"].items() if p["exit"] <= d1]
     m.section(f"📋 {fmt(d1)} 要做")
     if buys and free > 0:
         m.line(f"做多 {min(free, len(buys))} 檔（開盤買）", bold=True)
@@ -284,9 +297,9 @@ def card(state: dict, ev: dict, dry: bool):
         for t in ev["skipped"]:
             m.line(f"⏭ {t['name']} {t['code']}：{t['why']}", color="#64748B")
     m.section(f"持倉（{len(state['pos'])}/{N}）")
-    if not state["pos"]:
+    if not state["hold"]:
         m.line("空手")
-    for c, p in sorted(state["pos"].items(), key=lambda kv: kv[1]["date"]):
+    for c, p in sorted(state["hold"].items(), key=lambda kv: kv[1]["date"]):
         r = p["val"] / p["cost"] - 1
         held = ev["ti"] - p["ti"] + 1
         m.stock(p["name"], c, f"{r * 100:+.1f}%", f"{held}/{H} 天", up=r > 0,
@@ -316,11 +329,13 @@ class StopWatch:
         s = _load(STATE, None)
         if not s:
             return None
+        hold = s.get("hold") if "hold" in s else (s.get("pos") if isinstance(s.get("pos"), dict) else {})
+        hold = hold or {}
         pend = s.get("pending") or {}
-        buys = (pend.get("buy") or [])[:max(0, N - len(s.get("pos") or {}))] if pend.get("for") == today else []
-        if not s.get("pos") and not buys:
+        buys = (pend.get("buy") or [])[:max(0, N - len(hold))] if pend.get("for") == today else []
+        if not hold and not buys:
             return None
-        return cls(s.get("pos") or {}, buys, **kw)
+        return cls(hold, buys, **kw)
 
     def codes(self):
         return list(self.pos) + self.buys
@@ -380,10 +395,12 @@ def main():
     state = _load(STATE, None)
     if a.start or not state:
         start = a.start or days[-1][0]
-        state = {"start": start, "cash": 1.0, "pos": {}, "pending": {}, "trades": [], "nav": [], "lastRun": None,
+        state = {"start": start, "cash": 1.0, "hold": {}, "pending": {}, "trades": [], "nav": [], "lastRun": None,
                  "params": {"N": N, "H": H, "hi": HI, "val": VAL, "dtr": DTR, "pmin": PMIN, "stop": STOP}, "backtest": BT}
         todo = [x for x in days if x[0] >= start]
     else:
+        if "hold" not in state:   # 舊格式：持倉放在 pos（dict）
+            state["hold"] = state.get("pos") if isinstance(state.get("pos"), dict) else {}
         todo = [x for x in days if x[0] > (state.get("lastRun") or "")]
     if not todo:
         print(f"{days[-1][0]} 已處理過")
@@ -413,6 +430,7 @@ def main():
     if not a.dry_run:
         state["trades"] = state["trades"][-500:]
         state["updatedAt"] = datetime.now(TPE).isoformat(timespec="seconds")
+        view(state, ev["ti"])
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(state, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return 0
