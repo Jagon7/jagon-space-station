@@ -1,7 +1,7 @@
 {
- "asof": "2026-12-16",
- "next": "2026-12-17",
- "updatedAt": "2026-12-16T22:21+08:00",
+ "asof": "2026-12-17",
+ "next": "2026-12-18",
+ "updatedAt": "2026-12-17T20:57+08:00",
  "ready": true,
  "params": {
   "drop": 12.0,
@@ -20,61 +20,17 @@
  },
  "cand": [
   {
-   "code": "3285",
-   "name": "微端",
-   "close": 50.6,
-   "drop3": -22.7,
-   "valueYi": 0.85,
-   "limit": 48.55,
-   "marginChg3": -14.8,
-   "tier": "B",
-   "disp": false
-  },
-  {
    "code": "8932",
    "name": "智通*",
-   "close": 33.7,
-   "drop3": -22.0,
-   "valueYi": 2.14,
-   "limit": 32.35,
-   "marginChg3": -9.1,
-   "tier": "B",
-   "disp": false
-  },
-  {
-   "code": "4979",
-   "name": "華星光",
-   "close": 240.5,
-   "drop3": -19.0,
-   "valueYi": 26.48,
-   "limit": 230.5,
-   "marginChg3": -2.3,
-   "tier": "B",
-   "disp": false
-  },
-  {
-   "code": "2061",
-   "name": "風青",
-   "close": 37.0,
-   "drop3": -17.8,
-   "valueYi": 0.65,
-   "limit": 35.5,
-   "marginChg3": -11.7,
-   "tier": "B",
-   "disp": false
-  },
-  {
-   "code": "3163",
-   "name": "波若威",
-   "close": 321.0,
-   "drop3": -15.4,
-   "valueYi": 18.74,
-   "limit": 308.0,
-   "marginChg3": -13.4,
+   "close": 32.7,
+   "drop3": -18.0,
+   "valueYi": 2.49,
+   "limit": 31.35,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   }
  ],
  "skipped": [],
- "nAll": 10
+ "nAll": 1
 }
