@@ -7,12 +7,13 @@
 
 輸出 JSS_DATA_DIR/fund/：
   revenue/<YYYY-MM>.json   {代號: [名稱, 產業, 市場, 當月營收, 去年當月, 當月累計, 去年累計, 備註]}  單位：千元
+  revenue_pub.json         {"YYYY-MM": {代號: 第一次看到公布的日子}}（2026-12 起每天記，見 revenue_pub）
   income/<YYYY>Q<n>.json   {代號: [名稱, 市場, 營收, 毛利, 營業利益, 稅前, 母公司淨利, EPS]}  年初至該季累計，千元
   selfreport/<YYYY-MM>.json、selfreport/<YYYY>Q<n>.json
                            {代號: [名稱, 市場, 當期營業損益, 累計營業損益, 當期稅前, 累計稅前, 說明]}  千元
   buyback.json             [[代號, 名稱, 市場, 董事會日, 目的, 預定股數, 價格下限, 上限, 起, 迄, 完畢, 已買回股數, 平均價, 佔股本%]]
   events.json              {"updatedAt", "exdiv": [...], "agm": [...], "conf": [...]}
-用法：python scripts/fetch_fundamentals.py [--minutes 20] [revenue income selfreport buyback events]
+用法：python scripts/fetch_fundamentals.py [--minutes 20] [revenue_pub revenue income selfreport buyback events]
 """
 from __future__ import annotations
 
@@ -195,6 +196,39 @@ def revenue():
             log(f"  月營收 {key}：{len(doc)} 家")
         else:
             log(f"  月營收 {key}：只有 {len(doc)} 家，可能還沒公布")
+
+
+def revenue_pub():
+    """月營收公布日期（研究要測「公布當天」的反應；觀測站彙總頁沒有日期，只能每天抓、記第一次看到的日子）。
+    每次跑都抓「上個月」的彙總頁（不等 revenue() 的 10 日延遲），新出現的代號記今天（台灣時間）。
+    → fund/revenue_pub.json {"YYYY-MM": {代號: "YYYY-MM-DD"}, "_first_run": {"YYYY-MM": 開始記的日子}}
+    fetch.yml 平日 15:47／18:17／21:37／23:43 各跑一次，所以日期＝「最晚這天公布」，盤後才公布的可能晚記一天。
+    _first_run 那天記到的代號是開始記之前就公布的，日期不準（只知道不晚於那天），研究要排除。"""
+    today = datetime.now(TPE).date()
+    d = today.replace(day=1) - timedelta(days=1)
+    key = f"{d.year}-{d.month:02d}"
+    path = OUT / "revenue_pub.json"
+    doc = read_json(path, {})
+    seen = doc.setdefault(key, {})
+    got = {}
+    for mk, label in MARKETS:
+        for kind in (0, 1):
+            part = _revenue_page(mk, label, d.year, d.month, kind)
+            if part:
+                got.update(part)
+    new = [c for c in got if c not in seen]
+    if not new:
+        log(f"  月營收公布日 {key}：沒有新公布（已記 {len(seen)} 家）")
+        return
+    if not seen and today.day > 1:
+        doc.setdefault("_first_run", {})[key] = today.isoformat()
+    for c in new:
+        seen[c] = today.isoformat()
+    months = sorted(k for k in doc if not k.startswith("_"))
+    for k in months[:-36]:
+        doc.pop(k, None)
+    write_json(path, doc)
+    log(f"  月營收公布日 {key}：新記 {len(new)} 家（共 {len(seen)} 家）")
 
 
 # ---------- 綜合損益（季報） ----------
@@ -447,7 +481,7 @@ def money_link_conf() -> list[tuple]:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("parts", nargs="*", default=["revenue", "income", "selfreport", "buyback", "events"])
+    ap.add_argument("parts", nargs="*", default=["revenue_pub", "revenue", "income", "selfreport", "buyback", "events"])
     ap.add_argument("--minutes", type=float, default=20)
     a = ap.parse_args()
     DEADLINE[0] = time.time() + a.minutes * 60
