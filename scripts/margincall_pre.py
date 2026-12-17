@@ -118,6 +118,9 @@ def card(doc: dict):
         mc = "—" if z.get("marginChg3") is None else f"{z['marginChg3']:+.0f}%"
         r = z.get("_score") or {}
         sc = (f"{sg(r['score'])} 分" + ("⏳" if r["missing"] else "")) if r else ""
+        if r:
+            from preopen_live import ev_text
+            sc = "・".join(x for x in (sc, ev_text("mcpre", r["score"])) if x)
         note = ("・".join(r["parts"]) if r.get("parts") else "") + (f"；明早 VIX ≥ 24.6 加 1、≤ 15.7 減 1（{sg(r['lo'])}～{sg(r['hi'])} 分）" if r.get("missing") else "")
         if r.get("status") == "no":
             note += "；低於門檻 → 不建議掛"

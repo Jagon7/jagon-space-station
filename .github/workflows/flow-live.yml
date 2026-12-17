@@ -63,7 +63,7 @@ jobs:
           rm -f shioaji.log
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/flow/ data/strategy/of_daily.json data/strategy/of_watch.json 2>/dev/null; git add data/flow/ 2>/dev/null || exit 0
+          git add data/strategy/preopen_journal.json 2>/dev/null || true; git add data/flow/ data/strategy/of_daily.json data/strategy/of_watch.json 2>/dev/null; git add data/flow/ 2>/dev/null || exit 0
           git diff --staged --quiet && exit 0
           git commit -m "data: flow $(TZ=Asia/Taipei date +%Y-%m-%d)"
           for i in 1 2 3 4 5; do
