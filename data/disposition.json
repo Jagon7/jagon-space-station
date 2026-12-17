@@ -20,6 +20,16 @@
       "endDate": "2026-12-22",
       "announceDate": "115/12/15",
       "market": "上市"
+    },
+    {
+      "code": "1795",
+      "name": "美時",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/18～115/12/24",
+      "endDate": "2026-12-24",
+      "announceDate": "*115/12/17",
+      "market": "上市"
     }
   ]
 }
