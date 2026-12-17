@@ -67,6 +67,7 @@ class Flow:
         self.ex = None   # 早盤力竭反轉偵測（exhaust_live.Exhaust）
         self.lu = None   # 漲停隔日黑K 開盤即時通知（limitup_live.LimitupLive）
         self.pre = None  # 開盤前試撮判斷：恐慌開盤、連跌開低（preopen_live.PreopenLive）
+        self.nh = None   # 大型低當沖比新高（試行）盤中停損（nh_lowdt_live.StopWatch）
 
     def on_tick(self, _exchange, t):
         if getattr(t, "intraday_odd", False):
@@ -83,6 +84,11 @@ class Flow:
         if self.ex is not None:
             try:
                 self.ex.feed(code, t.datetime, float(t.close or 0))
+            except Exception:  # noqa: BLE001
+                pass
+        if self.nh is not None:
+            try:
+                self.nh.feed(code, t.datetime, float(t.close or 0))
             except Exception:  # noqa: BLE001
                 pass
         if self.lu is not None:
@@ -261,11 +267,19 @@ def main():
     except (OSError, ValueError):
         mc = None
     mc_codes = [x["code"] for x in (mc or {}).get("cand") or []]
-    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []) + mc_codes)
+    nh = None
+    try:
+        import nh_lowdt_live
+        nh = nh_lowdt_live.StopWatch.load(today.isoformat(), send=send, log=log)
+        log(f"大型低當沖比新高停損監控：{len(nh.codes())} 檔" if nh else "大型低當沖比新高：沒有持倉或今天要買的")
+    except Exception as e:  # noqa: BLE001
+        log(f"大型低當沖比新高停損監控沒啟動：{e}")
+    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []) + mc_codes + (nh.codes() if nh else []))
     log(f"訂閱成交金額前 {len(codes)} 名，約占全市場成交 {cover * 100:.0f}%")
     flow = Flow(names, sectors)
     flow.ex = ex
     flow.lu = lu
+    flow.nh = nh
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     api.set_on_tick_stk_v1_callback(flow.on_tick)
@@ -276,6 +290,11 @@ def main():
         except Exception:  # noqa: BLE001
             pass
         time.sleep(1)
+    if nh is not None:   # 除權息日：永豐參考價和紀錄的收盤不同 → 停損價等比例調
+        try:
+            nh.set_ref({c: float(api.Contracts.Stocks[c].reference or 0) for c in nh.codes() if api.Contracts.Stocks[c] is not None})
+        except Exception as e:  # noqa: BLE001
+            log(f"大型低當沖比新高參考價讀取失敗：{e}")
     try:   # 開盤前試撮判斷（恐慌開盤、連跌開低）：參考價、跌停價用永豐商品檔（除權息日也對）
         import preopen_live
         ref, ldn = {}, {}
@@ -314,6 +333,11 @@ def main():
                 ex.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"力竭反轉檢查失敗：{e}")
+        if nh is not None:
+            try:
+                nh.check(now, names)
+            except Exception as e:  # noqa: BLE001
+                log(f"大型低當沖比新高停損檢查失敗：{e}")
         if lu is not None:
             try:
                 lu.check(now)
