@@ -1194,6 +1194,22 @@ def _low_note(m, SS, strat: str, low: list):
     m.note(SS.short_text(strat))
 
 
+def half_note(key: str) -> str | None:
+    """最新每週復盤（data/research/weekly/）判定「偏離」的策略 → 推播標明部位減半（SOP：偏離 → 部位減半；
+    2026-12-16 使用者決定 85g、族群點火連續 2 週偏離「先不停、部位減半續推」）。復盤恢復正常就自動拿掉。"""
+    files = sorted((ROOT / "data" / "research" / "weekly").glob("20*.json"))
+    if not files:
+        return None
+    try:
+        rep = {r.get("key"): r for r in json.loads(files[-1].read_text(encoding="utf-8")).get("reports") or []}
+    except (OSError, ValueError):
+        return None
+    st = str((rep.get(key) or {}).get("status") or "")
+    if "偏離" not in st:
+        return None
+    return f"⚠️ 部位減半：{files[-1].stem} 週復盤判定偏離回測（近 60 天每筆比全期低 2 個標準誤以上），照 SOP 部位減半續推，週六復盤恢復正常才回到全額"
+
+
 def theme_ignite_alert(dry: bool, force: bool = False) -> int:
     """族群點火（build_theme_ignite.py）：今天收盤 RS 第一次創一年新高的族群；跟當沖明日預覽一起發，沒有點火就不發"""
     ti = load("theme_ignite.json", {}) or {}
@@ -1205,6 +1221,8 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
     bt = ti.get("backtest") or {}
     m = Msg(("【預覽】" if force else "") + "🔥 族群點火（題材起漲點）", f"{md(ti['asof'])} 收盤・{len(tdy)} 個族群相對強弱第一次創一年新高",
             accent="#EA580C", url=f"{SITE}/theme-ignite/", button="開啟族群點火")
+    if (hn := half_note("theme")):
+        m.line(hn, color="#D97706", bold=True)
     for x in tdy:
         m.section(("⭐ " if x["strong"] else "") + x["group"], f"{x['n']} 檔")
         m.line(f"族群 20 日 {x['r20']:+.1f}%・60 日 {x['r60']:+.1f}%・量比 {x['vol'] if x['vol'] else '—'}・站上 MA50 {x['ab50']}%・創 60 日高 {x['br60']}%", color=INK)
@@ -1329,6 +1347,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         del m.items[start:]
     b0 = len(m.items)
     m.section("開高走低候選", f"{len(cand)} 檔（★ {nstar}）" + (f"・低分不推 {len(low)}" if low else ""))
+    if (hn := half_note("g85")):
+        m.line(hn, color="#D97706", bold=True)
     m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}% → 開盤賣；開低於下緣不做、接近漲停刪單；停損昨收 +{DT_STOP:g}%；12:00 後到收盤回補", bold=True)
     m.line("順位＝因子分數高→低（同分先 ★）；★＝昨天量縮或昨天漲 7～9.5%（回測每筆 +0.7%，其他 +0.3%）；85g 本人一天 1～2 檔，從第 1 檔做起", color=INK)
     G85_MAX = 8   # 列前 8 檔；其餘收成一行
