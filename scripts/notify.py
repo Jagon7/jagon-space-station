@@ -1279,6 +1279,26 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
     return 0
 
 
+EU_SOX = 1.0   # 狂歡開盤預告：前一晚費半漲 ≥ 1%（docs/research/dt_euphoria.md 優化點 4）
+
+
+def euphoria_hint(m, ctx) -> bool:
+    """08:30 當沖推播加一行「今天可能狂歡開盤」：前一晚費半 ≥ 1%（size_signal 08:25 算的美股收盤）。
+    前一晚 21:00 的明日預覽時美股還沒開盤、費半不知道，所以放在 08:30。夜盤台指「大漲」研究沒給門檻，只附上當參考"""
+    sox = None if ctx is None or getattr(ctx, "sox", None) is None else ctx.sox * 100
+    if sox is None or sox < EU_SOX:
+        return False
+    nf = None
+    try:
+        nf = night_futures()
+    except Exception as e:  # noqa: BLE001
+        print(f"夜盤抓不到：{e}")
+    ref = "" if not nf or nf.get("rate") is None else f"；夜盤台指 {nf['rate']:+.2f}%（參考）"
+    m.line(f"🔥 今天可能狂歡開盤：前一晚費半 {sox:+.2f}%（≥ {EU_SOX:g}%）{ref}。08:58:40 試撮確認（前 200 大開高 ≥ 2% 的比例 ≥ 30%、市場分數 ≥ 0）"
+           "才推放空名單；沒推就是沒訊號", color="#DC2626", bold=True)
+    return True
+
+
 def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     """85g 當沖標的（週一到五 08:30）：前一交易日成交金額前 N 名、當天漲停或近 5 日大漲的熱門股，今天開盤落在開高區間就是先賣後買的候選
     （N、5 日漲幅、開高區間由 daytrade_lab.py 每週調整，讀 85g.json 的 rule）；暫停先賣後買、處置中的不列。每個交易日一次"""
@@ -1320,6 +1340,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     skipped = [c for c in cand if c.get("skip")]
     cand = sorted((c for c in cand if not c.get("skip")), key=lambda c: (not c.get("star"), c.get("rank") or 999))
     SS, ctx = _scorer(today.isoformat())
+    if not eve:
+        euphoria_hint(m, ctx)
     cand, low = _rank(SS, ctx, "g85", cand)   # 順位＝因子分數高→低（同分先 ★、再看成交排名）；低於門檻的今天不推
     nstar = sum(1 for c in cand if c.get("star"))
     blocks: dict[str, list] = {}   # 各策略一段，最後照 strat_ev.json 的 order.daytrade 排（2026-12-17 起）
