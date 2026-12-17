@@ -805,23 +805,23 @@
       "topSectors": [
         {
           "name": "電子零組件",
-          "count": 23
+          "count": 12
         },
         {
           "name": "半導體",
-          "count": 19
+          "count": 9
         },
         {
           "name": "電機機械",
-          "count": 13
+          "count": 9
         },
         {
           "name": "電腦週邊",
-          "count": 13
+          "count": 9
         },
         {
           "name": "通信網路",
-          "count": 11
+          "count": 5
         }
       ]
     }
