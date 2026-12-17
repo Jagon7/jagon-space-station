@@ -48,6 +48,12 @@ def masks():
                   "量 < 1.5 倍": G["V"] < 1.5 * F["v20p"], "大盤季線上": (G["TW"] > F["tw_ma60"])[:, None] & np.ones_like(C, bool),
                   "大盤季線下": (G["TW"] <= F["tw_ma60"])[:, None] & np.ones_like(C, bool), "20 天跌 ≥ 20%": F["r20"] <= -0.20,
                   "20 天跌 10～20%": F["r20"] > -0.20, "下影 ≥ 3 倍實體": lower >= 3 * body, "下影 2～3 倍實體": lower < 3 * body}
+        # 抄底參考（bottom_watch 的大盤回檔區）：加權距 60 日高點的跌幅
+        tw = G["TW"]
+        hi60 = np.array([np.nanmax(tw[max(0, i - 59):i + 1]) for i in range(len(tw))])
+        dd = (tw / hi60 - 1)[:, None] * np.ones_like(C)
+        layers.update({"抄底：大盤沒回檔（< 8%）": dd > -0.08, "抄底：大盤回檔 8～12%": (dd <= -0.08) & (dd > -0.12),
+                       "抄底：大盤深跌 ≥ 12%": dd <= -0.12})
     base = np.nan_to_num(down & ok, nan=False).astype(bool)
     return base & np.nan_to_num(ham, nan=False).astype(bool), base, {k: np.nan_to_num(v, nan=False).astype(bool) for k, v in layers.items()}
 
@@ -102,6 +108,16 @@ def scan():
         L += [f"## 持有 {row['h']} 天", "", "| 組別 | 樣本內 | 樣本外 |", "|---|---|---|"]
         L += [f"| {k} | {f(row['樣本內'].get(k))} | {f(row['樣本外'].get(k))} |" for k in keys]
         L.append("")
+    try:   # 抄底研究（research_bottom.py）裡「大盤長下影線」的結果，當參考
+        tl = json.loads((N.P.DATA / "research" / "bottom.json").read_text(encoding="utf-8"))["signals"]["TAIL"]
+        L += ["## 參考：大盤長下影線（抄底研究 research_bottom.py，下影佔全天振幅 ≥ 60%）", "",
+              "| 期間 | 次數 | 5 天 | 20 天 | 20 天勝率 | 20 天內再破底 |", "|---|---|---|---|---|---|"]
+        for k, nm in (("train", "樣本內"), ("test", "樣本外")):
+            x = tl[k]
+            L.append(f"| {nm} | {x['n']} | {x['r5']:+.2f}% | {x['r20']:+.2f}% | {x['win20']}% | {x['newLow']}% |")
+        L.append("")
+    except (OSError, KeyError, ValueError):
+        pass
     DOC.write_text("\n".join(L), encoding="utf-8")
     print("\n".join(L))
 
