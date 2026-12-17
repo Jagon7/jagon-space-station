@@ -8,7 +8,10 @@
     data/research/registry.json、scorecard.json  回測數值
     data/research/strat_ev.json           分數 → 預期每筆報酬
     data/strategy/nh_lowdt_live.json      大型低當沖比新高（小量試行）名單與持倉（營運產生；還沒有就顯示空狀態）
-  輸出：public/data/limitup_lock.json、panic_rebound.json、momo_rotation.json、nh_lowdt.json
+    data/strategy/dt_preview.json         當沖明日預覽（營運 notify.py 每晚寫，順序跟 Telegram 推播一樣，含分數、是否低於門檻、預期報酬）
+    data/strategy/preopen_journal.json    開盤前試撮紀錄（營運 preopen_live.py），這裡取狂歡開盤放空（strat＝euphoria）
+    data/flow/wap_list.json               疑似投信連續賣（11:30）名單與收盤後驗證（營運產生；研究 docs/research/wap.md）
+  輸出：public/data/limitup_lock.json、panic_rebound.json、momo_rotation.json、nh_lowdt.json、dt_preview.json、euphoria.json、wap_list.json
 """
 from __future__ import annotations
 
@@ -162,9 +165,70 @@ def build_nhlowdt(data_dir: Path, out: Path):
     print(f"大型低當沖比新高：{'有資料' if m is not None else '營運還沒產生 nh_lowdt_live.json'}，名單 {len(cand)} 檔、持倉 {len(pos)} 檔 → public/data/nh_lowdt.json")
 
 
+def build_preview(data_dir: Path, out: Path):
+    """當沖明日預覽：照推播順序。策略中文名和整體預期報酬取 strat_ev.json"""
+    pv = _load(data_dir / "strategy" / "dt_preview.json", None)
+    evd = (_load(data_dir / "research" / "strat_ev.json", {}) or {}).get("strategies") or {}
+    strats = []
+    if pv:
+        order = pv.get("order") or []
+        keys = sorted((pv.get("strats") or {}), key=lambda k: order.index(k) if k in order else len(order))
+        for k in keys:
+            e = evd.get(k) or {}
+            strats.append({"key": k, "name": e.get("name") or k, "th": e.get("th"), "evAll": _r((e.get("all") or {}).get("avg"), 2), "winAll": (e.get("all") or {}).get("win"),
+                           "rows": pv["strats"][k] or []})
+    doc = {"ready": pv is not None, "asof": (pv or {}).get("asof"), "next": (pv or {}).get("next"), "updatedAt": (pv or {}).get("updatedAt"),
+           "note": (pv or {}).get("note"), "strats": strats}
+    _dump(out / "dt_preview.json", doc)
+    print(f"當沖明日預覽：{'有資料 ' + str(doc['next']) if pv else '營運還沒產生 dt_preview.json'}，{len(strats)} 個策略 → public/data/dt_preview.json")
+
+
+def build_euphoria(data_dir: Path, out: Path, days: int = 30):
+    j = _load(data_dir / "strategy" / "preopen_journal.json", None)
+    reg = _load(data_dir / "research" / "registry.json", {}) or {}
+    hist = []
+    for d in reversed((j or {}).get("days") or []):
+        if "euphoriaTriggered" not in d:
+            continue
+        hist.append({"date": d.get("date"), "triggered": d.get("euphoriaTriggered"), "why": d.get("euphoriaWhy"), "late": d.get("euphoriaLate"),
+                     "share": d.get("shareUpSim"), "mktScore": d.get("mktScore"),
+                     "rows": sorted([r for r in d.get("rows") or [] if r.get("strat") == "euphoria"],
+                                    key=lambda r: (-(r["score"] if r.get("score") is not None else -99), -(r["ev"] if r.get("ev") is not None else -99)))})
+        if len(hist) >= days:
+            break
+    doc = {"ready": j is not None, "days": hist, "bt": _reg(reg, "dt_euphoria")}
+    _dump(out / "euphoria.json", doc)
+    print(f"狂歡開盤放空：{'紀錄 ' + str(len(hist)) + ' 天' if j else '營運還沒產生 preopen_journal.json'} → public/data/euphoria.json")
+
+
+def build_wap(data_dir: Path, out: Path, days: int = 20):
+    """疑似投信連續賣（11:30 盤中判斷，參考資訊、不是交易訊號；營運 #430）：
+    {updatedAt, note, th, days:[{date, at, pool, valid, th, list:[{code, name, tstat, imb, bars, buy, sell, px, chg, trust, trustPct, trustNext, trustNextPct, nextDate}]}]}
+    buy／sell 億、trust 張、Pct 佔當天成交量 %；每天 22:00 補投信當天與隔天實際買賣超。命中＝投信當天實際淨賣（trust < 0）"""
+    w = _load(data_dir / "flow" / "wap_list.json", None) or None
+    hist = []
+    for d in sorted((w or {}).get("days") or [], key=lambda x: str(x.get("date")), reverse=True)[:days]:
+        rows = []
+        for r in d.get("list") or []:
+            t, tn = r.get("trust"), r.get("trustNext")
+            rows.append({k: r.get(k) for k in ("code", "name", "tstat", "imb", "bars", "buy", "sell", "px", "chg", "trust", "trustPct", "trustNext", "trustNextPct", "nextDate")}
+                        | {"hit": None if t is None else t < 0, "hitNext": None if tn is None else tn < 0})
+        hist.append({"date": d.get("date"), "at": d.get("at"), "pool": d.get("pool"), "valid": d.get("valid"), "th": d.get("th"), "rows": rows})
+    done = [r for d in hist for r in d["rows"] if r["hit"] is not None]
+    doneN = [r for d in hist for r in d["rows"] if r["hitNext"] is not None]
+    doc = {"ready": w is not None, "updatedAt": (w or {}).get("updatedAt"), "note": (w or {}).get("note"), "th": (w or {}).get("th"), "days": hist,
+           "nVerified": len(done), "hitRate": round(sum(1 for r in done if r["hit"]) / len(done) * 100, 1) if done else None,
+           "nVerifiedNext": len(doneN), "hitRateNext": round(sum(1 for r in doneN if r["hitNext"]) / len(doneN) * 100, 1) if doneN else None}
+    _dump(out / "wap_list.json", doc)
+    print(f"疑似投信連續賣：{'紀錄 ' + str(len(hist)) + ' 天' if w is not None else '營運還沒產生 data/flow/wap_list.json'} → public/data/wap_list.json")
+
+
 def build(data_dir: Path, out: Path):
     out.mkdir(parents=True, exist_ok=True)
     build_limitup(data_dir, out)
     build_panic(data_dir, out)
     build_momo(data_dir, out)
     build_nhlowdt(data_dir, out)
+    build_preview(data_dir, out)
+    build_euphoria(data_dir, out)
+    build_wap(data_dir, out)
