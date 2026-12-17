@@ -156,7 +156,7 @@
    "oosSharpe": 1.063979347246099,
    "script": "scripts/research_live_sop.py",
    "doc": "docs/research/live_theme.md",
-   "live": "上線（族群點火推播）",
+   "live": "上線・部位減半（族群點火推播）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
@@ -166,7 +166,8 @@
     "param_drop": 0.3,
     "random_edge": 1.0,
     "min_trades": 100
-   }
+   },
+   "alert": "偏離中、先不停、部位減半（2026-12-16 使用者決定，週六復盤再看）"
   },
   "live_dtfade": {
    "name": "高當沖比＋開高走低（當沖空）",
@@ -204,7 +205,7 @@
    "oosSharpe": 1.7825416649832069,
    "script": "scripts/research_live_sop.py",
    "doc": "docs/research/live_g85.md",
-   "live": "上線（daytrade 推播，Telegram）",
+   "live": "上線・部位減半（daytrade 推播，Telegram）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
@@ -214,7 +215,8 @@
     "param_drop": 0.3,
     "random_edge": 1.0,
     "min_trades": 100
-   }
+   },
+   "alert": "偏離中、先不停、部位減半（2026-12-16 使用者決定，週六復盤再看）"
   },
   "live_lulock": {
    "name": "漲停隔日黑K（一家主鎖，當沖空）",
