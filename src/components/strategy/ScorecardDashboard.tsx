@@ -8,7 +8,7 @@ import DailyIdeas from "@/components/strategy/DailyIdeas";
 
 type Sum = { n: number; avg: number; med: number; win: number; sharpe: number | null; mdd: number; perYearPct: number };
 type Row = {
-  key: string; name: string; kind: "dt" | "sw" | "tx"; verdict: string; conclusion: string; stop?: string; frame?: string; opts?: string[]; use?: string;
+  key: string; alert?: string | null; status?: string | null; name: string; kind: "dt" | "sw" | "tx"; verdict: string; conclusion: string; stop?: string; frame?: string; opts?: string[]; use?: string;
   from: string; to: string; years: number; sharpe: number | null; avg: number | null; med: number | null; win: number | null; payoff: number | null;
   lossStreak: number | null; mdd: number | null; mddAt: string | null; mddDays: number | null; perYearPct: number | null; perYear: number | null; n: number | null;
   hold: string; capUnits: number | null; concAvg: number | null; concMax: number | null; activePct: number | null; stopRate: number | null;
@@ -54,6 +54,7 @@ function Detail({ r }: { r: Row }) {
           <span className={`rounded px-1.5 py-px text-[11px] ${vcls(r.verdict)}`}>{r.verdict}</span>
           <span className="text-[11px] text-[#7c8aa0]">{r.from}～{r.to}（{r.years} 年）</span>
         </div>
+        {r.alert && <div className="mb-2 rounded-md border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-1.5 text-xs text-[#fbbf24]">⚠ {r.alert}{r.status ? <span className="text-[#c9a227]">・目前：{r.status}</span> : null}</div>}
         <p className="text-sm text-slate-200 leading-relaxed"><b>結論：</b>{r.conclusion}</p>
       </div>
 
@@ -165,7 +166,7 @@ export default function ScorecardDashboard() {
           </tr></thead>
           <tbody>{data.rows.map((r) => (
             <tr key={r.key} onClick={() => pick(r.key)} className={`cursor-pointer border-b border-[#1a2436] hover:bg-[#141c2e] ${r.key === cur.key ? "bg-[#141c2e]" : ""}`}>
-              <td className="px-3 py-2 text-slate-200">{r.name}</td>
+              <td className="px-3 py-2 text-slate-200">{r.name}{r.alert && <div className="text-[10px] text-[#fbbf24]" title={r.alert}>⚠ {r.alert.split("（")[0]}</div>}</td>
               <td className="px-3 py-2"><span className={`rounded px-1.5 py-px ${vcls(r.verdict)}`}>{r.verdict}</span></td>
               <td className="px-3 py-2 font-mono text-slate-200">{r.sharpe?.toFixed(2) ?? "—"}</td>
               <td className={`px-3 py-2 font-mono ${tone(r.avg)}`}>{pct(r.avg)}{r.kind === "tx" && <span className="text-[10px] text-[#7c8aa0]">保證金</span>}</td>

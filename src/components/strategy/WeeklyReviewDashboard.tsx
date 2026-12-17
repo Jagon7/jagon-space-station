@@ -15,7 +15,7 @@ type Replay = {
 };
 type Report = { key: string; name: string; kind?: string; status: string; params?: Record<string, number>; stop?: string; live: Live; replay: Replay | null; improve: string[]; optimize: string[] };
 type Week = { from: string; to: string; createdAt?: string; reports: Report[] };
-type Data = { updatedAt: string; weeks: Week[] };
+type Data = { updatedAt: string; weeks: Week[]; alerts?: Record<string, { alert: string; live?: string | null }> };
 
 const f2 = (x: number | null | undefined, u = "%") => (x == null ? "不知道" : `${x >= 0 ? "+" : ""}${x.toFixed(2)}${u}`);
 const sh = (x: number | null | undefined) => (x == null ? "—" : x.toFixed(2));
@@ -49,7 +49,7 @@ function Trades({ rows, unit }: { rows: Trade[]; unit: string }) {
   );
 }
 
-function Card({ r }: { r: Report }) {
+function Card({ r, alert }: { r: Report; alert?: { alert: string; live?: string | null } }) {
   const [open, setOpen] = useState(false);
   const lv = r.live || {};
   const rp = r.replay;
@@ -64,6 +64,7 @@ function Card({ r }: { r: Report }) {
         {open ? <ChevronDown className="w-4 h-4 text-[#8b97ab]" /> : <ChevronRight className="w-4 h-4 text-[#8b97ab]" />}
         <span className="text-white font-semibold">{r.name}</span>
         <span className={`text-[11px] px-1.5 py-px rounded border ${badge(r.status)}`}>{r.status}</span>
+        {alert && <span className="text-[11px] px-1.5 py-px rounded border border-[#f59e0b]/40 bg-[#f59e0b]/10 text-[#fbbf24]" title={alert.alert}>決定：{alert.alert.split("（")[0]}</span>}
         <span className="ml-auto flex items-center gap-4 text-[12px]">
           {lw && lw.n > 0 && <span className="text-[#8b97ab]">實盤 {lw.n} 筆・勝率 {pc(lw.win)}</span>}
           {rp && <span className="text-[#8b97ab]">近 60 天夏普 {sh(rp.sharpe60)}</span>}
@@ -72,6 +73,7 @@ function Card({ r }: { r: Report }) {
       </button>
       {open && (
         <div className="border-t border-[#243247] p-4 space-y-4">
+          {alert && <div className="rounded-md border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-1.5 text-xs text-[#fbbf24]">⚠ {alert.alert}{alert.live ? <span className="text-[#c9a227]">・目前：{alert.live}</span> : null}</div>}
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-[12.5px]">
             <div className="rounded-lg bg-[#0a0f1a] p-3">
               <div className="text-[#8b97ab] mb-1">當週實盤</div>
@@ -143,7 +145,7 @@ export default function WeeklyReviewDashboard() {
         </select>
         <span className="text-[12px] text-[#8b97ab]">{w.reports.length} 個策略・需要注意 {warn} 個</span>
       </div>
-      <div className="space-y-2">{w.reports.map((r) => <Card key={r.key} r={r} />)}</div>
+      <div className="space-y-2">{w.reports.map((r) => <Card key={r.key} r={r} alert={data.alerts?.[r.key]} />)}</div>
     </div>
   );
 }
