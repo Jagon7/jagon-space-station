@@ -1,0 +1,49 @@
+{
+ "updatedAt": "2026-12-18T13:36+08:00",
+ "note": "恐慌開盤（panic）、連跌開低（mcpre）、狂歡開盤（euphoria，空：開盤價放空、碰昨收 +7.5% 停損否則收盤回補）開盤前試撮判斷的候選與結果（scripts/preopen_live.py）。成交＝開盤價 ≤ 限價且不是開跌停；出場＝09:15 大盤（前 200 大近似）比開盤低 ≥ 0.5% 用 09:15 價，否則 13:25 前最後一筆；retPct 未扣成本；ev＝研究的預期每筆（扣成本，data/research/strat_ev.json）",
+ "days": [
+  {
+   "date": "2026-12-18",
+   "shareSim": 0.0,
+   "shareOpen": 0.0,
+   "nSim": 191,
+   "panicTriggered": false,
+   "panicWhy": "前 200 大試撮跌 ≥ 2% 比例 0%，未達門檻 30% → 不做",
+   "twApprox0915": -1.88,
+   "sell0915": true,
+   "nPanic": 0,
+   "nMc": 1,
+   "euphoriaTriggered": false,
+   "euphoriaWhy": "前 200 大開高 ≥ 2% 比例 63%（門檻 30%）、市場分數 -1（前一天加權 +3.80%；前一天加權跌 ≥ 1% 才 +1、開高比例 ≥ 50% −1；要 ≥ 0）",
+   "euphoriaLate": false,
+   "shareUpSim": 0.628,
+   "mktScore": -1,
+   "nEuphoria": 0,
+   "nFilled": 0,
+   "avgRetPct": null,
+   "rows": [
+    {
+     "strat": "mcpre",
+     "code": "8932",
+     "name": "智通*",
+     "ref": 32.7,
+     "sim": 32.75,
+     "simGap": 0.15,
+     "limit": 31.35,
+     "score": -2,
+     "ev": 1.311,
+     "status": "分數 -2 低於門檻 → 建議刪單（−1 前一晚 VIX -14.3・−1 昨天量比（量縮的好） 6.73 倍）；試撮高於限價 → 大概不會成交（不用追）",
+     "tier": "B",
+     "open": 33.0,
+     "openGap": 0.92,
+     "filled": false,
+     "px0915": 31.4,
+     "px1325": 30.6,
+     "exit": null,
+     "exitRule": null,
+     "retPct": null
+    }
+   ]
+  }
+ ]
+}
