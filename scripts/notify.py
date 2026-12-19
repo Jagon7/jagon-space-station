@@ -1886,6 +1886,69 @@ def trust_flow_alert(dry: bool, force: bool = False) -> int:
     return 0
 
 
+HOLDERS_STATE = ROOT / "data" / "notify" / "holders-lens-sent.json"
+
+
+def holders_lens_alert(dry: bool, force: bool = False) -> int:
+    """籌碼透視鏡（集保股權分散表每週一次；2026-12-19 使用者要求「網頁＋推播」）：
+    新的一週集保資料抓到後發：大戶週增／週減前 10、換手（續買／回頭車／下車／續賣）、上週名單的成績單。
+    只發 Telegram；每個資料週只發一次（data/notify/holders-lens-sent.json）。這是籌碼觀察，不是交易訊號。"""
+    import build_holders_lens
+    try:
+        sent = json.loads(HOLDERS_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        sent = []
+    lz = build_holders_lens.compute(ROOT / "data")
+    if not lz:
+        print("集保全市場資料不到 2 週")
+        return 0
+    wk = lz["week"]
+    if wk in sent and not force:
+        print(f"{wk} 的籌碼透視鏡已發過")
+        return 0
+    if not force and (date.today() - date.fromisoformat(wk)).days > 6:
+        print(f"集保最新一週 {wk} 太舊，不發")
+        return 0
+    md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
+    m = Msg(("【預覽】" if force else "") + "🔍 籌碼透視鏡", f"集保 {md(wk)} vs {md(lz['prev'])}・{lz['nStocks']:,} 檔上市櫃",
+            accent="#14B8A6", url=f"{SITE}/holders-lens/", button="開啟籌碼透視鏡")
+    tg = lambda r: ("・" + "・".join(r["tags"])) if r["tags"] else ""  # noqa: E731
+    chg = lambda v: "—" if v is None else f"{v:+.1f}%"  # noqa: E731
+    for key, title in (("up", "大戶週增 前 10"), ("down", "大戶週減 前 10")):
+        rows = lz[key]
+        m.section(title, f"{len(rows)} 檔" if key == "down" else "")
+        if not rows:
+            m.note("0 檔（沒有大戶減少 ≥ 1pp 的股票）" if key == "down" else "0 檔")
+            continue
+        m.cols("大戶Δ／千張Δ", "本週漲跌")
+        for r in rows[:10]:
+            m.stock(r["name"], r["code"], f"{r['d400']:+.2f}／{r['d1000']:+.2f}", chg(r["chg"]), color=sign_tone(r["chg"]),
+                    sub=f"散戶 {r['dRetail']:+.2f}pp・人數 {r['dPeople']:+,}{tg(r)}")
+    m.section("大戶換手（本週大戶變動 ≥ 1pp）")
+    for k, why in (("續買", "上週增、本週再增"), ("回頭車", "上週減、本週增"), ("下車", "上週增、本週減"), ("續賣", "上週減、本週再減")):
+        g = lz["swap"][k]
+        names = "、".join(x["name"] or x["code"] for x in g["rows"][:6]) or "0 檔"
+        m.line(f"{k} {g['n']} 檔（{why}）：本週平均 {chg(g['avg'])}・{names}")
+    cards = lz["cards"]
+    if cards:
+        c = cards[-1]
+        s = lz["summary"]
+        m.section("成績單：上週大戶買組 vs 賣組", f"{md(c['entry'])}開→{md(c['exit'])}收")
+        m.kv("大戶買組（增前 50）", f"{chg(c['big'])}（上漲 {c['bigUp']}/{c['bigN']}）", color=sign_tone(c["big"]))
+        m.kv("大戶賣組（減前 50）", f"{chg(c['small'])}（上漲 {c['smallUp']}/{c['smallN']}）", color=sign_tone(c["small"]))
+        m.kv("加權（收→收）", chg(c["taiex"]), color=sign_tone(c["taiex"]))
+        m.line(f"累計 {s['weeks']} 週：買組勝 {s['bigWins']} 週；平均買組 {chg(s['bigAvg'])}、賣組 {chg(s['smallAvg'])}、加權 {chg(s['taiexAvg'])}")
+    m.note("大戶＝400 張以上、千張＝1000 張以上、散戶＝50 張以下，單位 pp（百分點）；已剔除 ETF、興櫃、新上市／停牌、股本異動（有分級資料時）。"
+           "成績單＝下個交易日開盤買、下個資料日收盤算，等權、不含成本，樣本只有十來週，是觀察紀錄不是交易訊號。")
+    print(m.text())
+    if dry:
+        return 0
+    if send_telegram(m) and not force:
+        HOLDERS_STATE.parent.mkdir(parents=True, exist_ok=True)
+        HOLDERS_STATE.write_text(json.dumps((sent + [wk])[-60:], ensure_ascii=False, indent=0), encoding="utf-8")
+    return 0
+
+
 IDEAS_STATE = ROOT / "data" / "notify" / "ideas-sent.json"
 RESEARCH_DAILY_STATE = ROOT / "data" / "notify" / "research-daily-sent.json"
 
@@ -3130,6 +3193,7 @@ def main():
     ap.add_argument("--week-events", action="store_true", help="週日晚上：本週／下週重點大事（加 --preview 立刻發預覽）")
     ap.add_argument("--us-event-alert", action="store_true", help="隔天晚上有美國重大事件就推（每天傍晚；加 --preview 立刻發預覽）")
     ap.add_argument("--settlement-alert", action="store_true", help="結算策略：每月結算前一週週五晚上推控盤排行（加 --preview 立刻發預覽）")
+    ap.add_argument("--holders-lens-alert", action="store_true", help="籌碼透視鏡：集保新一週資料抓到後發一次（加 --preview 立刻發預覽）")
     ap.add_argument("--risk-alert", action="store_true", help="市場風險警示：風險溫度偏高、指標達警戒／危險、VIX 暴漲、信用利差擴大、科技廠隱含 CDS 跳升")
     ap.add_argument("--etf-alert", action="store_true", help="每日 ETF 持股變化摘要（週一到五 20:00；加 --preview 立刻發預覽）")
     ap.add_argument("--rebalance-alert", action="store_true", help="ETF 換股預估（週一到五 19:00；加 --preview 立刻發預覽）")
@@ -3158,6 +3222,8 @@ def main():
         return insider_alert(a.dry_run)
     if a.trust_flow_alert:
         return trust_flow_alert(a.dry_run, force=a.preview)
+    if a.holders_lens_alert:
+        return holders_lens_alert(a.dry_run, force=a.preview)
     if a.ideas_alert:
         return ideas_alert(a.dry_run, force=a.preview)
     if a.research_daily:

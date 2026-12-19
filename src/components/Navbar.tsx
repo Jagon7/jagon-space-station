@@ -88,6 +88,7 @@ const navItems: NavItem[] = [
       { label: "期貨選擇權",     href: "/futures" },
       { label: "結算策略",       href: "/settlement" },
       { label: "大戶持股",       href: "/holders" },
+      { label: "籌碼透視鏡",     href: "/holders-lens" },
       { label: "ETF 持股",       href: "/etf-flow" },
     ],
   },

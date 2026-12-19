@@ -68,6 +68,18 @@ jobs:
         env:
           JSS_DATA_DIR: ./data
 
+      # 籌碼透視鏡：集保新一週資料抓到後發一次 Telegram（每個資料週只發一次，記在 data/notify/holders-lens-sent.json）
+      - name: Holders lens alert (Telegram)
+        run: |
+          h=$(TZ=Asia/Taipei date +%H)
+          if [ "$h" -lt 7 ]; then echo "半夜不發，等 08:05 那次"; exit 0; fi
+          TZ=Asia/Taipei python3 scripts/notify.py --holders-lens-alert
+        continue-on-error: true
+        env:
+          JSS_DATA_DIR: ./data
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
       - name: Fetch insider shareholding changes
         run: python3 scripts/fetch_insider.py --minutes 15
         continue-on-error: true
@@ -93,8 +105,9 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/etf/ data/broker/ data/insider/ data/holders/
+          git add data/etf/ data/broker/ data/insider/ data/holders/ data/holders_lv/ 2>/dev/null || git add data/etf/ data/broker/ data/insider/ data/holders/
           git add data/notify/index-sent.json 2>/dev/null || true
+          git add data/notify/holders-lens-sent.json 2>/dev/null || true
           git add data/calendar.json 2>/dev/null || true
           if git diff --staged --quiet; then
             echo "No data changes to commit"
