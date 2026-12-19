@@ -49,6 +49,6 @@ jobs:
             if git push; then
               exit 0
             fi
-            git pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
+            git pull --rebase --autostash -X theirs origin main || { git rebase --abort || true; git pull --no-rebase --autostash -X ours origin main || true; }
           done
           exit 1
