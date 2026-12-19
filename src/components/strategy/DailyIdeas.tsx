@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useStaticJson } from "@/lib/static-json";
 
 // 每日策略想法（研究每天凌晨 3 當沖＋3 波段，八步驗證）。資料由 build_scorecard.py 從 data/research/ideas/*.json 整理進 scorecard.json。
@@ -38,6 +39,7 @@ export default function DailyIdeas({ days, title = "每日策略想法" }: { day
         <div className="text-[11px] text-[#8b97ab]">
           研究每天凌晨想 3 個當沖＋3 個波段，照同一套八步驗證回測（多重測試，挑出來的會偏樂觀）。只是研究，不會自動上線；要上線一律等使用者確認。
           「過幾項」是八步驗證的門檻過了幾項；當沖的回撤、年化是固定本金下的累計損益佔本金。
+          12-18 起改成「先做現象掃描、再做策略」，現象掃描的結果和完整清單在 <Link href="/daily-research" className="text-[#93b4ff] hover:underline">每日研究</Link> 頁。
         </div>
       </div>
       {!show.length ? <div className="px-4 pb-3 text-xs text-[#7c8aa0]">{days != null ? `近 ${days} 天沒有每日想法報告` : "還沒有每日想法報告"}</div> : show.map((d) => {

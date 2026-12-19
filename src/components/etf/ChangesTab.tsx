@@ -168,7 +168,7 @@ function Overview({ core, changes, setQuery }: {
   }, [changes]);
   const topBuy = [...net].filter((r) => r.value > 0).sort((a, b) => b.value - a.value).slice(0, 15);
   const topSell = [...net].filter((r) => r.value < 0).sort((a, b) => a.value - b.value).slice(0, 15);
-  const withChanges = changes.filter(([, rs]) => rs.length).sort((a, b) => b[1].length - a[1].length);
+  const withChanges = changes.filter(([, rs]) => rs.length).sort((a, b) => core.etfs[b[0]].aum - core.etfs[a[0]].aum);   // 照 AUM 大到小（2026-12-19 使用者要求）
 
   if (!changes.length) {
     return <Empty>目前還沒有可以比較的前一份持股，下一個交易日起就會出現每日變化。</Empty>;
@@ -196,7 +196,7 @@ function Overview({ core, changes, setQuery }: {
         {list("ETF 合計賣超（估計金額）", topSell, "text-[#22c55e]")}
       </div>
       <h3 className="text-base font-semibold text-white mb-1">有持股異動的 ETF</h3>
-      <p className="text-xs text-[#8b97ab] mb-4">括號內為異動股票檔數，點選即可查詢。</p>
+      <p className="text-xs text-[#8b97ab] mb-4">照規模（AUM）大到小排；藍色數字是異動股票檔數，點選即可查詢。</p>
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
         {withChanges.map(([i, rs]) => (
           <button key={i} onClick={() => setQuery(core.etfs[i].c)} className="rounded-lg border border-[#243247] bg-[#0d1220] px-3 py-2 text-left hover:border-[#4f8cff]/40">

@@ -322,6 +322,24 @@ def build_flow_validation():
     (ROOT / "public" / "data" / "flow-validation.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+def build_ideas_index():
+    """每日研究（研究每天凌晨的想法與現象掃描）：先跑研究的 research_ideas_index.py 重建 data/research/ideas/index.json，
+    再原樣複製到 public/data/ideas_index.json（判定字串照研究寫的顯示，不重算；2026-12-19 使用者要求上網頁）。跑失敗就用既有的 index.json"""
+    import subprocess
+    try:
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "research_ideas_index.py")], capture_output=True, text=True, timeout=120)
+        print((r.stdout or r.stderr).strip().splitlines()[-1] if (r.stdout or r.stderr).strip() else "每日研究索引：沒有輸出")
+    except Exception as e:  # noqa: BLE001
+        print(f"每日研究索引重建失敗（用既有檔）：{e}")
+    src = DATA_DIR / "research" / "ideas" / "index.json"
+    out = ROOT / "public" / "data" / "ideas_index.json"
+    if src.exists():
+        shutil.copyfile(src, out)
+    else:
+        out.write_text(json.dumps({"updatedAt": None, "days": [], "phenomena": []}), encoding="utf-8")
+        print("每日研究索引：沒有 data/research/ideas/index.json，網頁顯示空狀態")
+
+
 def build_preopen_journal():
     """恐慌開盤／連跌開低實際結果（營運寫的 data/strategy/preopen_journal.json）→ public/data/preopen_journal.json，照原樣複製；
     還沒有這個檔就寫空的，頁面顯示「還沒有資料」"""
@@ -369,5 +387,6 @@ if __name__ == "__main__":
     build_bottom.build(DATA_DIR, ROOT / "public" / "data")
     build_dt_extra.build(DATA_DIR, ROOT / "public" / "data")
     build_preopen_journal()
+    build_ideas_index()
     build_dual_momentum.build(DATA_DIR, ROOT / "public" / "data")
     build_home.build(DATA_DIR, ROOT / "public" / "data")
