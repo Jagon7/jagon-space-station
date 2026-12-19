@@ -1,0 +1,46 @@
+name: TXO History (research data)
+
+# 研究用：台指選擇權月選歷史日行情（期交所 optDataDown，2001-12 起）→ data/research/txo_hist/<YYYY-MM>.json.gz
+# 2026-12-19 使用者同意補齊（抄底雷達「買權版本」回測）。一次最多 5 小時，跑不完再觸發一次會接著補；補完後每週六補新的日子
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 6 * * 6'   # 週六 14:20（台灣時間）
+
+permissions:
+  contents: write
+
+concurrency:
+  group: txo-hist
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Fetch TXO monthly options history
+        run: python3 -u scripts/fetch_txo_hist.py --minutes 290
+        continue-on-error: true
+        env:
+          JSS_DATA_DIR: ./data
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add data/research/txo_hist/ 2>/dev/null || exit 0
+          git diff --staged --quiet && exit 0
+          git commit -m "data: TXO monthly options history $(TZ=Asia/Taipei date +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            git pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
+          done
+          exit 1
