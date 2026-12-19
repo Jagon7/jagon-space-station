@@ -1273,6 +1273,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_holders_whale": {
+   "name": "大戶買組（集保 400 張以上大戶週增）",
+   "kind": "swing",
+   "verdict": "不建議",
+   "date": "2026-12-19",
+   "sharpe": 0.5971566621323268,
+   "ann": 18.762408218925763,
+   "mdd": -56.543075004719746,
+   "n": 96,
+   "oosSharpe": -2.2286787951795732,
+   "script": "scripts/research_holders_whale.py",
+   "doc": "docs/research/sw_holders_whale.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
