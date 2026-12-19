@@ -58,6 +58,7 @@ def txo_day(day: date) -> tuple[str | None, dict]:
         if out:
             d = max(out)
             return d, out[d]
+        print(f"期交所選擇權行情：{day - timedelta(days=7)}～{day} 沒有月選資料")
     except Exception as e:  # noqa: BLE001
         print(f"期交所選擇權行情抓不到：{e}")
     for f in sorted((DATA / "research" / "txo_hist").glob("20*.json.gz"), reverse=True)[:2]:   # 退回每週補抓的歷史檔
