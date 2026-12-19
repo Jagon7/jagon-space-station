@@ -128,8 +128,25 @@ def stock_futures() -> tuple[list, list]:
     return hi, nine
 
 
-def add_section(m, day: date, s0: float, intraday: bool = False):
-    """在抄底推播加「工具建議」：價平／價外 3% 買權、個股期"""
+OUT = DATA / "strategy" / "bottom_tools_today.json"
+
+
+def save(day: date, s0: float, signal: str, o, hi, nine, intraday: bool):
+    """網站用：當天的工具建議 → data/strategy/bottom_tools_today.json（每次算就覆蓋）"""
+    from datetime import datetime, timezone
+    doc = {"updatedAt": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes"), "date": day.isoformat(),
+           "signal": signal, "index": round(s0, 2), "intraday": intraday,
+           "options": o, "sfBeta": [{"code": c, "name": nm, "beta": b, "valueYi": v} for c, nm, b, v in hi],
+           "sfNine": [{"code": c, "name": nm, "beta": b, "valueYi": v} for c, nm, b, v in nine],
+           "backtest": {"options": BT_OPT, "sf": BT_SF, "sfWarn": SF_WARN},
+           "note": "抄底訊號成立時的工具建議（scripts/bottom_tools.py）。options.rows：lab 價平／價外 3%、k 履約價、px 權利金（點）、src 收盤或結算、be 損益兩平、oi 未平倉；"
+                   "options.asof＝權利金是哪一天的價格。sfBeta＝個股期量大前 50 名裡近 60 日 beta 最高 5 檔；sfNine＝9 檔穩健版。只供參考、不會下單"}
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def add_section(m, day: date, s0: float, intraday: bool = False, signal: str = ""):
+    """在抄底推播加「工具建議」：價平／價外 3% 買權、個股期；同時存檔給網站"""
     m.section("🧰 工具建議（只供參考，不會下單）")
     try:
         o = options(day, s0)
@@ -161,6 +178,10 @@ def add_section(m, day: date, s0: float, intraday: bool = False):
         m.note(BT_SF + "。" + SF_WARN)
     else:
         m.line("個股期：資料不足，今天算不出 beta（不知道）", color="#64748B")
+    try:
+        save(day, s0, signal, o, hi, nine, intraday)
+    except Exception as e:  # noqa: BLE001
+        print(f"工具建議存檔失敗：{e}")
 
 
 if __name__ == "__main__":

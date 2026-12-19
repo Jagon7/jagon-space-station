@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'morning／preclose／close／evening'
+        description: 'morning／preclose／close／evening／tools（補發最近一次訊號的工具建議）'
         default: 'morning'
 
 permissions:
@@ -45,6 +45,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           [ -e data/notify/bottom-sent.json ] && git add data/notify/bottom-sent.json
+          [ -e data/strategy/bottom_tools_today.json ] && git add data/strategy/bottom_tools_today.json
           git diff --staged --quiet && exit 0
           git commit -m "notify: bottom watch"
           for i in 1 2 3 4 5; do
