@@ -83,11 +83,12 @@ def evaluate(sig_all: dict) -> dict:
         for k, i in lst:
             d = px[c]
             pc, (o1, h1, l1, c1) = d[i][4], d[i + 1][1:5]
-            # 1 分 K 價格（萬分比 → 價）用日線昨收換算，避免除權息差異
-            P = lambda x: pc * (1 + x / 10000)  # noqa: E731
+            # 1 分 K 價格（萬分比）：對齊日線開盤（第一根 1 分 K 開盤＝日線開盤），避免 1 分 K 的 pc 和日線價格基準不同（還原、除權息）
+            b0 = 1 + bars[0][1] / 10000
+            P = lambda x: o1 * (1 + x / 10000) / b0  # noqa: E731
             stop = pc * (1 + STOP / 100)
-            rec = {"k": k, "d": day, "c": c}
-            o0 = P(bars[0][1])
+            rec = {"k": k, "d": day, "c": c, "scale": (pcm * b0) / o1 - 1}
+            o0 = o1
             for m in ENTRY:
                 if m == 0:
                     ent, after = o1, bars
@@ -125,7 +126,8 @@ def part_a(rows) -> dict:
     res = {}
     for k in NAMES:
         R = [r for r in rows if r["k"] == k]
-        cell = {"n": len(R)}
+        sc = sorted(abs(r["scale"]) for r in R)
+        cell = {"n": len(R), "scaleMed": sc[len(sc) // 2] * 100 if sc else None, "scaleP90": sc[int(len(sc) * 0.9)] * 100 if sc else None}
         for m in ENTRY:
             v = [r.get(m) for r in R]
             cell[f"m{m}"] = {"all": stats([x[1] for x in v if x and x[1] is not None]),
@@ -183,6 +185,7 @@ def report(res):
               "- 每筆＝扣成本後的報酬 %；t＝每筆平均 ÷ 標準誤（未按日分群，偏樂觀）。", ""]
         for k, cell in res["A"].items():
             L += [f"### {NAMES[k]}（{cell['n']} 筆有 1 分 K）", "",
+                  f"- 1 分 K 原始開盤 vs 日線開盤 價差：中位 {f2(cell.get('scaleMed'), 2, False)}%、90 分位 {f2(cell.get('scaleP90'), 2, False)}%（已對齊）", "",
                   "| 進場 | 筆數 | 每筆 | 勝率 | t | 停損筆數 | 已噴出 | 2020-22 | 2023-24 | 2025+ |", "|---|---|---|---|---|---|---|---|---|---|"]
             for m in ENTRY:
                 v = cell[f"m{m}"]
