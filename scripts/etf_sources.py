@@ -302,6 +302,38 @@ def _cathay(path, params):
 
 
 def cathay(code, name="", start=None):
+    """國泰官方介面 12-11 起對 Actions 回 Akamai 403（不繞），抓不到就改用 MoneyDJ 公開的全部持股頁（只有最新一天）。"""
+    try:
+        return _cathay_api(code, name, start)
+    except SourceError as e:
+        if start:
+            raise
+        print(f"  ↪ {code} 國泰介面失敗（{e}），改用 MoneyDJ", flush=True)
+        return moneydj(code, name)
+
+
+MONEYDJ = "https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm"
+
+
+def moneydj(code, name="", start=None):
+    """MoneyDJ 理財網 ETF「全部持股」頁：個股名稱(代號.TW)、投資比例(%)、持有股數；資料日期＝持股基準日。"""
+    if start:
+        raise SourceError("MoneyDJ 只有最新一天，不能查歷史")
+    page = get_text(MONEYDJ, params={"etfId": f"{code}.TW"}, headers={"Accept": "text/html"})
+    m = re.search(r"資料日期：\s*(\d{4}/\d{1,2}/\d{1,2})", page)
+    tbl = re.search(r'id="[^"]*stable3"(.*?)</table>', page, re.S)
+    if not m or not tbl:
+        raise SourceError("MoneyDJ 頁面找不到資料日期或持股表")
+    items = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", tbl.group(1), re.S):
+        tds = [re.sub(r"<[^>]+>", "", html.unescape(t)).strip() for t in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+        nm = re.fullmatch(r"(.+?)\((\w+)\.TWO?\)", tds[0]) if len(tds) >= 3 else None
+        if nm:
+            items.append([nm.group(2), nm.group(1), tds[2], tds[1]])
+    return snap(m.group(1), make_rows(items, 0, 1, 2, 3))
+
+
+def _cathay_api(code, name="", start=None):
     def load():
         res = _cathay("ETF/GetETFList", {"FundType": "", "PerPageCount": 9999, "status": 1})
         lst = res if isinstance(res, list) else (res or {}).get("list") or []
@@ -717,5 +749,5 @@ SOURCES = {
     "kgi": ("凱基", kgi), "taishin": ("台新", taishin), "sinopac": ("永豐", sinopac),
     "firstsec": ("第一金", firstsec), "ab": ("聯博", ab), "jpmorgan": ("摩根", jpmorgan),
     "franklin": ("富蘭克林華美", franklin), "uob": ("大華銀", uob), "esun": ("玉山", esun),
-    "union": ("聯邦", union), "hnitc": ("華南永昌", hnitc),
+    "union": ("聯邦", union), "hnitc": ("華南永昌", hnitc), "moneydj": ("MoneyDJ", moneydj),
 }
