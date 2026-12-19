@@ -8,7 +8,7 @@ import DailyIdeas from "@/components/strategy/DailyIdeas";
 
 type Sum = { n: number; avg: number; med: number; win: number; sharpe: number | null; mdd: number; perYearPct: number };
 type Row = {
-  key: string; alert?: string | null; status?: string | null; name: string; kind: "dt" | "sw" | "tx"; verdict: string; conclusion: string; stop?: string; frame?: string; opts?: string[]; use?: string;
+  key: string; alert?: string | null; status?: string | null; name: string; kind: "dt" | "sw" | "tx"; verdict: string; conclusion: string; stop?: string; frame?: string; opts?: string[]; use?: string; entry?: { since: string; text: string } | null;
   from: string; to: string; years: number; sharpe: number | null; avg: number | null; med: number | null; win: number | null; payoff: number | null;
   lossStreak: number | null; mdd: number | null; mddAt: string | null; mddDays: number | null; perYearPct: number | null; perYear: number | null; n: number | null;
   hold: string; capUnits: number | null; concAvg: number | null; concMax: number | null; activePct: number | null; stopRate: number | null;
@@ -107,6 +107,7 @@ function Detail({ r }: { r: Row }) {
           <ol className="list-decimal pl-5 text-xs text-[#c7d0dd] space-y-0.5">{r.opts.map((o, i) => <li key={i} className={o.includes("未測") ? "text-[#7c8aa0]" : ""}>{o}</li>)}</ol>
         </div>
       )}
+      {r.entry && <p className="text-xs text-[#f59e0b]"><b>放空時間（{r.entry.since} 起）：</b>{r.entry.text}</p>}
       {r.use && <p className="text-xs text-[#c7d0dd]"><b>怎麼應用：</b>{r.use}</p>}
 
       {!!r.history.length && (
@@ -151,7 +152,7 @@ export default function ScorecardDashboard() {
       <section className="rounded-xl border border-[#243247] bg-[#0d1220] p-4">
         <div className="text-sm font-semibold text-white mb-1">漲停隔日黑K：{md(lu.next)} 候選（依 {md(lu.asof)} 收盤）</div>
         <div className="text-[11px] text-[#8b97ab] mb-2">
-          條件：主鎖佔買超 ≥ {((lu.params?.top1 ?? 0) * 100).toFixed(0)}%、隔天開高 {lu.params?.gapMin}～{lu.params?.gapMax}% 才在開盤空；停損昨收 +7.5%、13:25 前回補（09:01 Telegram 推今日標的）
+          條件：主鎖佔買超 ≥ {((lu.params?.top1 ?? 0) * 100).toFixed(0)}%、隔天開高 {lu.params?.gapMin}～{lu.params?.gapMax}% 才空，09:01～09:05 市價空；停損昨收 +7.5%、13:25 前回補（09:01 Telegram 推今日標的）
         </div>
         {lu.cand.length ? <div className="flex flex-wrap gap-2">{lu.cand.map((c) => (
           <span key={c.code} className="rounded-md bg-[#141c2e] px-2.5 py-1 text-xs"><span className="text-slate-200">{c.name}</span><span className="ml-1 font-mono text-[#8b97ab]">{c.code}</span>

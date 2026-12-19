@@ -26,7 +26,7 @@ export default function LimitupLockDashboard() {
       <section className="mb-6 rounded-xl border border-[#f05252]/40 bg-[#0d1220] p-4">
         <div className="mb-1 text-sm font-semibold text-white">{md(data.next)} 放空候選（{md(data.asof)} 收盤，{data.cand.length} 檔）</div>
         <p className="mb-3 text-xs leading-relaxed text-[#8b97ab]">
-          09:01 看開盤：開在昨收 +{p.gapMin}%～+{p.gapMax}%（下表「開盤區間」）才空，開太低、開太高都不做；漲到停損價就回補，沒停損 13:25 前回補。
+          看開盤：開在昨收 +{p.gapMin}%～+{p.gapMax}%（下表「開盤區間」）才空，<b className="text-white">09:01～09:05 市價放空</b>（2026-12-19 起，不掛開盤單；放空前已碰到停損價就不做），開太低、開太高都不做；漲到停損價就回補，沒停損 13:25 前回補。
           {!data.ready && <span className="text-[#d4a72c]"> 今天的分點資料還沒齊，名單可能不完整。</span>}
           {data.missing?.length > 0 && <span className="text-[#d4a72c]"> 缺分點資料：{data.missing.join("、")}。</span>}
         </p>
@@ -103,7 +103,7 @@ export default function LimitupLockDashboard() {
       )}
 
       <p className="text-xs leading-relaxed text-[#8b97ab] max-w-4xl">
-        規則：收盤鎖漲停（收＝高＝漲停價）、合併同一人後主鎖分點佔買超 ≥ {p.top1}、主鎖不是外資；隔天開在昨收 +{p.gapMin}%～+{p.gapMax}% 才在開盤空、收盤前補，停損昨收 +7.5%。
+        規則：收盤鎖漲停（收＝高＝漲停價）、合併同一人後主鎖分點佔買超 ≥ {p.top1}、主鎖不是外資；隔天開在昨收 +{p.gapMin}%～+{p.gapMax}% 才空（2026-12-19 起 09:01～09:05 市價空，原本開盤空）、收盤前補，停損昨收 +7.5%。
         {data.backtest && <> {data.backtest.years}。</>}
         資料更新：{data.updatedAt?.replace("T", " ").slice(0, 16)}。
       </p>

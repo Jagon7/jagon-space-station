@@ -19,6 +19,19 @@ from build_strategy import TPE, _load
 
 ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "dtFade", "txMomo", "txRebound", "bottom"]
 DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria"}
+# 營運 2026-12-19 改的當沖放空時間（PR 449，依研究 docs/research/dt_besttime.md）；strategy_notes 的「怎麼應用」是研究寫的，可能還沒跟上
+ENTRY = {
+    "g85": "開平～開高 3% 才做，09:01～09:05 市價放空（不掛開盤單；放空前已碰停損就不做），收盤回補。研究：09:01 進場全期夏普 1.69，開盤 09:00 為 1.02",
+    "luLock": "開高 2～5% 才做，09:01～09:05 市價放空（不掛開盤單；放空前已碰停損就不做），13:25 前回補",
+    "gWeak": "開平～開高 3% 才做，09:20 市價放空（放空前已碰停損就不做），收盤回補。研究：09:20 進場全期夏普 1.41，樣本內／外每筆 +0.26%／+0.25%",
+    "dtFade": "不變：開平～開高 3% 才在開盤空、收盤回補",
+    "exhaust": "不變：盤中 09:05～09:25 偵測到訊號即時空",
+}
+ENTRY_SINCE = "2026-12-19"
+for _k in ("g85", "luLock", "gWeak"):
+    ENTRY[_k] += "。下面的回測數字仍是開盤進場，研究重跑前不知道新時間的完整數值"
+
+
 # strategy_notes.json 還沒收錄的策略，先用 registry 的名稱、判定、上線狀態（結論、停損等等標「不知道」）
 REG_ID = {"euphoria": "dt_euphoria"}
 
@@ -110,7 +123,7 @@ def build(data_dir: Path, public_dir: Path):
                                        "status": x.get("status"), "sim": bool(day.get("sim"))})
         rows.append({
             "key": k, "alert": (al.get(k) or {}).get("alert"), "status": (al.get(k) or {}).get("live"), "name": n["name"], "kind": n["kind"], "verdict": n["verdict"], "conclusion": n["conclusion"],
-            "stop": n.get("stop"), "frame": n.get("frame"), "opts": n.get("opts"), "use": n.get("use"),
+            "stop": n.get("stop"), "frame": n.get("frame"), "opts": n.get("opts"), "use": n.get("use"), "entry": {"since": ENTRY_SINCE, "text": ENTRY[k]} if k in ENTRY else None,
             "from": v["from"], "to": v["to"], "years": v["years"], "sharpe": _r(v.get("sharpe")), "avg": _r(t.get("avg")), "med": _r(t.get("med")),
             "win": _r(t.get("win"), 0), "payoff": _r(t.get("payoff")), "lossStreak": t.get("lossStreak"), "mdd": _r(v.get("mdd"), 1), "mddAt": v.get("mddAt"),
             "mddDays": v.get("mddDays"), "perYearPct": _r(v.get("perYearPct"), 1), "perYear": _r(v.get("perYear"), 0), "n": t.get("n"),
