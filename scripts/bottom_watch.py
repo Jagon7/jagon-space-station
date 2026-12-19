@@ -79,7 +79,7 @@ def intraday(mode: str, dry: bool, rows: list, ma200s: float) -> int:
     if ok or test or dry:
         try:
             import bottom_tools
-            bottom_tools.add_section(m, now.date(), px, intraday=True)
+            bottom_tools.add_section(m, now.date(), px, intraday=True, signal="B")
         except Exception as e:  # noqa: BLE001
             print(f"工具建議失敗：{e}")
     if test:
@@ -113,6 +113,32 @@ def main():
     today = now.date().isoformat()
     if mode in ("preclose", "close"):
         return intraday(mode, dry, rows, ma200s)
+    if mode == "tools":   # 補發：最近一次訊號 A／B 的工具建議（2026-12-19：12/18 訊號 A 推播時還沒有工具建議）
+        from datetime import date as _date
+        from line_flex import Msg
+        import bottom_tools
+        import notify
+        try:   # 已推過的訊號：「日期-morning」＝訊號 A、「日期-B-preclose／close」＝訊號 B（evening 每天都推狀態，不算）
+            sent = json.loads(STATE.read_text(encoding="utf-8"))["sent"]
+        except (OSError, ValueError, KeyError):
+            sent = []
+        sigs_sent = [(k[:10], "A" if k.endswith("-morning") else "B") for k in sent if k.endswith("-morning") or "-B-" in k]
+        if not sigs_sent:
+            print("沒有推過抄底訊號 A／B")
+            return 0
+        day, sg = sorted(sigs_sent)[-1]
+        x = next((y for y in rows if y["date"] == day), None)
+        if x is None:
+            print(f"{day} 的收盤資料找不到")
+            return 0
+        m = Msg(("【測試】" if dry else "") + f"⏰ 補發：抄底訊號 {sg}（{x['date'][5:].replace('-', '/')}）的工具建議",
+                f"加權 {x['close']:,.0f}・距 60 日高點 {x['dd']:.1f}%", accent="#16A34A", url=f"{notify.SITE}/bottom/", button="開啟抄底雷達")
+        m.line(f"⏰ 補發：訊號日 {x['date'][5:].replace('-', '/')} 收盤是回測的進場點，已經過了，不要追；下面的價格都是訊號日的，只當參考", color="#DC2626", bold=True)
+        bottom_tools.add_section(m, _date.fromisoformat(x["date"]), x["close"], signal=sg)
+        print(m.text())
+        if not dry:
+            notify.send_telegram(m)
+        return 0
     if mode == "morning":
         # 早上：用昨天收盤的跌幅＋昨晚美股
         if r["date"] >= today:
@@ -166,7 +192,7 @@ def main():
     if fired:   # 訊號成立：附工具建議（價平／價外 3% 買權、個股期；2026-12-19 使用者要求）
         try:
             import bottom_tools
-            bottom_tools.add_section(m, now.date(), r["close"])
+            bottom_tools.add_section(m, now.date(), r["close"], signal="".join(sg[0] for sg in fired))
         except Exception as e:  # noqa: BLE001
             print(f"工具建議失敗：{e}")
     m.note("2008 年金融海嘯（年線向下）時訊號連續失效、一路再跌 30%：進場仍要設停損（例如跌破訊號日低點），並控制部位。只供參考，不構成投資建議。")
