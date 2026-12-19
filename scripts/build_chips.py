@@ -3,6 +3,7 @@
   insti.json + insti/<代號>.json   三大法人：各股 1/5/20/60 日買賣超、連續買超天數，全市場每日買賣超金額
   futures.json                     期貨選擇權籌碼：台指期／小台法人未平倉、選擇權買賣權、P/C ratio、散戶小台多空比
   holders.json + holders/<代號>.json  集保大戶持股：千張大戶比例與週變化
+  lens.json + lens_levels.json       籌碼透視鏡（build_holders_lens.py）：週增減榜、換手、成績單、各分級位移
 """
 from __future__ import annotations
 
@@ -26,9 +27,9 @@ def _w(p: Path, obj):
     p.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def _closes(data_dir: Path) -> dict[str, dict[str, float]]:
+def _closes(data_dir: Path, n: int = 70) -> dict[str, dict[str, float]]:
     out = {}
-    for f in sorted((data_dir / "daily").glob("20*.json"))[-70:]:
+    for f in sorted((data_dir / "daily").glob("20*.json"))[-n:]:
         d = _load(f, {})
         out[d.get("date", f.stem)] = {c: v[5] for c, v in d.get("q", {}).items()}
     return out
@@ -113,7 +114,15 @@ def build_futures(data_dir: Path, out: Path):
     print(f"  期貨籌碼：{len(rows)} 天")
 
 
-def build_holders(data_dir: Path, out: Path, names: dict):
+def _close_on(closes: dict, d: str, c: str):
+    for day in sorted((k for k in closes if k <= d), reverse=True)[:5]:
+        v = closes[day].get(c)
+        if v:
+            return v
+    return None
+
+
+def build_holders(data_dir: Path, out: Path, names: dict, closes: dict | None = None):
     files = sorted((data_dir / "holders").glob("20*.json"))
     weeks = [(f.stem, _load(f, {})) for f in files]
     weeks = [(d, x) for d, x in weeks if x]
@@ -125,13 +134,17 @@ def build_holders(data_dir: Path, out: Path, names: dict):
         if not STOCK.fullmatch(c):
             continue
         hist = [(d, x[c]) for d, x in weeks if c in x]
+        if len(hist) >= 3:   # 拿掉集保異常筆（例：3632 研勤 10/16 股東只剩 1 人、400 張以上 100%）
+            mp = sorted(h[1][0] for h in hist)[len(hist) // 2]
+            hist = [h for h in hist if not (mp >= 100 and h[1][0] < mp / 10)]
         prev1 = hist[-2][1] if len(hist) >= 2 else None
         prev4 = hist[-5][1] if len(hist) >= 5 else (hist[0][1] if len(hist) >= 2 else None)
         diff = lambda a, b, k: round(a[k] - b[k], 2) if b else None  # noqa: E731
         rows.append([c, names.get(c, ""), v[0], v[1], diff(v, prev1, 1), diff(v, prev4, 1), v[2], v[3], diff(v, prev4, 3),
                      (v[0] - prev4[0]) if prev4 else None, len(hist)])
         if len(hist) >= 2:
-            _w(out / "holders" / f"{c}.json", [[d, *x[:4]] for d, x in hist])
+            # [週, 股東人數, 千張%, 400張%, 50張以下%, 千張人數, 週收盤]（後兩欄給籌碼透視鏡的個股特寫）
+            _w(out / "holders" / f"{c}.json", [[d, *x[:4], x[4] if len(x) > 4 else None, _close_on(closes or {}, d, c)] for d, x in hist])
     _w(out / "holders.json", {"week": latest_d, "weeks": [d for d, _ in weeks], "rows": rows})
     print(f"  集保大戶：{len(weeks)} 週、{len(rows)} 檔")
 
@@ -146,5 +159,7 @@ def build(data_dir: Path, public_dir: Path):
         names = {c: v[0] for c, v in (_load(f, {}) or {}).get("q", {}).items()}
     build_insti(data_dir, out, closes)
     build_futures(data_dir, out)
-    build_holders(data_dir, out, names)
+    build_holders(data_dir, out, names, _closes(data_dir, 160))
+    import build_holders_lens
+    build_holders_lens.build(data_dir, public_dir)
     print("籌碼 → public/data/chips")

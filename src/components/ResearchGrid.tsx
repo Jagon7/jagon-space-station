@@ -92,6 +92,13 @@ const modules = [
     accent: "#f05252",
   },
   {
+    icon: PieChart,
+    title: "籌碼透視鏡",
+    desc: "大戶週增減榜、換手（續買・回頭車・下車）、大戶買組隔週成績單、個股籌碼特寫",
+    href: "/holders-lens",
+    accent: "#14b8a6",
+  },
+  {
     icon: TrendingUp,
     title: "漲停訊號鎖定",
     desc: "精確捕捉每日強勢股，族群分類與漲停時間分布一覽無遺",
