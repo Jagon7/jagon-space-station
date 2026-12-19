@@ -111,6 +111,14 @@ def _ev_hammer():
                 & (F["r20"] <= -0.10) & (G["A"] < F["ma20"]))
 
 
+def _crash_day(th: float = -0.015) -> np.ndarray:
+    """加權指數當天跌幅 ≤ th（第 t 天收盤就知道）"""
+    tw = G["TW"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        twr = np.r_[np.nan, tw[1:] / tw[:-1] - 1]
+    return np.nan_to_num(twr <= th, nan=False).astype(bool)
+
+
 def _events() -> dict:
     F = N.feats()
     O, C, V, REF = G["O"], G["C"], G["V"], G["REF"]
@@ -131,6 +139,10 @@ def _events() -> dict:
             "new_low60": ("收盤創 60 日新低（還原價）：停損、融資追繳被迫賣出的地方", lambda: G["A"] <= N.P.rmin(G["A"], 60) + 1e-9),
             "quiet_near_high": ("量縮貼近高點：量 ≤ 0.5 倍 20 日均量、收盤在 60 日新高 5% 內但今天沒創高（賣壓耗盡）",
                                 lambda: (V <= 0.5 * F["v20p"]) & (G["A"] >= F["hi60"] * 0.95) & (G["A"] < F["hi60"] - 1e-9)),
+            # 2026-12-20：大盤急殺日（加權當天跌 ≥ 1.5%）—— 融資追繳、外資提款、ETF 贖回是「不分好壞一起賣」
+            # 抗跌（收紅）＝有買盤在接（可能有資訊）；跟跌（跌 ≥ 5%）＝被迫賣最重（流動性，可能彈回）；兩邊一起掃當互相對照
+            "crash_resilient": ("大盤急殺日抗跌：加權當天跌 ≥ 1.5%、個股收紅（漲幅 > 0）", lambda: _crash_day()[:, None] & (F["r1"] > 0)),
+            "crash_loser": ("大盤急殺日重跌：加權當天跌 ≥ 1.5%、個股跌 ≥ 5%", lambda: _crash_day()[:, None] & (F["r1"] <= -0.05)),
         }
 
 
