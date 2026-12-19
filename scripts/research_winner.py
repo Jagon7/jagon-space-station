@@ -237,7 +237,7 @@ def factors(U: int):
                 continue
             rev12 = _s([r.get(m) for m in range(M - 11, M + 1)])
             rev12p = _s([r.get(m) for m in range(M - 23, M - 11)])
-            if rev12 is None or rev12p is None or rev12 <= 0:
+            if rev12 is None or rev12p is None or rev12 <= 0 or rev12p <= 0:
                 continue
             qs = [_qprev(*LQ, k) for k in range(8)]
             if not all(q in inc for q in qs[:4]):
@@ -348,6 +348,20 @@ def _fund():
 
 # ---------------- 模擬：每月換股 ----------------
 
+_TURN: dict = {}
+
+
+def _turnover(p: dict) -> float:
+    """策略本身每月換掉幾成（給隨機對照用）"""
+    k = (p["N"], p["U"], p["w"])
+    if k not in _TURN:
+        pk = run(p).extra["picks"]
+        ks = sorted(pk)
+        tv = [len(set(pk[b]) - set(pk[a])) / max(1, len(pk[b])) for a, b in zip(ks, ks[1:])]
+        _TURN[k] = float(np.mean(tv)) if tv else 1.0
+    return _TURN[k]
+
+
 def score_of(S: dict, w: str) -> np.ndarray:
     if w == "equal":
         return sum(S[k] for k in DIMS) / len(DIMS)
@@ -450,7 +464,12 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
             if tw_ma is not None and np.isfinite(tw_ma[t]) and G["TW"][t] < tw_ma[t]:
                 target = set()
             elif rng is not None:
-                target = set(int(x) for x in rng.choice(js, size=min(Nn, len(js)), replace=False))
+                # 隨機對照：換手率和策略一樣（保留 1−τ 的現有持股，其餘從股池隨機補），不然隨機組會多付很多換股成本
+                keep_n = int(round(Nn * (1 - _turnover(p))))
+                cur = [j for j in pos if j in set(js.tolist())]
+                keep = set(int(x) for x in rng.permutation(cur)[:keep_n]) if cur else set()
+                rest = [int(x) for x in rng.permutation(js) if int(x) not in keep]
+                target = keep | set(rest[:Nn - len(keep)])
             else:
                 sc = score_of(S, p["w"])
                 order = np.argsort(-sc, kind="stable")[:Nn]
