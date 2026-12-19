@@ -1882,6 +1882,62 @@ def trust_flow_alert(dry: bool, force: bool = False) -> int:
 
 
 IDEAS_STATE = ROOT / "data" / "notify" / "ideas-sent.json"
+RESEARCH_DAILY_STATE = ROOT / "data" / "notify" / "research-daily-sent.json"
+
+
+def research_daily_alert(dry: bool, force: bool = False) -> int:
+    """🔬 每日研究（每天 08:00，2026-12-19 使用者要求）：讀 data/research/ideas/index.json（研究排程凌晨 02:17 產出）。
+    最新一天是今天或昨天、還沒推過 → 推每個想法一行（判定照原字串、一句話結果）；沒有新的 → 推「今天每日研究沒有產出」和原因。
+    推過的記在 data/notify/research-daily-sent.json（結果記日期、沒產出記 none:今天）；--preview 重推最新一天、不記錄"""
+    now = datetime.now(TPE_TZ)
+    today = now.date().isoformat()
+    yday = (now.date() - timedelta(days=1)).isoformat()
+    idx = load_data("research/ideas/index.json", {}) or {}
+    days = idx.get("days") or []
+    latest = days[0] if days else None
+    try:
+        sent = json.loads(RESEARCH_DAILY_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        sent = []
+    md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
+    if latest and (force or (latest.get("date") in (today, yday) and latest["date"] not in sent)):
+        items = latest.get("items") or []
+        m = Msg(("【預覽】" if force else "") + "🔬 每日研究", f"{md(latest['date'])}・{len(items)} 個想法", accent="#8B5CF6")
+        for it in items:
+            v = it.get("verdict") or "—"
+            bad = "不建議" in v or "沒有現象" in v
+            m.line(f"・{'【' + it['kind'] + '】' if it.get('kind') else ''}{it.get('idea', '')}：{v}", bold=not bad, color="#6B7280" if bad else INK)
+            if it.get("summary"):
+                m.line(f"　{it['summary']}", color=FLAT)
+        if not items:
+            m.line("索引裡這天沒有列任何想法", color=FLAT)
+        docs = sorted({it["doc"] for it in items if it.get("doc")})
+        if docs:
+            m.note("完整報告：" + "、".join(docs))
+        m.line("只是研究，不會自動上線；要上線都要你確認", color=FLAT)
+        key = latest["date"]
+    else:
+        key = f"none:{today}"
+        if key in sent and not force:
+            print("今天已推過「沒有產出」")
+            return 0
+        if latest and latest.get("date") == today and today in sent:   # 今天的結果已經推過
+            print(f"最新一天 {latest['date']} 已推過")
+            return 0
+        last = latest.get("date") if latest else None
+        m = Msg(("【預覽】" if force else "") + "🔬 每日研究", f"{md(today)}・沒有產出", accent="#8B5CF6")
+        m.line("今天每日研究沒有產出", bold=True)
+        m.line(f"原因：凌晨 02:17 的研究排程沒有寫出新結果（排程失敗、用量額度用完或沒跑；排程本身的錯誤原因這裡看不到）。"
+               f"研究索引最新一天是 {md(last) if last else '—'}", color=FLAT)
+        m.line("只是研究，不會自動上線", color=FLAT)
+    print(m.text())
+    if dry:
+        return 0
+    if send_telegram(m) and not force:
+        sent = sorted(set(sent) | {key})[-120:]
+        RESEARCH_DAILY_STATE.parent.mkdir(parents=True, exist_ok=True)
+        RESEARCH_DAILY_STATE.write_text(json.dumps(sent, ensure_ascii=False, indent=0), encoding="utf-8")
+    return 0
 
 
 def ideas_alert(dry: bool, force: bool = False) -> int:
@@ -3079,6 +3135,7 @@ def main():
     ap.add_argument("--index-alert", action="store_true", help="被動式 ETF 指數調整：生效前 5 個交易日內提醒一次（週一到五 19:00；加 --preview 立刻發預覽）")
     ap.add_argument("--broker-alert", action="store_true", help="重點分點當日買賣超 ≥ 5000 萬（週一到五 20:00；加 --preview 立刻發預覽）")
     ap.add_argument("--trust-flow-alert", action="store_true", help="投信買賣盤拆解：主動／被動 ETF／其他基金（週一到五晚上；加 --preview 立刻發預覽）")
+    ap.add_argument("--research-daily", action="store_true", help="🔬 每日研究結果（每天 08:00；讀 data/research/ideas/index.json；加 --preview 重推最新一天）")
     ap.add_argument("--ideas-alert", action="store_true", help="每日策略想法報告摘要（報告合併進 main 後發 Telegram；加 --preview 重發最新一份）")
     ap.add_argument("--active-alert", action="store_true", help="主動 ETF 停損＋融資斷頭（週一到五晚上；加 --preview 立刻發預覽）")
     ap.add_argument("--theme-ignite", action="store_true", help="族群點火（今天 RS 第一次創一年新高的族群；沒有就不發）")
@@ -3098,6 +3155,8 @@ def main():
         return trust_flow_alert(a.dry_run, force=a.preview)
     if a.ideas_alert:
         return ideas_alert(a.dry_run, force=a.preview)
+    if a.research_daily:
+        return research_daily_alert(a.dry_run, force=a.preview)
     if a.buyback_alert:
         return buyback_alert(a.dry_run)
     if a.intel_alert:

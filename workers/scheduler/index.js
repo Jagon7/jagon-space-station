@@ -13,6 +13,7 @@ const PLAN = [
   ["07:10", TUE_SAT, "fetch-intel.yml"],
   ["07:40", WD, "bottom-watch.yml", { mode: "morning" }],   // 抄底訊號 A（美股收盤後就確定）
   ["07:55", WD, "morning.yml"],          // 盤前快報，程式等到 08:00 才發
+  ["08:00", ALL, "ideas-notify.yml", { daily: "true" }],  // 🔬 每日研究結果（凌晨 02:17 研究排程的產出；沒產出也發原因）
   ["08:05", TUE_SAT, "fetch-etf.yml"],
   ["08:45", TUE_SAT, "active-cost.yml"],   // 晚公布的投信持股早上補到後，再重算一次建倉成本
   ["08:25", WD, "g85-morning.yml"],      // 85g 當沖標的，等到 08:30 才發
