@@ -2,9 +2,8 @@ name: Weekly Strategy Review
 
 # 每週六 13:43（台灣時間）：上線中的策略用當週實盤檢討＋同一套規則重播＋參數優化建議（scripts/weekly_review.py）
 # 排在 fetch.yml 週六 10:13（含 daytrade_lab.py tune）之後；結果推 Telegram、存 docs/research/weekly
+# 2026-12-19：GitHub 13:43 排程當天沒觸發 → 改由 Cloudflare（workers/scheduler）週六 13:45 觸發；不留 GitHub 排程，免得兩邊都跑、推兩次
 on:
-  schedule:
-    - cron: '43 5 * * 6'
   workflow_dispatch:
 
 permissions:
