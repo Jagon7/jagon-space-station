@@ -3,7 +3,7 @@
 策略總表：把目前在推播的策略用「線上同一套規則」重跑出逐筆交易，再用 strat_metrics 算同一套數值
 （夏普、每筆平均、勝率、最大回撤、資金、持倉天數…；見 AGENTS.md 回報規則）
 
-當沖空單（隔天開盤空、收盤補；停損一律昨收 +7.5%；開盤已超過停損價或開跌停不做；成本 0.23%）：
+當沖空單（隔天空、收盤補；85g、黑K 09:05、空族群弱勢 09:20 空（2026-12-19 起，有 1 分 K 才用延後價、其餘用開盤價），高當沖比開高走低開盤空；停損一律昨收 +7.5%；開盤已超過停損價或開跌停不做；成本 0.23%）：
   g85 85g 開高走低、（tvLimit 高週轉＋漲停 2026-12 刪除）dtFade 高當沖比＋開高走低、luLock 漲停隔日黑K（一家主鎖）、gWeak 空族群弱勢
   參數＝data/strategy/daytrade_params.json 目前值
   資料：data/research/yahoo_adj 原始日線（2012 起）、dt_hist（當沖量 2014 起）、limitup_brokers（分點 2022 起）、
@@ -271,6 +271,58 @@ def daytrade_report(sigs, name, since=None):
         trades.append({"in": d1, "out": d1, "ret": r[0] / 100, "hold": 0, "code": c, "stopped": r[1]})
         byd[d1].append(r[0])
     return _dt_rep(trades, byd, name)
+
+
+DELAY = {"g85": 5, "luLock": 5, "gWeak": 20}   # 2026-12-19 使用者同意延後放空：85g、黑K 09:01～09:05（總表取 09:05 保守）、空族群弱勢 09:20
+
+
+def daytrade_report_delay(sigs, name, m, since=None):
+    """延後放空口徑：2020-03 起有 1 分 K 的那幾筆用第 m 分鐘那根 1 分 K 開盤價空（只用之前收完的 K 棒；進場前已碰到昨收 +7.5% 就不空）、
+    碰停損出場否則收盤補；沒有 1 分 K 的（2020-03 前、非熱門股）退回開盤價（同 research_dt_besttime.py／營運復盤重播口徑）"""
+    import research_dt_timing as TM   # 放這裡避免循環 import
+    pend, need = [], set()
+    for t, c, i, lo, hi in sigs:
+        if since and t < since:
+            continue
+        d = px()[c]
+        r = short(d, i, lo, hi)
+        if r is None:
+            continue
+        pend.append((c, i, r))
+        if d[i + 1][0] >= "2020-03":
+            need.add((d[i + 1][0], c))
+    MM = TM.load_1m(need)
+    trades, byd, n1, n0, ran = [], defaultdict(list), 0, 0, 0
+    for c, i, r in pend:
+        d = px()[c]
+        d1 = d[i + 1][0]
+        ret, hit = r
+        bars = (MM.get((d1, c)) or (None, None))[1]
+        if bars and bars[0][0] == 0:
+            pc, (o1, h1, l1, c1) = d[i][4], d[i + 1][1:5]
+            b0 = 1 + bars[0][1] / 10000
+            P = lambda x: o1 * (1 + x / 10000) / b0  # noqa: E731
+            stop = pc * (1 + DT_STOP / 100)
+            pre = [b for b in bars if b[0] < m]
+            nb = [b for b in bars if b[0] >= m]
+            if nb and nb[0][0] <= m + 2:
+                ent = P(nb[0][1])
+                if any(P(b[2]) >= stop for b in pre) or ent >= stop:
+                    ran += 1
+                    continue
+                hit = any(P(b[2]) >= stop for b in nb)
+                ret = -((stop if hit else c1) / ent - 1) * 100 - DT_COST
+                n1 += 1
+            else:
+                n0 += 1
+        else:
+            n0 += 1
+        trades.append({"in": d1, "out": d1, "ret": ret / 100, "hold": 0, "code": c, "stopped": hit})
+        byd[d1].append(ret)
+    rep = _dt_rep(trades, byd, name)
+    rep["entry"] = {"minute": m, "time": f"09:{m:02d}", "with1m": n1, "openFallback": n0, "skippedRan": ran,
+                    "note": f"有 1 分 K 的 {n1} 筆用 09:{m:02d} 進場；其餘 {n0} 筆（2020-03 前或非熱門股）用開盤價；進場前已噴到停損價不空 {ran} 筆"}
+    return rep
 
 
 def _dt_rep(trades, byd, name):
@@ -689,10 +741,10 @@ def main():
     res = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     P = params()
     jobs = {
-        "g85": lambda: daytrade_report(sig_g85(P), "85g 開高走低"),
+        "g85": lambda: daytrade_report_delay(sig_g85(P), "85g 開高走低（09:05 空）", DELAY["g85"]),
         "dtFade": lambda: (lambda s: daytrade_report(s[0], "高當沖比＋開高走低", s[1]))(sig_dtfade(P)),
-        "luLock": lambda: (lambda s: daytrade_report(s[0], "漲停隔日黑K（一家主鎖）", s[1]))(sig_lulock(P)),
-        "gWeak": lambda: daytrade_report(sig_gweak(P), "空族群弱勢"),
+        "luLock": lambda: (lambda s: daytrade_report_delay(s[0], "漲停隔日黑K（一家主鎖，09:05 空）", DELAY["luLock"], s[1]))(sig_lulock(P)),
+        "gWeak": lambda: daytrade_report_delay(sig_gweak(P), "空族群弱勢（09:20 空）", DELAY["gWeak"]),
         "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中）"),
         "euphoria": lambda: intraday_report(euphoria_trades(), "狂歡開盤放空（09:00 開盤空、收盤補）"),
         "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),
