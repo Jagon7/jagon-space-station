@@ -1,6 +1,6 @@
 """
 抄底雷達 → public/data/bottom.json
-來源：data/research/bottom_multi.json（多市場訊號回測、現況、台股歷次大跌走勢）、data/research/dip_instruments.json（抄底工具比較）、data/research/bottom_sf.json（個股期選股版本比較）
+來源：data/research/bottom_multi.json（多市場訊號回測、現況、台股歷次大跌走勢）、data/research/dip_instruments.json（抄底工具比較）、data/research/bottom_sf.json（個股期選股版本比較）、data/strategy/bottom_tools_today.json（營運：訊號當天的工具建議）
 """
 from __future__ import annotations
 
@@ -52,6 +52,7 @@ def build(data_dir: Path, public_dir: Path):
     doc = {**m, "instruments": inst, "instDates": {k: [t["date"] for t in v] for k, v in di.items()},
            "optCases": {k: [{x: t.get(x) for x in ("date", "s0", "atmK", "atmPx", "atm20", "otmK", "otmPx", "otm20")} for t in v[-6:]] for k, v in di.items()},
            "sfPick": _sf(data_dir),
+           "today": _load(data_dir / "strategy" / "bottom_tools_today.json", {}) or None,
            "stocks": _load(data_dir / "research" / "rebound_stocks.json", {}) or None}
     (public_dir / "bottom.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"抄底雷達：{len(m.get('markets', {}))} 個市場、{len(m.get('episodes', []))} 次台股大跌")
