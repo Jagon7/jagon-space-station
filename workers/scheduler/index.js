@@ -13,6 +13,7 @@ const PLAN = [
   ["07:10", TUE_SAT, "fetch-intel.yml"],
   ["07:40", WD, "bottom-watch.yml", { mode: "morning" }],   // 抄底訊號 A（美股收盤後就確定）
   ["07:55", WD, "morning.yml"],          // 盤前快報，程式等到 08:00 才發
+  ["08:00", ALL, "ideas-notify.yml", { daily: "true" }],  // 🔬 每日研究結果（凌晨 02:17 研究排程的產出；沒產出也發原因）
   ["08:05", TUE_SAT, "fetch-etf.yml"],
   ["08:45", TUE_SAT, "active-cost.yml"],   // 晚公布的投信持股早上補到後，再重算一次建倉成本
   ["08:25", WD, "g85-morning.yml"],      // 85g 當沖標的，等到 08:30 才發
@@ -20,6 +21,7 @@ const PLAN = [
   ["08:40", WD, "flow-live.yml"],
   ["08:40", WD, "tx-regime.yml"],        // 台指期盤中訊號 08:45 起即時推；型態等到 09:15 判斷後推 Telegram        // 即時資金流，跑到 13:35
   ["10:10", [6], "fetch.yml", { weekly: "true" }],  // 週六：補週五、月營收／季報、回測
+  ["13:45", [6], "weekly-review.yml"],   // 週六：每週策略復盤（GitHub 13:43 排程 2026-12-19 沒觸發，改由這裡準時觸發）
   ["11:20", ALL, "fetch-intel.yml"],
   ["11:30", [6], "margin-backfill.yml"],  // 週六：補融資成本（推估融資維持率）
   ["11:35", TUE_SAT, "fetch-etf.yml"],

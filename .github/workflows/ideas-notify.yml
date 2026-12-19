@@ -2,13 +2,20 @@ name: Daily Ideas Notify
 
 # 每日策略想法（研究排程每天 02:17 跑）的報告 docs/research/ideas/YYYYMMDD.md 合併進 main 後，發總表摘要到 Telegram（2026-12-16 使用者要求）。
 # 每份報告只發一次，發過的記在 data/notify/ideas-sent.json；手動觸發勾 preview 會重發最新一份（不記錄）。
+# 另外每天 08:00（Cloudflare，daily=true；08:20 GitHub 備援）發「🔬 每日研究」：讀 data/research/ideas/index.json，沒產出也發原因（2026-12-19 使用者要求）。
 on:
   push:
     branches: [main]
     paths:
       - 'docs/research/ideas/2*.md'
+  schedule:
+    - cron: '20 0 * * *'   # 08:20 台灣時間：備援（主要由 Cloudflare 08:00 觸發 daily=true）
   workflow_dispatch:
     inputs:
+      daily:
+        description: '🔬 每日研究結果（讀 data/research/ideas/index.json，每天 08:00）'
+        type: boolean
+        default: false
       preview:
         description: '重發最新一份（不記錄已發送）'
         type: boolean
@@ -34,7 +41,14 @@ jobs:
           python-version: '3.11'
       - run: pip install requests
       - name: Send ideas summary
+        if: ${{ !(inputs.daily || github.event_name == 'schedule') }}
         run: TZ=Asia/Taipei python3 scripts/notify.py --ideas-alert ${{ inputs.preview && '--preview' || '' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Daily research results (🔬 每日研究)
+        if: ${{ inputs.daily || github.event_name == 'schedule' }}
+        run: TZ=Asia/Taipei python3 scripts/notify.py --research-daily ${{ inputs.preview && '--preview' || '' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
