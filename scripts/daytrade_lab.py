@@ -16,6 +16,8 @@ data/strategy/daytrade_journal.json 每天推薦的標的（推播前記下）�
   python scripts/daytrade_lab.py record   # 從 public/data 的 turnover.json／85g.json 記下明天的推薦（開盤前都可覆蓋）
   python scripts/daytrade_lab.py review   # 有收盤行情的交易日：算每檔開盤空、收盤補的結果
   python scripts/daytrade_lab.py tune     # 用近 TUNE_DAYS 個交易日回測參數組合，明顯比較好才換（每週六）
+進場口徑（2026-12-19 起，dt_entry.py）：85g、漲停隔日黑K 09:05、空族群弱勢 09:20 的 1 分 K 開盤價，高當沖比 09:00 開盤；
+  進場前已碰停損＝已噴出不空（不算交易）；沒有 1 分 K 退回開盤價並標註。開盤跳空區間的判斷不變（看 09:00 開盤）。
 """
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_strategy import DT_STOP, STOCK, TPE, _load, limit_up  # noqa: E402
+import dt_entry as DE  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
@@ -39,13 +42,13 @@ COST = 0.23  # 當沖：證交稅 0.15% ＋ 手續費 2.8 折來回
 TUNE_DAYS = 120
 NAMES = {"g85": "85g 開高走低", "dtFade": "高當沖比＋開高走低", "gWeak": "空族群弱勢", "luLock": "漲停隔日黑K（一家主鎖）"}
 DEFAULT = {
-    "g85": {"top": 100, "gapLo": 0.0, "gapHi": 4.0, "run5": 10.0, "noLimit": 1, "extMax": 20.0},
+    "g85": {"top": 100, "gapLo": 0.0, "gapHi": 4.0, "run5": 10.0, "noLimit": 1, "extMax": 15.0},
     "dtFade": {"dtMin": 60.0, "minVal": 1.0, "minRet": 0.0, "gapMin": -99.0, "gapMax": 99.0},
     "luLock": {"top1": 0.6, "gapMin": 2.0, "gapMax": 7.5},
     "gWeak": {"gapMin": 0.0, "gapMax": 3.0},   # 空族群弱勢（開高 0～3%：使用者 2026-12-06 指定）（build_group_weak.py）：開平以上才做；不自動調參
 }
 GRID = {
-    "g85": {"top": [30], "gapLo": [0.0], "gapHi": [3.0], "run5": [8.0, 10.0, 15.0], "noLimit": [0, 1], "extMax": [20.0, 99.0]},   # top／開高 使用者 2026-12-06 指定固定
+    "g85": {"top": [30], "gapLo": [0.0], "gapHi": [3.0], "run5": [8.0, 10.0, 15.0], "noLimit": [0, 1], "extMax": [15.0]},   # top／開高 使用者 2026-12-06 指定固定；離 20 日線 < 15% 使用者 2026-12-19 指定固定（PR 450）
     "dtFade": {"dtMin": [50.0, 55.0, 60.0, 65.0, 70.0], "minVal": [1.0, 3.0], "minRet": [-2.0, 0.0, 2.0], "gapMin": [0.0], "gapMax": [3.0]},   # 開高 0～3% 使用者 2026-12-06 指定固定
     "luLock": {"top1": [0.6], "gapMin": [2.0], "gapMax": [5.0]},   # 使用者 2026-12-06 指定：主鎖 0.6＋開高 2～5%，固定不自動調
 }
@@ -109,6 +112,7 @@ class Market:
                 self.days.append((d.get("date", f.stem), d["q"]))
         self.shares = (_load(DATA / "strategy" / "shares.json", {}) or {}).get("shares", {})
         self.dt = (_load(DATA / "strategy" / "daytrade.json", {}) or {}).get("days", {})
+        self.m1 = DE.M1()
         self.disp: dict[str, list] = {}
         for c, a, b in (_load(DATA / "strategy" / "disposition.json", {}) or {}).get("items", []):
             self.disp.setdefault(c, []).append((a, b))
@@ -190,7 +194,8 @@ class Market:
             return None
         gap = (r[2] / q0[c][5] - 1) * 100
         trig = triggered(strat, p, gap)
-        return {"gap": gap, "trig": trig, "ret": ret_of(strat, r[2], r[3], r[5], q0[c][5])[0]}
+        x = DE.short_at(strat, r[2], r[3], r[5], q0[c][5], self.m1.bars(d1, c) if trig and DE.ENTRY_M.get(strat) else None, DT_STOP)
+        return {"gap": gap, "trig": trig and not x["skip"], "ret": x["ret"] or 0.0, "basis": x["basis"]}
 
 
 def evaluate(m: Market, strat: str, p: dict, lo: int, hi: int) -> dict:
@@ -283,8 +288,8 @@ def record():
     JOURNAL.write_text(json.dumps(dict(sorted(j.items())[-250:]), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def review_rows(k: str, picks: list, p: dict, q: dict) -> list:
-    """推薦清單 × 當天行情 → 每檔開盤空、收盤補（含停損）的結果"""
+def review_rows(k: str, picks: list, p: dict, q: dict, day: str = "", m1: "DE.M1 | None" = None) -> list:
+    """推薦清單 × 當天行情 → 每檔放空（dt_entry 的時點口徑）、收盤補（含停損）的結果"""
     rows = []
     for x in picks:
         r = q.get(x["code"])
@@ -293,13 +298,18 @@ def review_rows(k: str, picks: list, p: dict, q: dict) -> list:
             continue
         gap = (r[2] / x["ref"] - 1) * 100
         trig = triggered(k, p, gap)
-        ret, stopped = ret_of(k, r[2], r[3], r[5], x["ref"])
+        e = DE.short_at(k, r[2], r[3], r[5], x["ref"], m1.bars(day, x["code"]) if m1 and day and DE.ENTRY_M.get(k) else None, DT_STOP)
+        spiked = trig and e["skip"]
+        trig = trig and not e["skip"]
+        ret, stopped = (e["ret"] or 0.0), e["stopped"]
         if k == "luLock" and "score" in x:   # 綜合分級（limitup_live.tier）：A＝集中分 ≥3＋開 2～4%
             sc = x["score"]
             x = {**x, "tier": "C" if x.get("squeeze") else "A" if sc >= 3 and gap < 4 else "B" if sc >= 3 or (sc >= 2 and gap < 4) else "C"}
         rows.append({**x, "open": r[2], "high": r[3], "low": r[4], "close": r[5], "gap": round(gap, 2), "trig": trig, "stopped": stopped,
-                     "ret": round(ret, 2), "net": round(ret - COST, 2), "mae": round((r[3] / r[2] - 1) * 100, 2),
-                     "status": ("開跌停放不了空" if gap <= -9.5 else "未觸發（開盤條件不符）" if not trig else f"停損（+{DT_STOP:g}%）" if stopped else "賺" if ret - COST > 0 else "賠")})
+                     "entry": round(e["entry"], 2) if e["entry"] else None, "entryAt": DE.hm(k), "basis": e["basis"], **({"note": e["note"]} if e["note"] else {}),
+                     "ret": round(ret, 2), "net": round(ret - COST, 2), "mae": round((r[3] / (e["entry"] or r[2]) - 1) * 100, 2),
+                     "status": ("開跌停放不了空" if gap <= -9.5 else f"{DE.SPIKED}（{DE.hm(k)} 前已碰停損價）" if spiked
+                                else "未觸發（開盤條件不符）" if not trig else f"停損（+{DT_STOP:g}%）" if stopped else "賺" if ret - COST > 0 else "賠")})
     return rows
 
 
@@ -307,9 +317,15 @@ def review() -> list[str]:
     """有收盤行情的推薦日 → 算結果；回傳這次新復盤的日期"""
     j = _load(JOURNAL, {}) or {}
     done = []
+    m1 = DE.M1()
+    recent = sorted(j)[-30:]
     for d, day in j.items():
         if day.get("result"):
-            continue
+            # 之前沒有 1 分 K、用開盤價算的（近 30 個推薦日），現在補到 1 分 K 了就重算
+            redo = d in recent and d >= "2026-12-19" and any(
+                r.get("note") == DE.NO_M1 and m1.bars(d, r["code"]) for v in day["result"].values() for r in v if r.get("code"))
+            if not redo:
+                continue
         q = (_load(DATA / "daily" / f"{d}.json", {}) or {}).get("q")
         if not q:
             continue
@@ -318,7 +334,7 @@ def review() -> list[str]:
             if k not in NAMES:   # 已刪除的策略（例如 tvLimit）不再復盤
                 continue
             p = day["params"].get(k) or DEFAULT[k]
-            rows = review_rows(k, picks, p, q)
+            rows = review_rows(k, picks, p, q, d, m1)
             res[k] = rows
         day["result"] = res
         day["reviewedAt"] = datetime.now(TPE).isoformat(timespec="minutes")

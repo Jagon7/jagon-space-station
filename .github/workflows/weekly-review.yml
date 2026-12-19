@@ -60,6 +60,9 @@ jobs:
           set -o pipefail
           python3 -u scripts/intraday_need_exhaust.py --recent 25 --out "$RUNNER_TEMP/need_exhaust_recent.json"
           python3 -u scripts/fetch_intraday_1m.py --minutes 40 --need "$RUNNER_TEMP/need_exhaust_recent.json" 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+          # 當沖空單 09:05／09:20 進場的重播口徑（dt_entry.py，2026-12-19 起）：補最近 25 個交易日訊號股的 1 分 K
+          python3 -u scripts/intraday_need_dt.py --recent 25 --out "$RUNNER_TEMP/need_dt_recent.json"
+          python3 -u scripts/fetch_intraday_1m.py --minutes 20 --need "$RUNNER_TEMP/need_dt_recent.json" 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
         env:
           JSS_DATA_DIR: ./data
           PYTHONPATH: .

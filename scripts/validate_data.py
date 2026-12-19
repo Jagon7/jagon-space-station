@@ -215,6 +215,10 @@ def check_journals():
                 # 同 daytrade_lab.short_ret：漲到前一天收盤 +DT_STOP% 停損、開盤已超過停損價不做；
                 # 2026/11/27 以前的復盤是舊算法（開盤空、收盤補、沒有盤中停損），兩種有一種對得上就算一致
                 ret = _short_ret(v[2], v[3], v[5], x["ref"], k)[0]   # 漲停隔日黑K（luLock）停損是漲停價
+                if "basis" in x:   # 2026-12-19 起：dt_entry 時點口徑（09:05／09:20 的 1 分 K 開盤價）
+                    import dt_entry as DE
+                    m1 = globals().setdefault("_M1", DE.M1())
+                    ret = DE.short_at(k, v[2], v[3], v[5], x["ref"], m1.bars(d, x["code"]) if x["basis"] == "1m" else None)["ret"] or 0.0
                 old = -(v[5] / v[2] - 1) * 100
                 if abs(old - x["ret"]) <= 0.011 and abs(ret - x["ret"]) > 0.011:
                     ret = old
