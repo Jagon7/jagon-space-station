@@ -678,6 +678,15 @@
         "tradeValue": 40691677.0
       },
       {
+        "code": "7843",
+        "name": "英柏得",
+        "market": "上市",
+        "changePercent": 0.0,
+        "closePrice": 39.1,
+        "volume": 918,
+        "tradeValue": 36244705.0
+      },
+      {
         "code": "6202",
         "name": "盛群",
         "market": "上市",
@@ -2523,6 +2532,15 @@
         "closePrice": 1380.0,
         "volume": 1964,
         "tradeValue": 2771160425.0
+      },
+      {
+        "code": "7861",
+        "name": "貝爾威勒",
+        "market": "上市",
+        "changePercent": 0.0,
+        "closePrice": 465.5,
+        "volume": 2353,
+        "tradeValue": 1070170112.0
       },
       {
         "code": "2428",
@@ -5728,6 +5746,15 @@
         "tradeValue": 2909000.0
       },
       {
+        "code": "7901",
+        "name": "大大寬頻",
+        "market": "上市",
+        "changePercent": 0.0,
+        "closePrice": 53.4,
+        "volume": 1431,
+        "tradeValue": 75731922.0
+      },
+      {
         "code": "2450",
         "name": "神腦",
         "market": "上市",
@@ -8025,15 +8052,6 @@
         "tradeValue": 1770926762.0
       },
       {
-        "code": "7861",
-        "name": "貝爾威勒",
-        "market": "上市",
-        "changePercent": 0.0,
-        "closePrice": 465.5,
-        "volume": 2353,
-        "tradeValue": 1070170112.0
-      },
-      {
         "code": "5871",
         "name": "中租-KY",
         "market": "上市",
@@ -8041,24 +8059,6 @@
         "closePrice": 94.4,
         "volume": 10046,
         "tradeValue": 954952639.0
-      },
-      {
-        "code": "7901",
-        "name": "大大寬頻",
-        "market": "上市",
-        "changePercent": 0.0,
-        "closePrice": 53.4,
-        "volume": 1431,
-        "tradeValue": 75731922.0
-      },
-      {
-        "code": "7843",
-        "name": "英柏得",
-        "market": "上市",
-        "changePercent": 0.0,
-        "closePrice": 39.1,
-        "volume": 918,
-        "tradeValue": 36244705.0
       },
       {
         "code": "00728",
