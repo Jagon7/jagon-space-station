@@ -121,16 +121,16 @@ class LimitupLive:
             m = Msg(f"🔻 漲停隔日黑K：今日標的 {len(go)} 檔" + (f"（A {na}）" if na else ""), f"{datetime.now():%m/%d} 09:01・一家主鎖＋開高 {lo:g}～{hi:g}%", accent="#16A34A")
             if go:
                 cnt = {t: sum(1 for x, o, g in go if tier(x, g) == t) for t in "ABC"}
-                m.section("放空（開盤價附近空）", f"A {cnt['A']}・B {cnt['B']}・C {cnt['C']}")
+                m.section("放空（09:01～09:05 市價空）", f"A {cnt['A']}・B {cnt['B']}・C {cnt['C']}")
                 m.line("分級：🅰 A 最推薦（集中分 ≥3＋開 2～4%：勝率 63%、停損率 30%、最多連虧 4）；🅱 B 可做（勝率 52～60%）；C 觀察、不建議", color="#0F172A")
-                m.line(f"✅ 進場條件：已符合（開在昨收 +{lo:g}～+{hi:g}%）→ 開盤價附近放空；停損昨收 +7.5%；13:25 前回補", bold=True)
+                m.line(f"✅ 進場條件：已符合（開在昨收 +{lo:g}～+{hi:g}%）→ 09:01～09:05 市價放空（2026-12-19 起；放空前已碰到停損價不做）；停損昨收 +7.5%；13:25 前回補", bold=True)
                 # 順位：A／B／C 分級 → 因子分數（融資買進佔量、20 日漲幅，strat_score.py）→ 開盤跳空小的先
                 go.sort(key=lambda t: ("ABC".index(tier(t[0], t[2])), -((t[0].get("_score") or {}).get("score", 0)), t[2]))
                 for x, o, gap in go:
                     sc = x.get("score") or 0
                     tg = tier(x, gap)
                     r = x.get("_score") or {}
-                    m.plan({"A": "🅰 ", "B": "🅱 ", "C": "（觀察）"}[tg] + x["name"], x["code"], "空（當沖）", "09:01 開盤價附近", f"賣 {o:g} 附近（開盤 {gap:+.1f}%，不追低）",
+                    m.plan({"A": "🅰 ", "B": "🅱 ", "C": "（觀察）"}[tg] + x["name"], x["code"], "空（當沖）", "09:01～09:05", f"市價賣（開盤 {o:g}，{gap:+.1f}%；不追低）",
                            "13:25 前", "市價回補", f"{self.go[x['code']]['stop']:g}（昨收 {x['close']:g} +7.5%）",
                            score=f"{tg} 級" + (f"・因子 {r['score']:+d} 分".replace("-", "−") if r else ""), color="#16A34A",
                            why=f"{TIER_NOTE[tg]}" + (f"・⚠️ 融券 {x.get('shortBal'):g}% 量，軋空風險" if x.get("squeeze") else "") +

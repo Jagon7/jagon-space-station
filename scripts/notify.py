@@ -1437,13 +1437,15 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     m.section("開高走低候選", f"{len(cand)} 檔（★ {nstar}）" + (f"・低分不推 {len(low)}" if low else ""))
     if (hn := half_note("g85")):
         m.line(hn, color="#D97706", bold=True)
-    m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}% → 開盤賣；開低於下緣不做、接近漲停刪單；停損昨收 +{DT_STOP:g}%；12:00 後到收盤回補", bold=True)
+    m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}% → 09:01～09:05 市價放空（不掛開盤單）；開低於下緣、接近漲停不做；放空前已碰到停損價不做；"
+           f"停損昨收 +{DT_STOP:g}%；12:00 後到收盤回補", bold=True)
+    m.line("⏱ 2026-12-19 起改 09:01～09:05 放空（研究 docs/research/dt_besttime.md：09:01 進場夏普 1.69、DD −4.8%，開盤空 1.02／−7.2%）", color=INK)
     m.line("順位＝因子分數高→低（同分先 ★）；★＝昨天量縮或昨天漲 7～9.5%（回測每筆 +0.7%，其他 +0.3%）；85g 本人一天 1～2 檔，從第 1 檔做起", color=INK)
     G85_MAX = 8   # 列前 8 檔；其餘收成一行
     rest, cand = cand[G85_MAX:], cand[:G85_MAX]
     for c in cand:
         lim = "漲停" if (c.get("chg") or 0) >= 9.5 else f"{c['chg']:+.1f}%"
-        m.plan(c["name"], c["code"], "空（當沖）", "08:30～09:00 掛單", f"賣 {c['lo']:g}（開在 {c['lo']:g}～{c['hi']:g} 最好）",
+        m.plan(c["name"], c["code"], "空（當沖）", "09:01～09:05", f"市價賣（開盤在 {c['lo']:g}～{c['hi']:g} 才做）",
                "12:00～13:25", "低檔分批、市價回補", f"{_tick_floor(c['close'] * (1 + DT_STOP / 100)):g}（昨收 {c['close']:g} +{DT_STOP:g}%）",
                score=_scev("g85", c), why=_join((f"★ {c['starWhy']}" if c.get("star") else ""), f"昨 {lim}", _scwhy(c)), color="#D97706", star=bool(c.get("star")))
     if not cand:
@@ -1471,10 +1473,11 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         gp = (load_data("strategy/daytrade_params.json", {}) or {}).get("current", {}).get("gWeak") or {}
         gmin, gmax = gp.get("gapMin", 0.0), gp.get("gapMax", 99.0)
         m.line(f"✅ 進場條件：開盤 ≥ 昨收{'' if not gmin else f' {gmin:+g}%'}（開平以上）" + ("" if gmax >= 99 else f"、< {gmax:+g}%") +
-               f" → 開盤空；不要昨天收盤先空；停損昨收 +{DT_STOP:g}%；收盤回補", bold=True)
+               f" → 09:20 市價放空（2026-12-19 起，不在開盤空）；不要昨天收盤先空；放空前已碰到停損價不做；停損昨收 +{DT_STOP:g}%；收盤回補", bold=True)
+        m.line("⏱ 研究 docs/research/dt_besttime.md：09:20 放空夏普 1.41、DD −8.1%；09:05 放空 1.06／−16.6%", color=INK)
         for c in gwc:
             top = f"；試撮 > {_tick_floor(c['close'] * (1 + gmax / 100)):g} 刪單" if gmax < 99 else ""
-            m.plan(c["name"], c["code"], "空（當沖）", "08:30～09:00 掛單", f"賣 {_tick_ceil(c['close'] * (1 + gmin / 100)):g}（開平以上才成交{top}）",
+            m.plan(c["name"], c["code"], "空（當沖）", "09:20", f"市價賣（開盤 ≥ {_tick_ceil(c['close'] * (1 + gmin / 100)):g} 才做{top.replace('試撮 >', '開盤 >').replace('刪單', '不做')}）",
                    "13:25 前", "市價回補", f"{c['stop']:g}（昨收 {c['close']:g} +{DT_STOP:g}%）", score=_scev("gWeak", c),
                    why=_join(f"{c['group']}：{c['leaderName']} 漲停帶動、昨 +{c['ret']:.1f}%", _scwhy(c)), color="#7C3AED")
         if not gwc:
@@ -1529,14 +1532,15 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         lp = lu.get("params") or {}
         bt = lu.get("backtest") or {}
         m.section("漲停隔日黑K（一家主鎖，開盤才判斷）", f"{len(luc)} 檔")
-        m.line(f"✅ 進場條件：開盤在昨收 +{lp.get('gapMin', 2):g}～+{min(lp.get('gapMax', 7.5), 7.5):g}% → 開盤空；開太低、開太高不做；"
-               "停損昨收 +7.5%；13:25 前回補（09:01 Telegram 推今日標的與 A／B／C 分級）", bold=True)
+        m.line(f"✅ 進場條件：開盤在昨收 +{lp.get('gapMin', 2):g}～+{min(lp.get('gapMax', 7.5), 7.5):g}% → 09:01～09:05 市價放空（不掛開盤單）；開太低、開太高不做；"
+               "放空前已碰到停損價不做；停損昨收 +7.5%；13:25 前回補（09:01 Telegram 推今日標的與 A／B／C 分級）", bold=True)
+        m.line("⏱ 2026-12-19 起改 09:01～09:05 放空（研究 docs/research/dt_besttime.md：夏普 2.08～2.24、DD 約 −4.4%、每筆約 +1.2%；停損率 33～39%）", color=INK)
         m.line("★＝籌碼集中分數（前 5 大佔買超 ≥ 90%、主要買超 ≤ 5 家、週轉 < 5%、成交 < 10 億，各 1 分）≥ 3。"
                "09:01 依實際開盤分級：🅰 集中分 ≥3＋開 2～4%＝最推薦（勝率 63%、停損率 30%、最多連虧 4）；開 4～7.5% 平均較高但勝率掉到 5 成", color=INK)
         for c in luc:
             sc = c.get("score") or 0
-            m.plan(("★★ " if sc >= 4 else "★ " if sc >= 3 else "") + c["name"], c["code"], "空（當沖）", "08:30～09:00 掛單",
-                   f"賣 {c['openLo']:g}（試撮 > {c['openHi']:g} 刪單）", "13:25 前", "市價回補", f"{c.get('stop', c['limitNext']):g}（昨收 {c['close']:g} +7.5%）",
+            m.plan(("★★ " if sc >= 4 else "★ " if sc >= 3 else "") + c["name"], c["code"], "空（當沖）", "09:01～09:05",
+                   f"市價賣（開盤在 {c['openLo']:g}～{c['openHi']:g} 才做）", "13:25 前", "市價回補", f"{c.get('stop', c['limitNext']):g}（昨收 {c['close']:g} +7.5%）",
                    score=_scev("luLock", c), why=_join(("⚠️ 融券多、軋空風險（降 C）" if c.get("squeeze") else ""), f"集中分 {sc}（{c.get('scoreWhy') or '—'}）",
                                            f"主鎖 {c['main']} 佔買超 {c['top1'] * 100:.0f}%", _scwhy(c)), color="#16A34A")
         if SS:
@@ -1579,9 +1583,9 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         m.note("；".join(parts) + "（開盤賣、收盤買回，未扣成本）")
     _cut("g85", b0)   # 85g 打法接在 85g 那段後面
     # 總覽（放最前面）：今天有哪些當沖策略、各幾檔、什麼時候進場
-    summ = [("g85", "85g 開高走低", f"{len(cand) + len(rest)} 檔（★ {nstar}）", "08:30～09:00 掛單，開在區間才成交")]
+    summ = [("g85", "85g 開高走低", f"{len(cand) + len(rest)} 檔（★ {nstar}）", "開在區間 → 09:01～09:05 放空")]
     if gwc:
-        summ.append(("gWeak", "空族群弱勢", f"{len(gwc)} 檔", "開平以上開盤空"))
+        summ.append(("gWeak", "空族群弱勢", f"{len(gwc)} 檔", "開平以上 → 09:20 放空"))
     elif gw.get("next") == today.isoformat():
         summ.append(("gWeak", "空族群弱勢", "0 檔", f"候選 {len(gw_low)} 檔分數低於門檻、不推" if gw_low else "沒有符合條件的"))
     if exc:
