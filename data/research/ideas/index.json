@@ -1,6 +1,25 @@
 {
- "updatedAt": "2026-12-19T15:07+08:00",
+ "updatedAt": "2026-12-20T05:20+08:00",
  "days": [
+  {
+   "date": "2026-12-20",
+   "items": [
+    {
+     "kind": "當沖",
+     "idea": "dt_crashfade 大盤急殺日（加權跌 ≥ 1.5%）抗跌強勢股（收紅、20 天漲）隔天放空",
+     "verdict": "小量試行（8／1），建議等使用者確認",
+     "summary": "夏普 0.76（門檻 0.8）、每筆 +0.63%、勝率 54%、樣本外夏普 0.89、贏隨機約 7σ；一年約 14 個訊號日；2023 年後變弱，昨收 +7.5% 停損反而扣分",
+     "doc": "docs/research/ideas/20261220.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "大盤急殺日重跌股（當天跌 ≥ 5%，crash_loser）",
+     "verdict": "有現象（2 格），未做成策略",
+     "summary": "融資 5 天減 ≥ 5% 隔天開→收做多，樣本外只剩 +0.05%～+0.30%，且和已上線連跌搶反彈重疊",
+     "doc": "docs/research/ideas/20261220.md"
+    }
+   ]
+  },
   {
    "date": "2026-12-19",
    "items": [
@@ -172,6 +191,16 @@
    "event": "big_red",
    "title": "現象掃描：大量長紅：量 ≥ 2 倍 20 日均量、收紅、漲 ≥ 3%（big_red）",
    "doc": "docs/research/phenomena/big_red.md"
+  },
+  {
+   "event": "crash_loser",
+   "title": "現象掃描：大盤急殺日重跌股（加權跌 ≥ 1.5% 當天跌 ≥ 5%）（crash_loser）",
+   "doc": "docs/research/phenomena/crash_loser.md"
+  },
+  {
+   "event": "crash_resilient",
+   "title": "現象掃描：大盤急殺日抗跌股（加權跌 ≥ 1.5% 當天收紅）（crash_resilient）",
+   "doc": "docs/research/phenomena/crash_resilient.md"
   },
   {
    "event": "deep_drop5",
