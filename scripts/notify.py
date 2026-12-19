@@ -1440,6 +1440,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}% → 09:01～09:05 市價放空（不掛開盤單）；開低於下緣、接近漲停不做；放空前已碰到停損價不做；"
            f"停損昨收 +{DT_STOP:g}%；12:00 後到收盤回補", bold=True)
     m.line("⏱ 2026-12-19 起改 09:01～09:05 放空（研究 docs/research/dt_besttime.md：09:01 進場夏普 1.69、DD −4.8%，開盤空 1.02／−7.2%）", color=INK)
+    m.line(f"🔧 2026-12-19 起選股收緊：離 20 日線 < {(g.get('rule') or {}).get('extMax', 15):g}%（原 < 20%；研究 docs/research/g85_best.md：DD −12.4% → −9.8%、勝率略升、夏普差不多，筆數少約 25%）", color=INK)
     m.line("順位＝因子分數高→低（同分先 ★）；★＝昨天量縮或昨天漲 7～9.5%（回測每筆 +0.7%，其他 +0.3%）；85g 本人一天 1～2 檔，從第 1 檔做起", color=INK)
     G85_MAX = 8   # 列前 8 檔；其餘收成一行
     rest, cand = cand[G85_MAX:], cand[:G85_MAX]
@@ -1455,7 +1456,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     _low_note(m, SS, "g85", low)
     if skipped:
         n_lim = sum(1 for c in skipped if "漲停" in c["skip"])
-        m.note(f"已排除 {len(skipped)} 檔（回測較差）：昨漲停 {n_lim} 檔（隔天開高常續強）、離月線 ≥ 20% {len(skipped) - n_lim} 檔："
+        m.note(f"已排除 {len(skipped)} 檔（回測較差）：昨漲停 {n_lim} 檔（隔天開高常續強）、離月線 ≥ {(g.get('rule') or {}).get('extMax', 15):g}% {len(skipped) - n_lim} 檔："
                + "、".join(c["name"] for c in skipped[:12]) + ("…" if len(skipped) > 12 else ""))
     if blocked:
         m.note("暫停先賣後買（不能現股當沖放空）：" + "、".join(f"{c['name']}" for c in blocked[:6]))

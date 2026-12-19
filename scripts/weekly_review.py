@@ -270,6 +270,59 @@ def _diag(name: str, params: dict, a: str, b: str) -> dict | None:
 #   12-04 那次每筆算法亮（近 60 天每筆 -3.12% < 門檻 +0.59%），按月算沒亮（月平均 -2.69% > 門檻 -10.87%））
 DRIFT_BY_MONTH = {"theme"}
 
+# 當沖空單的重播口徑（2026-12-19 起，研究定；推播時間 PR 449）：dt_entry.py
+#   85g、漲停隔日黑K 09:05、空族群弱勢 09:20 的 1 分 K 開盤價；高當沖比 09:00 開盤；進場前已碰停損＝已噴出不空（不算交易）；
+#   沒有 1 分 K（2020-03 以前、或還沒抓到）退回開盤價並標註。偏離基準改用 docs/research/dt_besttime.md 對應時點的每筆平均。
+DT_TIMED = ("g85", "luLock", "gWeak", "dtFade")
+BESTTIME = ROOT / "data" / "research" / "dt_besttime.json"
+
+
+def _dt_timed_run(name: str, param_sets: list[dict]):
+    import research_live_sop as L
+    import research_scorecard as SC
+    import dt_entry as DE
+    from collections import defaultdict
+    px = SC.px()
+    keys = set()
+    for p in param_sets:   # 只載入會用到的 1 分 K（全部載入記憶體不夠）
+        for t, c, i, lo, hi in L._sigs(name, p)[0]:
+            if i + 1 < len(px[c]):
+                keys.add((px[c][i + 1][0], c))
+    m1 = DE.M1(keys)
+
+    def run(params: dict, cost_mult: float = 1.0, seed: int | None = None):
+        sigs, since = L._sigs(name, params)
+        trades, byd = [], defaultdict(list)
+        for t, c, i, lo, hi in sigs:
+            d = px[c]
+            if (since and t < since) or i + 1 >= len(d):
+                continue
+            cl, (o1, h1, l1, c1) = d[i][4], d[i + 1][1:5]
+            gap = round((o1 / cl - 1) * 100, 2)
+            if abs(c1 / cl - 1) > 0.11 or gap <= -9.5 or gap >= SC.DT_STOP or not (lo <= gap < hi):
+                continue
+            d1 = d[i + 1][0]
+            x = DE.short_at(name, o1, h1, c1, cl, m1.bars(d1, c) if DE.ENTRY_M.get(name) and d1 >= "2020-03" else None, SC.DT_STOP)
+            if x["skip"]:
+                continue
+            ret = x["ret"] - SC.DT_COST * cost_mult
+            trades.append({"in": d1, "out": d1, "ret": ret / 100, "hold": 0, "code": c, "stopped": x["stopped"], "basis": x["basis"]})
+            byd[d1].append(ret)
+        return L._pnl_result(trades, byd, SC.all_days())
+    return run
+
+
+def _besttime_base(name: str) -> float | None:
+    """dt_besttime.json 對應時點（樣本內＋樣本外合併）的每筆平均（%，已扣成本）"""
+    import dt_entry as DE
+    try:
+        cell = json.loads(BESTTIME.read_text(encoding="utf-8"))["strats"][name]["cells"][str(DE.ENTRY_M.get(name, 0))]
+    except Exception:  # noqa: BLE001
+        return None
+    a, b = cell.get("IS") or {}, cell.get("OOS") or {}
+    n = (a.get("n") or 0) + (b.get("n") or 0)
+    return ((a.get("avg") or 0) * (a.get("n") or 0) + (b.get("avg") or 0) * (b.get("n") or 0)) / n if n else None
+
 
 def _month_means(trades: list[dict]) -> dict:
     """進場月份 → 該月進場交易的平均報酬（%）"""
@@ -283,6 +336,9 @@ def one(name: str, a: str, b: str, opt: bool) -> dict:
     import research_live_sop as L
     from bt import validate as V
     spec, run, _ = L.JOBS[name]
+    if name in DT_TIMED:
+        sets = [spec.params] + ([{**spec.params, k: v} for k, vals in (spec.grid or {}).items() for v in vals] if opt else [])
+        run = _dt_timed_run(name, sets)
     base = run(spec.params)
     days = sorted(base.rets())
     full = V.metrics(base) or {}
@@ -302,6 +358,12 @@ def one(name: str, a: str, b: str, opt: bool) -> dict:
            "stopWeek": (sum(t["stopped"] for t in wk if "stopped" in t) / len(wk)) if wk and st_all else None,
            "stopFull": (sum(t["stopped"] for t in st_all) / len(st_all)) if st_all else None,
            "weekTrades": [{"date": t["out"], "in": t["in"], "code": t.get("code"), "ret": t["ret"] * 100, "stopped": t.get("stopped"), "hold": t.get("hold")} for t in wk][:60]}
+    if name in DT_TIMED:
+        import dt_entry as DE
+        res["entryAt"] = DE.hm(name)
+        res["noM1Week"] = sum(t.get("basis") != "1m" for t in wk) if DE.ENTRY_M.get(name) else 0
+        for t, w in zip(res["weekTrades"], wk):
+            t["basis"] = w.get("basis")
     if not wk:
         try:
             res["diag"] = _diag(name, spec.params, a, b)
@@ -317,6 +379,13 @@ def one(name: str, a: str, b: str, opt: bool) -> dict:
                 res["drift"] = st.mean(mon60) < st.mean(mon_all) - 2 * se
                 res["se2"] = 2 * se
                 res["driftBy"] = {"unit": "month", "avg60": st.mean(mon60), "full": st.mean(mon_all), "n60": len(mon60), "nFull": len(mon_all)}
+        elif name in DT_TIMED and _besttime_base(name) is not None:
+            base_avg = _besttime_base(name)
+            r1 = [t["ret"] * 100 for t in tr if t.get("basis") == "1m" or (not DE.ENTRY_M.get(name) and t["in"] >= "2020-03")]
+            se = st.pstdev(r1 or allr) / math.sqrt(res["d60"]["n"])
+            res["drift"] = res["d60"]["avg"] < base_avg - 2 * se
+            res["se2"] = 2 * se
+            res["driftBy"] = {"unit": "besttime", "full": base_avg, "at": DE.hm(name)}
         else:
             se = st.pstdev(allr) / math.sqrt(res["d60"]["n"])
             res["drift"] = res["d60"]["avg"] < f["avg"] - 2 * se
@@ -438,10 +507,14 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
             imp.append(long_)
         if r.get("drift"):
             db = r.get("driftBy")
-            imp.append((f"⚠ 偏離：近 60 天出場的交易按進場月份平均 {f2(db['avg60'])}（{db['n60']} 個月），比全期每月平均 {f2(db['full'])} "
+            imp.append((f"⚠ 偏離：近 60 天每筆 {f2(r['d60']['avg'])}，比研究的 {db['at']} 放空回測每筆 {f2(db['full'])}（dt_besttime，2020-03 起）"
+                        f"低超過 2 個標準誤（{r['se2']:.2f}%）→ " if db and db.get("unit") == "besttime" else
+                        f"⚠ 偏離：近 60 天出場的交易按進場月份平均 {f2(db['avg60'])}（{db['n60']} 個月），比全期每月平均 {f2(db['full'])} "
                         f"低超過 2 個標準誤（{r['se2']:.2f}%，同月進場的交易一起漲跌，所以以月為一個樣本）→ " if db else
                         f"⚠ 偏離：近 60 天每筆 {f2(r['d60']['avg'])}，比全期 {f2(r['full']['avg'])} 低超過 2 個標準誤（{r['se2']:.2f}%）→ ")
                        + ("上週也偏離＝已連續 2 週 → 照規則暫停推播、重做研究（要你確認才停）" if again else "建議部位減半；連續 2 週偏離就暫停、重做研究"))
+        if r.get("noM1Week"):
+            imp.append(f"這週重播有 {r['noM1Week']} 筆沒有 1 分 K，用開盤價代替 {r.get('entryAt')} 進場（{'無 1 分 K、用開盤價'}）")
         if r.get("sharpe60") is not None and r["sharpe60"] < 0:
             imp.append(f"近 60 天夏普 {r['sharpe60']:.2f} 是負的（全期 {r['sharpeFull']:.2f}）→ 這段期間策略失效，先小量或觀望")
         if r.get("stopWeek") is not None and r.get("stopFull") is not None and r["week"]["n"] >= 5 and r["stopWeek"] - r["stopFull"] >= 0.15:
@@ -474,7 +547,7 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
             status = "⚠ 資料沒更新" + ("" if status == "正常" else "、" + status)
         reps.append({"key": k, "name": r["name"], "kind": r.get("kind"), "status": status, "params": r["params"], "stop": r.get("stop"), "data": fr,
                      "live": L, "replay": {x: r.get(x) for x in ("week", "d60", "full", "weekPnl", "sharpe60", "sharpe250", "sharpeFull", "dd60", "dd250", "ddFull",
-                                                                  "stopWeek", "stopFull", "weekTrades", "last", "lastTrade", "perWeek", "grid")},
+                                                                  "stopWeek", "stopFull", "weekTrades", "last", "lastTrade", "perWeek", "grid", "entryAt", "noM1Week")},
                      "improve": imp, "improveShort": [short.get(i, x) for i, x in enumerate(imp)], "optimize": opt})
     for k, (nm_, _) in EXTRA.items():
         L = lv.get(k) or {}

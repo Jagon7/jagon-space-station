@@ -23,7 +23,7 @@ TOP, GAP_LO, GAP_HI, RUN5, LIMIT, COST = 100, 0.0, 4.0, 10.0, 9.5, 0.24
 # 進一步篩選（scripts/research_85g_pick.py，2022～2026/11 日線、停損 +7.5%、扣 0.23%）：
 #   全部照做每筆 +0.24%；排除「昨天漲停」（隔天開高反而續強，−0.18%）與「離 20 日均線 ≥ 20%」→ +0.37%、每年都賺、每天約 2.5 檔
 #   ★ 精選：再符合「昨天量縮（量 < 20 日均量）」+0.73% 或「昨天漲 7～9.5%（差一點漲停）」+0.71%
-NO_LIMIT, EXT_MAX = 1, 20.0
+NO_LIMIT, EXT_MAX = 1, 15.0   # 離 20 日線上限：2026-12-19 使用者同意 20 → 15（PR 450）
 
 
 def build(data_dir: Path, public_dir: Path):
@@ -112,7 +112,7 @@ def build(data_dir: Path, public_dir: Path):
     summary = {**summ(recent), "top3": summ([x for x in recent if x["top3"]]), "days": len({x["date"] for x in recent}), "from": days[6][0], "to": last}
     tr = _load(data_dir / "strategy" / "85g_trades.json", {}) or {}
     out = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "asof": last, "next": nxt,
-           "rule": {"top": TOP, "gap": [GAP_LO, GAP_HI], "run5": RUN5, "limit": LIMIT, "cost": COST}, "cand": cand, "hot": hot, "recent": recent[:400], "summary": summary,
+           "rule": {"top": TOP, "gap": [GAP_LO, GAP_HI], "run5": RUN5, "limit": LIMIT, "cost": COST, "extMax": EXT_MAX}, "cand": cand, "hot": hot, "recent": recent[:400], "summary": summary,
            "trades": tr, "backtest": _load(data_dir / "strategy" / "85g_bt.json", {}) or {}}
     (public_dir / "85g.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"85g：明日觀察 {len(cand)} 檔、近 {summary['days']} 天 A 訊號 {summary['n']} 筆（平均 {summary['avg']}%）")
