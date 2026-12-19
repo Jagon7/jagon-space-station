@@ -37,8 +37,8 @@ def num(x):
         return None
 
 
-def download(a: date, b: date) -> str:
-    for i in range(5):
+def download(a: date, b: date, tries: int = 5) -> str:
+    for i in range(tries):
         try:
             r = requests.post("https://www.taifex.com.tw/cht/3/optDataDown", headers={"User-Agent": "Mozilla/5.0"}, timeout=120,
                               data={"down_type": "1", "commodity_id": "TXO", "queryStartDate": a.strftime("%Y/%m/%d"),

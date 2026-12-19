@@ -76,6 +76,12 @@ def intraday(mode: str, dry: bool, rows: list, ma200s: float) -> int:
     m.kv("年線", f"{'仍向上' if ma200s > 0 else '已向下（2008 型，訊號容易失效）'}（{ma200s:+.1f}%）")
     m.line("回測：20 天後平均 +2.2%／+5.5%（2005-17／2018-26），勝率 67%／71%；進場後平均再跌 4～5%" + ("" if not pre else "。13:30 收盤若翻黑就不成立"))
     m.note("建議：分批（先 1/3）、停損設在今天低點下方；工具以價平買權風險最小。只供參考，不構成投資建議。")
+    if ok or test or dry:
+        try:
+            import bottom_tools
+            bottom_tools.add_section(m, now.date(), px, intraday=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"工具建議失敗：{e}")
     if test:
         m.note(f"⚠️ 這是測試推播，訊號實際上{'成立' if ok else '沒有成立'}；正式推播只會在訊號成立時發出")
     print(m.text())
@@ -157,6 +163,12 @@ def main():
     m.line("A：20 天後平均 +2.4%／+4.7%（2005-17／2018-26），勝率 70%／77%，進場後平均再跌 3.8%／2.3%")
     m.line("B：20 天後平均 +2.2%／+5.5%，勝率 67%／71%，進場後平均再跌 4.5%／3.6%")
     m.line("年線仍向上時 A：2018 後 7 次全賺，平均 +6.6%；深跌當天直接接刀：20 天內再破底機率 69～96%")
+    if fired:   # 訊號成立：附工具建議（價平／價外 3% 買權、個股期；2026-12-19 使用者要求）
+        try:
+            import bottom_tools
+            bottom_tools.add_section(m, now.date(), r["close"])
+        except Exception as e:  # noqa: BLE001
+            print(f"工具建議失敗：{e}")
     m.note("2008 年金融海嘯（年線向下）時訊號連續失效、一路再跌 30%：進場仍要設停損（例如跌破訊號日低點），並控制部位。只供參考，不構成投資建議。")
     print(m.text())
     if dry:
