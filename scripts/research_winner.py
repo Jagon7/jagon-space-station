@@ -523,6 +523,16 @@ def _stats(eq: dict, a: str | None = None, b: str | None = None):
             "sharpe": float(r.mean() / r.std() * np.sqrt(245)) if r.std() > 0 else None, "mdd": float((v / peak - 1).min() * 100)}
 
 
+def _conclusion(st: dict, base) -> str:
+    a, b = st.get("策略") or {}, st.get("0050（還原含息）")
+    if not b:
+        return "0050 含息基準沒抓到，結論待補。"
+    lose = a.get("ann", 0) < b["ann"] and (a.get("sharpe") or 0) < (b.get("sharpe") or 0)
+    return (f"{'實務上不建議（門檻判定看第 5 節）' if lose else '可以小量試行'}：同期 0050 含息年化 {b['ann']:+.1f}%、夏普 {b['sharpe']:.2f}、最大回撤 {b['mdd']:.1f}%；"
+            f"贏勢股前 20 檔年化 {a['ann']:+.1f}%、夏普 {a['sharpe']:.2f}、最大回撤 {a['mdd']:.1f}%。"
+            + ("報酬、夏普、回撤都輸給直接買 0050，只贏同股池隨機挑 20 檔。名單只適合當研究清單，不要取代 0050。" if lose else ""))
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "fetch":
         fetch(float(sys.argv[sys.argv.index("--minutes") + 1]) if "--minutes" in sys.argv else 120)
@@ -608,7 +618,7 @@ def main():
     for a, b in zip(ks, ks[1:]):
         turn.append(len(set(picks[b]) - set(picks[a])) / max(1, len(picks[b])))
     texts = {
-        "conclusion": "（見回報；自動產生）",
+        "conclusion": _conclusion(st, base),
         "opt": [("檔數 N 10／20／30（已測，參數鄰近）", "見第 5 節"),
                 ("股池 市值前 100／200／300（已測，參數鄰近）", "見第 5 節"),
                 ("各面向單獨選前 20（已測）", "；".join(f"{DIM_NAME[k]} {fmt(alt[k])}" for k in DIMS)),
