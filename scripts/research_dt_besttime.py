@@ -131,6 +131,7 @@ def main():
     OUT.write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
     f2 = lambda x, p=2: "—" if x is None else f"{x:+.{p}f}"  # noqa: E731
+    hm = lambda m: f"{9 + m // 60:02d}:{m % 60:02d}"  # noqa: E731
     L = ["# 當沖空單：各策略最佳放空時間（只測試）", "",
          f"> `scripts/research_dt_besttime.py`・1 分 K 2020-03 起（熱門股）・樣本內 < {CUT} ≤ 樣本外・成本 {S.DT_COST}%・停損昨收 +7.5%（進場前已碰到不空）・收盤回補",
          f"> 進場＝該分鐘 1 分 K 開盤價（只用之前收完的 K 棒）。「穩」＝前後 ±{WIN} 分鐘平均後，樣本內、樣本外取較小值，最大者為建議時點（看結果前寫死）。", ""]
@@ -139,8 +140,8 @@ def main():
         if not s:
             continue
         b = s["best"]
-        L += [f"## {name}", "", f"**建議時點：09:{b:02d}**（前後 ±{WIN} 分鐘平均：樣本內 {f2(s['smooth'][b]['IS'])}%／樣本外 {f2(s['smooth'][b]['OOS'])}%）・"
-              f"只看樣本內最好的單一分鐘：09:{s['bestISraw']:02d}" if b is not None else "沒有結果", "",
+        L += [f"## {name}", "", f"**建議時點：{hm(b)}**（前後 ±{WIN} 分鐘平均：樣本內 {f2(s['smooth'][b]['IS'])}%／樣本外 {f2(s['smooth'][b]['OOS'])}%）・"
+              f"只看樣本內最好的單一分鐘：{hm(s['bestISraw'])}" if b is not None else "沒有結果", "",
               "| 進場 | 全期 夏普 | 全期 DD % | 年化（佔本金）% | 本金（最多同日筆數） | 平均每天筆數 | 停損率 % | 樣本內 筆數／每筆／勝率 | 樣本外 筆數／每筆／勝率 | 樣本內 夏普 | 樣本外 夏普 |",
               "|---|---|---|---|---|---|---|---|---|---|---|"]
         for m, v in sorted(s["full"].items(), key=lambda x: int(x[0])):
@@ -149,13 +150,13 @@ def main():
                 continue
             ci, co = s["cells"][m]["IS"], s["cells"][m]["OOS"]
             tag = "（開盤，參考）" if m == 0 else ("（建議）" if m == b else "")
-            L.append(f"| 09:{m:02d}{tag} | {f2(a['sharpe'])} | {f2(a['mdd'], 1)} | {f2(a['perYearPct'], 1)} | {a['cap']} | {a['avgPerDay']:.1f} | {a['stopRate']:.1f} | "
+            L.append(f"| {hm(m)}{tag} | {f2(a['sharpe'])} | {f2(a['mdd'], 1)} | {f2(a['perYearPct'], 1)} | {a['cap']} | {a['avgPerDay']:.1f} | {a['stopRate']:.1f} | "
                      f"{ci['n']}／{f2(ci['avg'])}%／{f2(ci['win'], 0)}% | {co['n']}／{f2(co['avg'])}%／{f2(co['win'], 0)}% | "
                      f"{f2(i['sharpe']) if i else '—'} | {f2(o['sharpe']) if o else '—'} |")
         L += ["", "逐分鐘每筆（樣本內／樣本外）：", "", "| 進場 | 樣本內 每筆 | 樣本外 每筆 | 前後平均 較小值 |", "|---|---|---|---|"]
         for m in sorted(s["cells"]):
             c = s["cells"][m]
-            L.append(f"| 09:{m:02d} | {f2(c['IS']['avg'])}% | {f2(c['OOS']['avg'])}% | {f2(s['smooth'].get(m, {}).get('score'))}% |")
+            L.append(f"| {hm(m)} | {f2(c['IS']['avg'])}% | {f2(c['OOS']['avg'])}% | {f2(s['smooth'].get(m, {}).get('score'))}% |")
         L.append("")
     DOC.write_text("\n".join(L), encoding="utf-8")
     print("\n".join(L))
