@@ -14,6 +14,10 @@ type Inst = { fut: IS; futM: IS; futCall: number; futStop: IS; atm: IS; otm: IS;
 type Data = { split: string; markets: Record<string, string>; signals: Record<string, string>; table: Record<string, Record<string, { train: S; test: S; dates: string[] }>>;
   pooled: Record<string, { train: S; test: S }>; cross: Record<string, { train: S; test: S }>; now: Record<string, Now>; episodes: Ep[];
   instruments: Record<string, Record<string, Inst>>; instDates: Record<string, string[]>;
+  today?: { updatedAt: string; date: string; signal: string; index: number; intraday: boolean;
+    options: { asof: string; month: string; expiry: string; rows: { lab: string; k: number; px: number | null; src: string; be: number | null; oi: number | null }[] } | null;
+    sfBeta: { code: string; name: string; beta: number; valueYi: number }[]; sfNine: { code: string; name: string; beta: number; valueYi: number }[];
+    backtest: { options?: string; sf?: string; sfWarn?: string }; note?: string } | null;
   optCases?: Record<string, { date: string; s0: number; atmK?: number; atmPx?: number; atm20?: number | null; otmK?: number; otmPx?: number; otm20?: number | null }[]>;
   sfPick?: { cost: number; signals: Record<string, { n: number; rows: ({ name: string } & Record<"5" | "10" | "20", { n?: number; avg?: number; med?: number; win?: number; worst?: number; lowAvg?: number }>)[];
     recent: { date: string; A: [string, string][]; A20: number; tw20: number }[] }> } | null;
@@ -80,6 +84,47 @@ export default function BottomDashboard() {
         <Kpi label="VIX" value={tw.vix?.toFixed(1) ?? "—"} sub={`10 日高點回落 ${tw.vixOff.toFixed(0)}%`} />
         <Kpi label="年線方向" value={tw.ma200s > 0 ? "向上" : "向下"} color={tw.ma200s > 0 ? "text-[#f05252]" : "text-[#22c55e]"} sub="向下＝2008 型空頭，訊號容易失效" />
       </KpiRow>
+
+      {data.today && (() => {
+        const t = data.today!; const o = t.options;
+        const SL = ({ title, rows }: { title: string; rows: { code: string; name: string; beta: number; valueYi: number }[] }) => (
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-white mb-1">{title}</div>
+            <table className="w-full text-xs"><thead><tr className="border-b border-[#243247] text-[11px] text-[#8b97ab]">
+              {["股票", "beta（60 日）", "20 日均成交（億）"].map((h, i) => <th key={h} className={`px-2 py-1.5 font-normal ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
+              <tbody>{rows.map((r) => (<tr key={r.code} className="border-b border-[#243247]/60 last:border-0">
+                <td className="px-2 py-1.5 text-slate-200"><span className="font-mono">{r.code}</span> {r.name}</td>
+                <td className="px-2 py-1.5 text-right font-mono text-slate-300">{r.beta.toFixed(2)}</td>
+                <td className="px-2 py-1.5 text-right font-mono text-slate-300">{r.valueYi.toFixed(1)}</td></tr>))}</tbody></table>
+          </div>);
+        return (
+          <section className="mb-6 rounded-xl border border-[#f05252]/50 bg-[#0d1220] p-4 overflow-x-auto">
+            <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+              <div className="text-sm font-semibold text-white">抄底訊號當天的工具建議（{t.date}{t.intraday ? "，盤中" : ""}）</div>
+              <div className="text-[11px] text-[#7c8aa0]">更新 {t.updatedAt.replace("T", " ").replace("+08:00", "")}</div>
+            </div>
+            <p className="mb-3 text-xs text-slate-300">訊號：{data.signals[t.signal] || t.signal}；加權 {t.index.toLocaleString()}。只供參考，不會下單。</p>
+            <div className="text-xs font-semibold text-white mb-1">台指買權{o ? `（${o.month.slice(0, 4)}/${o.month.slice(4)} 月，${o.expiry} 到期；權利金是 ${o.asof} 的價格）` : ""}</div>
+            {o ? (
+              <table className="w-full text-xs min-w-[480px] mb-1"><thead><tr className="border-b border-[#243247] text-[11px] text-[#8b97ab]">
+                {["", "履約價", "權利金（點）", "損益兩平", "未平倉"].map((h, i) => <th key={h || "l"} className={`px-2 py-1.5 font-normal ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
+                <tbody>{o.rows.map((r) => (<tr key={r.lab} className="border-b border-[#243247]/60 last:border-0 font-mono">
+                  <td className="px-2 py-1.5 font-sans text-slate-200">{r.lab}</td>
+                  <td className="px-2 py-1.5 text-right text-slate-200">{r.k.toLocaleString()}</td>
+                  <td className="px-2 py-1.5 text-right text-slate-200">{r.px != null ? `${r.px}（${r.src}）` : "不知道"}</td>
+                  <td className="px-2 py-1.5 text-right text-slate-300">{r.be != null ? r.be.toLocaleString() : "不知道"}</td>
+                  <td className="px-2 py-1.5 text-right text-slate-300">{r.oi != null ? r.oi.toLocaleString() : "不知道"}</td></tr>))}</tbody></table>
+            ) : <p className="mb-1 text-xs text-[#f59e0b]">履約價與權利金：不知道（當天的選擇權報價還沒抓到，營運補上後會自動顯示）。</p>}
+            {t.backtest?.options && <p className="mb-3 text-[11px] text-[#7c8aa0]">{t.backtest.options}</p>}
+            <div className="grid gap-4 md:grid-cols-2">
+              <SL title="個股期：量大前 50 裡 beta 最高 5 檔" rows={t.sfBeta} />
+              <SL title="個股期穩健版：9 檔固定權值股" rows={t.sfNine} />
+            </div>
+            {t.backtest?.sf && <p className="mt-2 text-[11px] text-[#7c8aa0]">{t.backtest.sf}</p>}
+            {t.backtest?.sfWarn && <p className="mt-1 text-[11px] text-[#f59e0b]">⚠ {t.backtest.sfWarn}</p>}
+          </section>
+        );
+      })()}
 
       <section className="mb-6 rounded-xl border border-[#243247] bg-[#0d1220] overflow-x-auto">
         <div className="px-4 pt-4 text-sm font-semibold text-white">各市場現況</div>
@@ -252,8 +297,7 @@ export default function BottomDashboard() {
                 <span className="font-mono">20 天 <span className={tone(e.A20)}>{pct(e.A20)}</span>　加權 <span className={tone(e.tw20)}>{pct(e.tw20)}</span></span>
               </div>))}</div>
             <p className="mt-2 text-[11px] text-[#7c8aa0]">
-              穩健版＝9 檔固定權值股：台積電、聯發科、鴻海、台達電、廣達、聯電、日月光、大立光、長榮。{(() => { const tw = data.now["^TWII"]; const f = (tw?.fired || []).filter((x) => ["A", "B", "knife"].includes(x));
-                return f.length ? `加權 ${tw!.date} 已觸發「${f.map((x) => data.signals[x] || x).join("」「")}」，但當天的「beta 最高 5 檔」名單還沒有程式每天產生，這裡不自己重算，所以暫時沒有當天推薦標的（不知道）。` : "目前加權沒有觸發抄底訊號，所以沒有當天推薦標的。"; })()}
+              穩健版＝9 檔固定權值股：台積電、聯發科、鴻海、台達電、廣達、聯電、日月光、大立光、長榮。{data.today ? `當天名單見頁面上方「抄底訊號當天的工具建議」（${data.today.date}）。` : "目前沒有抄底訊號當天的名單。"}
             </p>
           </section>
         );
