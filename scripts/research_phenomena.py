@@ -127,6 +127,10 @@ def _events() -> dict:
             "gap_down_rebound": ("開低 ≤ −3% 但收紅（開低走高）", lambda: (O <= REF * 0.97) & (C > O)),
             "deep_drop5": ("5 天跌 ≥ 15%", lambda: F["r5"] <= -0.15),
             "hammer": ("錘子線（下跌趨勢後；同 research_hammer.py）", _ev_hammer),
+            # 2026-12-19（排程沒跑，研究 thread 補跑）：被迫賣出／沒人賣
+            "new_low60": ("收盤創 60 日新低（還原價）：停損、融資追繳被迫賣出的地方", lambda: G["A"] <= N.P.rmin(G["A"], 60) + 1e-9),
+            "quiet_near_high": ("量縮貼近高點：量 ≤ 0.5 倍 20 日均量、收盤在 60 日新高 5% 內但今天沒創高（賣壓耗盡）",
+                                lambda: (V <= 0.5 * F["v20p"]) & (G["A"] >= F["hi60"] * 0.95) & (G["A"] < F["hi60"] - 1e-9)),
         }
 
 
