@@ -1201,6 +1201,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_nh_combo": {
+   "name": "大型低當沖比：新高＋量縮貼近高點（抱 20 天）",
+   "kind": "swing",
+   "verdict": "小量試行",
+   "date": "2026-12-19",
+   "sharpe": 0.914510895364814,
+   "ann": 17.989439710110645,
+   "mdd": -40.39108009035828,
+   "n": 956,
+   "oosSharpe": 1.0834470232004958,
+   "script": "scripts/research_nh_combo.py",
+   "doc": "docs/research/sw_nh_combo.md",
+   "live": "未上線（研究：sw_nh_lowdt 的擴充候選）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
