@@ -378,7 +378,7 @@ def score_of(S: dict, w: str) -> np.ndarray:
 
 
 def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | None = None, gate_ma: int | None = None,
-        start: str = "2015-01-01"):
+        start: str = "2015-01-01", ind_cap: int | None = None):
     """月底收盤算分數 → 隔天開盤：賣掉不在新名單的、買進新進名單的（留下的不動、不再平衡）；N 格等權、複利
     開盤漲停買不到（那格放現金到下個月）；開盤跌停賣不掉（隔天開盤再賣）；stop：進場價 −x 停損（跳空用開盤），停損後放現金到下個月
     gate_ma：加權指數收盤 < N 日均線時，月底不換新股、全部出清（大盤濾網，另測）"""
@@ -472,7 +472,19 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
                 target = keep | set(rest[:Nn - len(keep)])
             else:
                 sc = score_of(S, p["w"])
-                order = np.argsort(-sc, kind="stable")[:Nn]
+                order = np.argsort(-sc, kind="stable")
+                if ind_cap:
+                    REV_, INC_, CUM_, IND_, *_ = _fund()
+                    cnt, keep = Counter(), []
+                    for i in order:
+                        k = IND_.get(G["codes"][int(js[i])], "")
+                        if cnt[k] < ind_cap:
+                            keep.append(i)
+                            cnt[k] += 1
+                        if len(keep) >= Nn:
+                            break
+                    order = np.array(keep, dtype=int)
+                order = order[:Nn]
                 target = set(int(js[i]) for i in order)
                 picks[days[t]] = [G["codes"][int(js[i])] for i in order]
     return Result(eq=eq, trades=trades, expo=expo, extra={"picks": picks})
@@ -487,16 +499,15 @@ def bench_curves(start: str):
     days = [d for d in G["days"] if d >= start]
     i0 = G["days"].index(days[0])
     out = {"加權指數（不含息）": {d: float(G["TW"][i0 + k] / G["TW"][i0]) for k, d in enumerate(days)}}
-    for p in (_data_dir() / "research" / "yahoo_adj").glob("0050*.json"):
-        try:
-            j = json.loads(p.read_text(encoding="utf-8"))
-            a = {r[0]: r[6] for r in j["d"] if r[0] >= start and r[6]}
-            if a:
-                ds = sorted(a)
-                out["0050（還原含息）"] = {d: a[d] / a[ds[0]] for d in ds}
-        except (OSError, ValueError, KeyError, IndexError):
-            pass
-        break
+    try:   # 0050 還原（含息）：Yahoo adjclose（Actions 抓得到；沙盒抓不到就略過）
+        import fetch_dm_assets as DM
+        rows = DM.one("0050.TW") or []
+        a = {r[0]: r[2] for r in rows if r[0] >= start and r[2]}
+        if a:
+            ds = sorted(a)
+            out["0050（還原含息）"] = {d: a[d] / a[ds[0]] for d in ds}
+    except Exception as e:  # noqa: BLE001
+        print(f"0050 還原抓不到：{e!r}", flush=True)
     return out
 
 
@@ -556,11 +567,28 @@ def main():
     m_stop = V.metrics(run(p, stop=0.15))
     m_gate = V.metrics(run(p, gate_ma=200))
     m_univ = V.metrics(run({**p, "N": p["U"]}))   # 股池全部等權（＝同股池的被動組合）
+    r_cap = run(p, ind_cap=4)
+    m_cap = V.metrics(r_cap)
+    print("同產業最多 4 檔", fmt(m_cap), flush=True)
     # 基準
     bc = bench_curves(SPEC.start)
-    st = {"策略": _stats(base.eq), "股池等權（市值前 200 全買）": _stats(run({**p, "N": p["U"]}).eq), **{k: _stats(v) for k, v in bc.items()}}
-    st_is = {k: _stats(v, None, SPEC.is_end) for k, v in [("策略", base.eq), *bc.items()]}
-    st_oos = {k: _stats(v, "2021-01-01") for k, v in [("策略", base.eq), *bc.items()]}
+    curves = {"策略": base.eq, "策略＋同產業最多 4 檔": r_cap.eq, "股池等權（市值前 200 全買）": run({**p, "N": p["U"]}).eq, **bc}
+    st = {k: _stats(v) for k, v in curves.items()}
+    st_is = {k: _stats(v, None, SPEC.is_end) for k, v in curves.items()}
+    st_oos = {k: _stats(v, "2021-01-01") for k, v in curves.items()}
+    yr = {}
+    for k, v in curves.items():
+        ds = sorted(v)
+        yy = {}
+        for d in ds:
+            yy.setdefault(d[:4], [v[d], v[d]])[1] = v[d]
+        prev_end = None
+        out_y = {}
+        for y in sorted(yy):
+            a0 = prev_end if prev_end is not None else yy[y][0]
+            out_y[y] = (yy[y][1] / a0 - 1) * 100
+            prev_end = yy[y][1]
+        yr[k] = out_y
     # 常被選中的股票、最近名單
     picks = base.extra["picks"]
     cnt = Counter(c for v in picks.values() for c in v)
@@ -588,6 +616,7 @@ def main():
                 ("只用月營收類（4、6、7、9）／只用財報類（5、8）（已測）", f"月營收類 {fmt(alt['rev'])}；財報類 {fmt(alt['fin'])}"),
                 ("停損 −15%（已測）", fmt(m_stop)),
                 ("大盤濾網：加權 < 200 日線時月底全部出清（已測）", fmt(m_gate)),
+                ("同產業最多 4 檔（避免集中在同一個景氣循環，已測）", fmt(m_cap)),
                 ("股池全部等權（對照，不是優化）", fmt(m_univ)),
                 ("面向 3 股權結構（前 10 大股東 > 50%）", "未測：前 10 大股東沒有公開歷史檔，集保大戶只有約 1 年"),
                 ("加上價格動能（52 週高點附近）或和「三因子合成前 30 檔」混合", "未測"),
@@ -600,9 +629,11 @@ def main():
                     + "\n".join(f"| {k} | {v['cum']:+.0f}% | {v['ann']:+.1f}% | {v['sharpe'] or 0:.2f} | {v['mdd']:.1f}% | "
                                 f"{(st_is.get(k) or {}).get('ann', float('nan')):+.1f}% | {(st_oos.get(k) or {}).get('ann', float('nan')):+.1f}% |"
                                 for k, v in st.items() if v)
+                    + "\n\n逐年報酬：\n\n| 年 | " + " | ".join(yr) + " |\n|---|" + "---|" * len(yr) + "\n"
+                    + "\n".join(f"| {y} | " + " | ".join(f"{yr[k].get(y, float('nan')):+.0f}%" for k in yr) + " |" for y in sorted(yr["策略"]))
                     + "\n\n資料涵蓋：季報 " + (f"{qfiles[0]}～{qfiles[-1]}（{len(qfiles)} 季）" if qfiles else "沒有") + "；面向 1、2、3 未納入。"}
     summary = {"stats": st, "is": st_is, "oos": st_oos, "alt": {k: V._short(v) for k, v in alt.items()},
-               "stop15": V._short(m_stop), "gate200": V._short(m_gate), "univ": V._short(m_univ),
+               "stop15": V._short(m_stop), "indcap4": V._short(m_cap), "yearly": yr, "gate200": V._short(m_gate), "univ": V._short(m_univ),
                "top": cnt.most_common(30), "last": [last_d, picks.get(last_d)], "turnover": float(np.mean(turn)) if turn else None,
                "quarters": qfiles}
     WDIR().mkdir(parents=True, exist_ok=True)
