@@ -14,6 +14,9 @@ type Inst = { fut: IS; futM: IS; futCall: number; futStop: IS; atm: IS; otm: IS;
 type Data = { split: string; markets: Record<string, string>; signals: Record<string, string>; table: Record<string, Record<string, { train: S; test: S; dates: string[] }>>;
   pooled: Record<string, { train: S; test: S }>; cross: Record<string, { train: S; test: S }>; now: Record<string, Now>; episodes: Ep[];
   instruments: Record<string, Record<string, Inst>>; instDates: Record<string, string[]>;
+  optCases?: Record<string, { date: string; s0: number; atmK?: number; atmPx?: number; atm20?: number | null; otmK?: number; otmPx?: number; otm20?: number | null }[]>;
+  sfPick?: { cost: number; signals: Record<string, { n: number; rows: ({ name: string } & Record<"5" | "10" | "20", { n?: number; avg?: number; med?: number; win?: number; worst?: number; lowAvg?: number }>)[];
+    recent: { date: string; A: [string, string][]; A20: number; tw20: number }[] }> } | null;
   stocks?: { episodes: { peak: string; trough: string; drop: number }[];
     features: Record<string, { label: string; r20?: { avg: number; pos: number; n: number; lo: number; hi: number }; l20?: { avg: number; pos: number; n: number }; r60?: { avg: number; pos: number; n: number }; ctrl?: { avg: number; pos: number; n: number } }>;
     sectors: Record<string, { n: number; excess20: number; pos: number; eps: number }>; ssf: Record<string, { n: number; r20: number; r60: number; win20: number }>;
@@ -192,6 +195,69 @@ export default function BottomDashboard() {
           價平買權最多只賠權利金（約指數 3%）、不會被追繳；價外買權平均被少數大賺撐高、中位數接近 0。個股期為台積電、聯發科、鴻海、台達電、廣達、聯電、日月光、大立光、長榮平均。
         </p>
       </section>
+
+      {data.optCases?.[sigInst] && (
+        <section className="mb-6 rounded-xl border border-[#243247] bg-[#0d1220] p-4 overflow-x-auto">
+          <div className="text-sm font-semibold text-white mb-1">買權怎麼選（{sigInst}，最近 6 次實際履約價與權利金）</div>
+          <p className="mb-2 text-[11px] text-[#7c8aa0]">
+            選法：訊號日收盤進場；到期月份選「第三個星期三距訊號日至少 14 天」的最近月份；價平＝履約價最接近當天加權收盤，價外 3%＝履約價最接近收盤 ×1.03。權利金與報酬用期交所當天結算價，持有 20 個交易日（到期前結算就用到期日收盤算內含價值）。
+          </p>
+          <table className="w-full text-sm min-w-[560px]">
+            <thead><tr className="border-b border-[#243247] text-[11px] text-[#8b97ab]">
+              {["訊號日", "加權收盤", "價平履約價／權利金", "價平 20 天", "價外 3% 履約價／權利金", "價外 20 天"].map((h, i) => <th key={h} className={`px-2 py-2 font-normal ${i ? "text-right" : "text-left"}`}>{h}</th>)}
+            </tr></thead>
+            <tbody>{[...data.optCases[sigInst]].reverse().map((c) => (
+              <tr key={c.date} className="border-b border-[#243247]/60 last:border-0 font-mono text-xs">
+                <td className="px-2 py-2 text-slate-300">{c.date}</td>
+                <td className="px-2 py-2 text-right text-slate-300">{Math.round(c.s0).toLocaleString()}</td>
+                <td className="px-2 py-2 text-right text-slate-300">{c.atmK != null ? `${c.atmK.toLocaleString()}／${c.atmPx}` : "不知道"}</td>
+                <td className={`px-2 py-2 text-right ${tone(c.atm20)}`}>{pct(c.atm20, 0)}</td>
+                <td className="px-2 py-2 text-right text-slate-300">{c.otmK != null ? `${c.otmK.toLocaleString()}／${c.otmPx}` : "不知道"}</td>
+                <td className={`px-2 py-2 text-right ${tone(c.otm20)}`}>{pct(c.otm20, 0)}</td>
+              </tr>))}</tbody>
+          </table>
+        </section>
+      )}
+
+      {data.sfPick?.signals[sigInst] && (() => {
+        const g = data.sfPick!.signals[sigInst];
+        return (
+          <section className="mb-6 rounded-xl border border-[#243247] bg-[#0d1220] p-4 overflow-x-auto">
+            <div className="text-sm font-semibold text-white mb-1">個股期選哪幾檔（{sigInst}，只測試）</div>
+            <p className="mb-2 text-[11px] text-[#7c8aa0]">
+              訊號日收盤買、持有 5／10／20 個交易日，每筆扣 {data.sfPick!.cost}%（推測成本）。beta＝近 60 日對加權的迴歸斜率；量大前 50＝近 20 日平均成交金額前 50 名。股池是「現在有個股期」的股票，有後見與存活者偏差，數字偏樂觀。
+            </p>
+            <table className="w-full text-sm min-w-[620px]">
+              <thead><tr className="border-b border-[#243247] text-[11px] text-[#8b97ab]">
+                {["版本", "次數", "5 天", "10 天", "20 天平均", "20 天中位", "20 天勝率", "20 天最差", "20 天內平均最大跌幅"].map((h, i) => <th key={h} className={`px-2 py-2 font-normal ${i ? "text-right" : "text-left"}`}>{h}</th>)}
+              </tr></thead>
+              <tbody>{g.rows.map((r) => (
+                <tr key={r.name} className="border-b border-[#243247]/60 last:border-0 font-mono text-xs">
+                  <td className="px-2 py-2 font-sans text-slate-200">{r.name}</td>
+                  <td className="px-2 py-2 text-right text-[#7c8aa0]">{r["20"].n ?? "—"}</td>
+                  <td className={`px-2 py-2 text-right ${tone(r["5"].avg)}`}>{pct(r["5"].avg)}</td>
+                  <td className={`px-2 py-2 text-right ${tone(r["10"].avg)}`}>{pct(r["10"].avg)}</td>
+                  <td className={`px-2 py-2 text-right ${tone(r["20"].avg)}`}>{pct(r["20"].avg)}</td>
+                  <td className={`px-2 py-2 text-right ${tone(r["20"].med)}`}>{pct(r["20"].med)}</td>
+                  <td className="px-2 py-2 text-right text-slate-300">{r["20"].win != null ? `${Math.round(r["20"].win)}%` : "—"}</td>
+                  <td className={`px-2 py-2 text-right ${tone(r["20"].worst)}`}>{pct(r["20"].worst)}</td>
+                  <td className={`px-2 py-2 text-right ${tone(r["20"].lowAvg)}`}>{pct(r["20"].lowAvg)}</td>
+                </tr>))}</tbody>
+            </table>
+            <div className="mt-3 text-xs font-semibold text-white mb-1">最近幾次「beta 最高 5 檔」選到的股票</div>
+            <div className="space-y-1 text-xs">{[...g.recent].reverse().map((e) => (
+              <div key={e.date} className="flex flex-wrap gap-x-3 gap-y-0.5">
+                <span className="font-mono text-slate-300">{e.date}</span>
+                <span className="text-slate-200">{e.A.map(([c, n]) => (n ? `${c} ${n}` : c)).join("、")}</span>
+                <span className="font-mono">20 天 <span className={tone(e.A20)}>{pct(e.A20)}</span>　加權 <span className={tone(e.tw20)}>{pct(e.tw20)}</span></span>
+              </div>))}</div>
+            <p className="mt-2 text-[11px] text-[#7c8aa0]">
+              穩健版＝9 檔固定權值股：台積電、聯發科、鴻海、台達電、廣達、聯電、日月光、大立光、長榮。{(() => { const tw = data.now["^TWII"]; const f = (tw?.fired || []).filter((x) => ["A", "B", "knife"].includes(x));
+                return f.length ? `加權 ${tw!.date} 已觸發「${f.map((x) => data.signals[x] || x).join("」「")}」，但當天的「beta 最高 5 檔」名單還沒有程式每天產生，這裡不自己重算，所以暫時沒有當天推薦標的（不知道）。` : "目前加權沒有觸發抄底訊號，所以沒有當天推薦標的。"; })()}
+            </p>
+          </section>
+        );
+      })()}
 
       {data.stocks && (() => {
         const sk = data.stocks!;
