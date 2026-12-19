@@ -13,6 +13,9 @@ on:
       only:
         description: '只跑這些策略（逗號分隔，例 g85,gWeak；空白＝全部）'
         default: ''
+      script:
+        description: '改跑一次性分析（scripts/ 下的檔名，例 dt_gap_recheck.py；不跑復盤、不推播）'
+        default: ''
 
 permissions:
   contents: write
@@ -76,7 +79,15 @@ jobs:
           PYTHONPATH: .
           SHIOAJI_API_KEY: ${{ secrets.SHIOAJI_API_KEY }}
           SHIOAJI_SECRET_KEY: ${{ secrets.SHIOAJI_SECRET_KEY }}
+      - name: One-off analysis (no push)
+        if: inputs.script != ''
+        run: TZ=Asia/Taipei python3 -u "scripts/$SCRIPT"
+        env:
+          SCRIPT: ${{ inputs.script }}
+          JSS_DATA_DIR: ./data
+          PYTHONPATH: .
       - name: Review and push Telegram
+        if: inputs.script == ''
         run: TZ=Asia/Taipei python3 -u scripts/weekly_review.py ${{ inputs.dry_run && '--dry-run --no-opt' || '' }} ${{ inputs.only != '' && format('--only {0}', inputs.only) || '' }}
         env:
           JSS_DATA_DIR: ./data
