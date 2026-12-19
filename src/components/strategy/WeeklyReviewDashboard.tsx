@@ -6,11 +6,11 @@ import { useStaticJson } from "@/lib/static-json";
 import { Empty, Note } from "@/components/data-ui";
 
 type Stat = { n: number; avg: number | null; win: number | null; sum: number };
-type Trade = { date: string; in?: string; code?: string; name?: string; ret: number | null; stopped?: boolean; hold?: number; note?: string; skip?: boolean };
+type Trade = { date: string; in?: string; code?: string; name?: string; ret: number | null; stopped?: boolean; hold?: number; note?: string; skip?: boolean; basis?: string };
 type Live = { unit?: string; week?: Stat; d60?: Stat; trades?: Trade[]; weekRet?: number | null; navStart?: number | null; navEnd?: number | null };
 type Replay = {
   week: Stat; d60: Stat; full: Stat; weekPnl: number | null; sharpe60: number | null; sharpe250: number | null; sharpeFull: number | null;
-  dd60: number | null; dd250: number | null; ddFull: number | null; stopWeek: number | null; stopFull: number | null; weekTrades: Trade[]; last: string; lastTrade?: string | null;
+  dd60: number | null; dd250: number | null; ddFull: number | null; stopWeek: number | null; stopFull: number | null; weekTrades: Trade[]; entryAt?: string | null; noM1Week?: number; last: string; lastTrade?: string | null;
   grid?: { param: string; value: number; sharpeFull: number | null; sharpe250: number | null }[];
 };
 type Report = { key: string; name: string; kind?: string; status: string; params?: Record<string, number>; stop?: string; live: Live; replay: Replay | null; improve: string[]; optimize: string[] };
@@ -40,7 +40,7 @@ function Trades({ rows, unit }: { rows: Trade[]; unit: string }) {
               <td className="py-1 pr-3 font-mono text-slate-400">{t.in && t.in !== t.date ? `${md(t.in)}→${md(t.date)}` : md(t.date)}</td>
               <td className="pr-3 text-slate-200">{t.name} <span className="font-mono text-[#8b97ab]">{t.code}</span></td>
               <td className={`pr-3 text-right font-mono ${tone(t.ret)}`}>{t.ret == null ? "—" : f2(t.ret, unit)}</td>
-              <td className="text-[#8b97ab]">{t.skip ? t.note : [t.stopped ? "停損" : "", t.note && !t.skip ? t.note : ""].filter(Boolean).join("・")}</td>
+              <td className="text-[#8b97ab]">{t.skip ? t.note : [t.stopped ? "停損" : "", t.basis === "open" ? "無 1 分 K、用開盤價" : "", t.note && !t.skip ? t.note : ""].filter(Boolean).join("・")}</td>
             </tr>
           ))}
         </tbody>
@@ -81,8 +81,8 @@ function Card({ r, alert }: { r: Report; alert?: { alert: string; live?: string 
                 : lv.weekRet != null ? <div className="text-slate-200">淨值 <b className={tone(lv.weekRet)}>{f2(lv.weekRet)}</b></div> : <div className="text-[#8b97ab]">沒有實盤紀錄</div>}
             </div>
             <div className="rounded-lg bg-[#0a0f1a] p-3">
-              <div className="text-[#8b97ab] mb-1">同規則重播（當週）</div>
-              {rp ? <div className="text-slate-200">{rp.week.n} 筆・每筆 {f2(rp.week.avg)}・勝率 {pc(rp.week.win)}<br />停損比例 {pc(rp.stopWeek)}（全期 {pc(rp.stopFull)}）</div> : <div className="text-[#8b97ab]">—</div>}
+              <div className="text-[#8b97ab] mb-1">同規則重播（當週{rp?.entryAt ? `，${rp.entryAt} 進場` : ""}）</div>
+              {rp ? <div className="text-slate-200">{rp.week.n} 筆・每筆 {f2(rp.week.avg)}・勝率 {pc(rp.week.win)}<br />停損比例 {pc(rp.stopWeek)}（全期 {pc(rp.stopFull)}）{rp.noM1Week ? <><br /><span className="text-[#f59e0b]">{rp.noM1Week} 筆沒有 1 分 K，用開盤價代替</span></> : null}</div> : <div className="text-[#8b97ab]">—</div>}
             </div>
             <div className="rounded-lg bg-[#0a0f1a] p-3">
               <div className="text-[#8b97ab] mb-1">夏普（近 60／近 250／全期）</div>
