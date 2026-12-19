@@ -1249,6 +1249,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt_crashfade": {
+   "name": "大盤急殺日抗跌強勢股隔天放空（當沖空）",
+   "kind": "daytrade",
+   "verdict": "小量試行",
+   "date": "2026-12-19",
+   "sharpe": 0.7557631497749389,
+   "ann": 8.529427597136785,
+   "mdd": -19.829914549848375,
+   "n": 1004,
+   "oosSharpe": 0.8871578350939735,
+   "script": "scripts/research_ideas_20261220.py",
+   "doc": "docs/research/dt_crashfade.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
