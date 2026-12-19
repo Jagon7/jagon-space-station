@@ -185,6 +185,7 @@ export default function G85Dashboard() {
         <div className="space-y-4">
           <p className="text-xs text-[#8b97ab]">今天成交金額前 {ru.top} 名、今天漲停或近 5 日漲 ≥ {ru.run5}% 的股票。明天開盤落在右邊的價格區間（開高 {ru.gap[0]}～{ru.gap[1]}%）就是打法 A 的標的：
             09:00～10:00 趁衝高分批賣、不追價；中午後在低檔分批買回；開盤後一路創高就停損。他一天通常只打 1～2 檔最熱、成交最大的。</p>
+          <p className="text-xs text-[#f59e0b]">我們的推播規則（2026-12-19 起）：成交值前 30、隔天開平～開高 3% 才做，<b>09:01～09:05 市價放空</b>（不掛開盤單；放空前已碰到停損價昨收 +7.5% 就不做），收盤回補。研究比較各分鐘進場，09:01 最好（docs/research/dt_besttime.md）。</p>
           {data.cand.length ? <SortTable<Cand> rows={data.cand} columns={cCand} rowKey={(r) => r.code} initialSort={{ key: "rank", desc: false }} />
             : <Empty>今天沒有符合條件的熱門強勢股，明天沒有 A 打法候選。</Empty>}
           <button onClick={() => setShowHot(!showHot)} className="text-xs text-[#4f8cff] hover:underline">{showHot ? "收起" : "展開"}今天成交金額前 {ru.top} 名（指數大跌開低時，打法 B 從這裡挑）</button>

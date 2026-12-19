@@ -16,7 +16,7 @@ export default function GroupWeakDashboard() {
       <section className="mb-6 rounded-xl border border-[#7c3aed]/50 bg-[#0d1220] p-4">
         <div className="mb-1 text-sm font-semibold text-white">{md(data.next)} 放空候選（{md(data.asof)} 收盤，{data.cand.length} 檔）</div>
         <p className="mb-3 text-xs leading-relaxed text-[#8b97ab]">
-          08:30～09:00 掛「昨收價」限價賣：開平以上才成交、開低不成交；收盤回補；漲到下面的停損價就回補。昨天收盤就空會被今天開盤軋（每筆約 −1%），要等開盤。
+          2026-12-19 起：09:00 開盤在昨收～+3%（開平～開高 3%）才做，<b className="text-white">09:20 市價放空</b>；09:20 前已碰到停損價（昨收 +7.5%）就不做；收盤回補，漲到停損價就回補。研究比較各分鐘進場，09:20 前後最穩（docs/research/dt_besttime.md）。
         </p>
         {data.cand.length ? (
           <div className="overflow-x-auto">
@@ -48,7 +48,7 @@ export default function GroupWeakDashboard() {
       </section>
       <p className="text-xs leading-relaxed text-[#8b97ab] max-w-4xl">
         規則：同族群（MoneyDJ 產業分類併寬）有股票收漲停＝強勢股；同族群、前 60 天日報酬相關 ≥ {data.rule?.corr ?? "不知道"}、今天漲 +2%～+9%（被帶上去、沒漲停）、成交 ≥ 5,000 萬＝弱勢股；
-        明天開盤空、收盤補，停損昨收 +7.5%。回測（開平～+3% 才空、相關 ≥ 0.4，2026-12-13 第四輪驗證）每筆 +0.42%、勝率 62%，子期間夏普 1.99／2.18／2.31；各子期間的每筆報酬不知道。
+        明天開平～開高 3% 才做、09:20 市價空（2026-12-19 起，原本開盤空）、收盤補，停損昨收 +7.5%。回測（開平～+3% 才空、相關 ≥ 0.4，2026-12-13 第四輪驗證）每筆 +0.42%、勝率 62%，子期間夏普 1.99／2.18／2.31；各子期間的每筆報酬不知道。
         盤中版（強勢股鎖漲停當下空最弱股）回測是虧的，弱勢股當下常會補漲，所以只做隔天開盤版。
       </p>
     </div>
