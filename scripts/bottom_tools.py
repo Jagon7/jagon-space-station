@@ -54,7 +54,7 @@ def txo_day(day: date) -> tuple[str | None, dict]:
     try:
         import fetch_txo_hist as F
         out: dict = {}
-        F.parse(F.download(day - timedelta(days=7), day, tries=2), out)
+        F.parse(F.download(day - timedelta(days=7), day, tries=4), out)
         if out:
             d = max(out)
             return d, out[d]
