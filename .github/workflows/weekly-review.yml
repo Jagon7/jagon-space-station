@@ -5,6 +5,14 @@ name: Weekly Strategy Review
 # 2026-12-19：GitHub 13:43 排程當天沒觸發 → 改由 Cloudflare（workers/scheduler）週六 13:45 觸發；不留 GitHub 排程，免得兩邊都跑、推兩次
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只試跑、不推 Telegram 也不寫報告（--dry-run --no-opt）'
+        type: boolean
+        default: false
+      only:
+        description: '只跑這些策略（逗號分隔，例 g85,gWeak；空白＝全部）'
+        default: ''
 
 permissions:
   contents: write
@@ -69,7 +77,7 @@ jobs:
           SHIOAJI_API_KEY: ${{ secrets.SHIOAJI_API_KEY }}
           SHIOAJI_SECRET_KEY: ${{ secrets.SHIOAJI_SECRET_KEY }}
       - name: Review and push Telegram
-        run: TZ=Asia/Taipei python3 -u scripts/weekly_review.py
+        run: TZ=Asia/Taipei python3 -u scripts/weekly_review.py ${{ inputs.dry_run && '--dry-run --no-opt' || '' }} ${{ inputs.only != '' && format('--only {0}', inputs.only) || '' }}
         env:
           JSS_DATA_DIR: ./data
           PYTHONPATH: .
