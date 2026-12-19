@@ -48,6 +48,7 @@ def download(a: date, b: date, tries: int = 5) -> str:
                 if "交易日期" in t[:200]:
                     return t
                 if len(r.content) < 3000:   # 這段期間都休市或還沒有資料
+                    print(f"{a}～{b}：回應只有 {len(r.content)} bytes：{t[:120]!r}", flush=True)
                     return ""
             else:
                 print(f"{a}～{b}：HTTP {r.status_code}", flush=True)
