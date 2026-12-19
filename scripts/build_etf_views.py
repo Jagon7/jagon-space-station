@@ -118,7 +118,7 @@ def build():
             return r[1] * r[3]
         return s.get("aum") or 0
 
-    docs.sort(key=lambda d: (d["kind"] == "active", -etf_aum(d)))
+    docs.sort(key=lambda d: -etf_aum(d))   # 2026-12-19 使用者要求：ETF 一律照 AUM 大到小（主動式不再排最後）
     etfs = []
     for d in docs:
         s = d["snapshots"]
