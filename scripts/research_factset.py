@@ -279,7 +279,19 @@ def parse(content: str) -> dict:
     m = re.search(r"目標價(?:為|是|調升至|調降至|上調至|下調至|維持)?\s*([\d,\.]+)\s*元", t)
     if m:
         est["tp"] = _num(m.group(1))
-    m = re.search(r"中位數由\s*([\d,\.\-]+)\s*元?\s*(?:上修|下修)", t)
+    m = re.search(r"中位數由\s*([\d,\.\-]+)\s*元?\s*(?:上修|下修)至?\s*([\d,\.\-]+)?", t)
+    if "目標價估值" in t:
+        # 目標價調整快訊：中位數是目標價，不是 EPS
+        est["kind"] = "tp"
+        if m:
+            est["tp_prev"] = _num(m.group(1))
+            if m.group(2):
+                est["tp"] = _num(m.group(2))
+        r = re.search(r"積極樂觀\s*(\d+)\s*位、保持中立\s*(\d+)\s*位、保守悲觀\s*(\d+)\s*位", t)
+        if r:
+            est["rating"] = [int(r.group(i)) for i in (1, 2, 3)]
+        return est
+    est["kind"] = "eps"
     if m:
         est["prev_med"] = _num(m.group(1))
     m = re.search(r"做出\s*(20\d\d)\s*年\s*EPS", t)
