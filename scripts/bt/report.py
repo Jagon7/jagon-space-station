@@ -193,11 +193,12 @@ def charts(out: dict) -> tuple[str, str]:
             last = x or last
             tb.append(last / b0)
         ax[0].plot(X, tb, color="#8b949e", lw=1.2, label="加權指數（不含息）")
+    palette = iter(["#e36209", "#8250df", "#1a7f37", "#bf3989"])
     for x, extra in (cv.get("extra_curves") or {}).items():
         xs = sorted(d for d in extra if d >= ds[0])
         if xs:
             b0 = extra[xs[0]]
-            ax[0].plot([_dt.date.fromisoformat(d) for d in xs], [extra[d] / b0 for d in xs], lw=1.2, label=x)
+            ax[0].plot([_dt.date.fromisoformat(d) for d in xs], [extra[d] / b0 for d in xs], lw=1.2, label=x, color=next(palette, None))
     ax[0].set_yscale("log")
     logfmt(ax[0])
     short = sp["name"] if len(sp["name"]) <= 26 else sp["name"][:25] + "…"
