@@ -168,13 +168,14 @@ def main():
             "訊號時間": [("≤ 09:20", lambda r: r["t"] <= 20), ("09:21～09:35", lambda r: 20 < r["t"] <= 35), ("09:36～09:45", lambda r: r["t"] > 35)],
             "大盤當天（事後，只拆 beta）": [("加權收跌", lambda r: r["mkt"] is not None and r["mkt"] < 0), ("加權收漲", lambda r: r["mkt"] is not None and r["mkt"] >= 0)],
         }
-        res[nm]["cuts"] = {k: {lab: {"IS": g([r for r in X if f(r) and r["d"] < CUT]), "OOS": g([r for r in X if f(r) and r["d"] >= CUT])} for lab, f in v.items()}
+        res[nm]["cuts"] = {k: {lab: {"IS": g([r for r in X if f(r) and r["d"] < CUT]), "OOS": g([r for r in X if f(r) and r["d"] >= CUT])} for lab, f in v}
                            for k, v in cuts.items()}
         res[nm]["years"] = {y: g([r for r in X if r["d"][:4] == y]) for y in sorted({r["d"][:4] for r in X})}
         tierb = [b for b in base if nm == "all" or b["tier"] == nm]
         res[nm]["control"] = {k: {"IS": g([b for b in tierb if b["kind"] == k and b["d"] < CUT]), "OOS": g([b for b in tierb if b["kind"] == k and b["d"] >= CUT])}
                               for k in ("at0945", "atOpen")}
     res["overlapAB"] = "B 是只有 B（不符合 A）；A、B 不重複"
+    res["rows"] = rows
     OUT.write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
     cum = {}
     for name, X in (("A 散戶擁擠（藍燈）", A), ("B 高週轉（白燈）", B)):
