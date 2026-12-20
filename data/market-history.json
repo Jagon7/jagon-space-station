@@ -805,23 +805,23 @@
       "topSectors": [
         {
           "name": "電機機械",
-          "count": 8
-        },
-        {
-          "name": "電腦週邊",
-          "count": 6
+          "count": 11
         },
         {
           "name": "其他電子",
-          "count": 5
+          "count": 9
         },
         {
-          "name": "電子零組件",
-          "count": 2
+          "name": "電腦週邊",
+          "count": 8
         },
         {
-          "name": "生技醫療",
-          "count": 2
+          "name": "資訊服務",
+          "count": 4
+        },
+        {
+          "name": "半導體",
+          "count": 4
         }
       ]
     }
