@@ -195,9 +195,8 @@ def run_exhaust():
         xs.sort(key=lambda r: -r["turn"])
         for k, r in enumerate(xs, 1):
             a = k <= 50 and r["dt"] >= 60 and 0 < r["ret"] < 9.5 and not r["black"]
-            b = k <= 20 and r["dt"] >= 30
-            if a or b:
-                tier[(r["n"], r["code"])] = "A" if a else "B"
+            if a:   # 2026-12-20 使用者：只推藍燈 A（散戶擁擠），白燈 B 不做
+                tier[(r["n"], r["code"])] = "A"
     ev = []
     for d, stocks in ri.load_bars().items():
         for c, s in stocks.items():
