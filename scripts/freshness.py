@@ -101,7 +101,7 @@ def checks(now: datetime) -> tuple[str, list[dict]]:
         ("ETF", f"主動式 ETF 持股（{sum(d == act_latest for d in act_dates)}/{len(act)} 檔到 {act_latest or '—'}）", act_latest, "21:40"),
         ("ETF", "主動 ETF 建倉成本（停損監控）", ac_asof, "22:40"),
         ("通知", "盤前快報", (sent("morning-sent.json") or [None])[-1], "08:10"),
-        ("通知", "85g 當沖標的", (sent("g85-sent.json") or [None])[-1], "08:40"),
+        ("通知", "黑K標的（85g 等當沖）", (sent("g85-sent.json") or [None])[-1], "08:40"),
         ("通知", "ETF 持股變化", (sent("etf-sent.json") or [None])[-1], "20:10"),
         ("通知", "分點大額進出", (sent("broker-sent.json") or [None])[-1], "20:10"),
         ("通知", "主動 ETF 停損＋融資斷頭", (sent("active-sent.json") or [None])[-1], "22:50"),
