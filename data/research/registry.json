@@ -1297,6 +1297,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_winner_v2": {
+   "name": "贏勢股第二輪組合（重要性加權＋依分數配資金＋動能轉弱：跌破 60 日線＋離 52 週高點 15% 內）",
+   "kind": "rotation",
+   "verdict": "可用",
+   "date": "2026-12-20",
+   "sharpe": 0.9949132651349035,
+   "ann": 17.245964478876495,
+   "mdd": -44.0558809716721,
+   "n": 1834,
+   "oosSharpe": 0.9766643833523095,
+   "script": "scripts/research_winner.py v2",
+   "doc": "docs/research/sw_winner_v2.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
