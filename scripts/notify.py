@@ -23,6 +23,8 @@
   --preview：不管有沒有推過，把每日戰報、策略、高週轉三張卡片各發一次（測試排版用）
   --strategy-alert：兩個十日波段策略明日進場名單與到期出場提醒（資料到齊才發，每個交易日一次）
   --turnover-alert：週轉率前 20 名且收漲停的隔日開高走低觀察名單（每個交易日一次；沒有符合的股票就不發）
+  --brief-urgent：特別重要的新聞即時推（brief-urgent.yml 每 30 分鐘）
+  --brief-alert：每日重要資訊快報（大廠合作、資本支出、政府政策、財測、目標價），每天 07:00 後發一次，只發 Telegram
   --intel-alert：新券商報告，已推過的記在 data/notify/intel-alerted.json（國際類股改由 --morning 盤前快報統一發）
   --buyback-alert：最新一日宣告庫藏股的公司（沒推過的才推，記在 data/notify/buyback-alerted.json）
   --insider-alert：內部人大額異動快訊（≥1 億），每次資料更新後都跑，沒推過的才推（記錄在 data/notify/insider-alerted.json）
@@ -2460,6 +2462,119 @@ def intel_alert(dry: bool) -> int:
 
 
 
+BRIEF_STATE = ROOT / "data" / "notify" / "brief-sent.json"
+
+
+def brief_alert(dry: bool, force: bool = False) -> int:
+    """📰 每日重要資訊快報（2026-12-20 使用者要求，只發 Telegram）：每天 07:00 後第一次執行發一次，涵蓋最近 24 小時
+    大廠合作案、資本支出上修下修、各國政府政策、財測／展望、券商目標價調升調降。資料：build_brief.digest()（fetch_brief.py、fetch_intel.py）。
+    每類最多 6 則照重要性分數排（報導家數、大廠數、有沒有金額）；某類沒有也寫「0 則」。發過的日期記在 data/notify/brief-sent.json"""
+    import build_brief
+    now = datetime.now(TPE_TZ)
+    today = now.date().isoformat()
+    try:
+        st_ = json.loads(BRIEF_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st_ = {}
+    sent, sent_tg = st_.get("dates") or [], set(st_.get("targets") or [])
+    if not force:
+        if today in sent:
+            print(f"{today} 快報已發過")
+            return 0
+        if now.hour < 7:
+            print("07:00 前不發")
+            return 0
+    dg = build_brief.digest(Path(os.environ.get("JSS_DATA_DIR", ROOT / "data")))
+    cats = dg["cats"]
+    n_news = sum(len(cats[c]) for c, _ in build_brief.CATS[:-1])
+    tg_all = [r for r in cats["target"] if r["id"] not in sent_tg]   # 目標價：最近 4 天裡還沒推過的
+    moved = [r for r in tg_all if r["chg"]]
+    m = Msg(("【預覽】" if force else "") + "📰 每日重要資訊", f"{now.month}/{now.day}・最近 24 小時 {n_news} 則新聞、目標價調整 {len(moved)} 檔",
+            accent="#0891B2", url=f"{SITE}/brief/" if SITE else None, button="開啟快報")
+    arrow = {1: "⬆️ ", -1: "⬇️ ", 0: ""}
+    for c, name in build_brief.CATS[:-1]:
+        xs = cats[c]
+        m.section(name, f"{len(xs)} 則")
+        if not xs:
+            m.line("0 則（最近 24 小時沒有抓到這類新聞）", color=FLAT)
+            continue
+        for x in xs[:6]:
+            src = x["srcs"][0] + (f" 等 {len(x['srcs'])} 家" if len(x["srcs"]) > 1 else "")
+            tw = "、".join(f"{n}{c_}" for c_, n in x["codes"][:3])
+            m.line(f"・{arrow.get(x['dir'], '')}{x['title']}", bold=x["score"] >= 4)
+            m.line(f"　{x['time']}｜{src}" + (f"｜台股：{tw}" if tw else ""), color=FLAT)
+        if len(xs) > 6:
+            m.note(f"還有 {len(xs) - 6} 則，見網站")
+    m.section("券商目標價", f"調整 {len(moved)} 檔")
+    first = len(tg_all) - len(moved)
+    if not moved:
+        m.line("0 檔有寫前次目標價的調升／調降" + (f"（另有 {first} 份首次或未註明前次，見網站）" if first else ""), color=FLAT)
+    else:
+        m.cols("券商", "目標價")
+        for r in moved[:8]:
+            up = r["chg"] > 0
+            m.stock(r["name"], r["code"], r["broker"][:7], f"{r['prev']:g}→{r['target']:g}", color=sign_tone(r["chg"]),
+                    sub=f"{int(r['date'][5:7])}/{int(r['date'][8:])} {'調升' if up else '調降'} {r['chg']:+.1f}%" + (f"・{r['rating']}" if r.get("rating") else ""))
+        if len(moved) > 8 or first:
+            m.note("、".join(x for x in (f"還有 {len(moved) - 8} 檔調整" if len(moved) > 8 else "", f"{first} 份首次或未註明前次" if first else "") if x) + "，見網站")
+    m.note("新聞標題自動分類，重要性＝報導家數＋提到的大廠＋有沒有金額；只是資訊整理，不是交易訊號")
+    print(m.text())
+    if dry:
+        return 0
+    if send_telegram(m) and not force:
+        st_ = {"dates": sorted(set(sent) | {today})[-60:], "targets": sorted(sent_tg | {r["id"] for r in tg_all})[-3000:]}
+        BRIEF_STATE.parent.mkdir(parents=True, exist_ok=True)
+        BRIEF_STATE.write_text(json.dumps(st_, ensure_ascii=False, indent=0), encoding="utf-8")
+    return 0
+
+
+BRIEF_URGENT_STATE = ROOT / "data" / "notify" / "brief-urgent-sent.json"
+
+
+def brief_urgent_alert(dry: bool, force: bool = False) -> int:
+    """🚨 重要資訊即時通知（2026-12-20 使用者要求：特別重要會影響股市的不用等每日快報）：
+    最近 12 小時、build_brief.urgent() 判定特別重要、還沒推過的新聞 → 立刻發 Telegram（一次最多 5 則）。
+    第一次執行只記錄不發（避免灌爆）；推過的 id 記在 data/notify/brief-urgent-sent.json。--preview 不管推過沒，把最近 24 小時最重要的 3 則發一次"""
+    import build_brief
+    try:
+        sent = set(json.loads(BRIEF_URGENT_STATE.read_text(encoding="utf-8")))
+        first = False
+    except (OSError, ValueError):
+        sent, first = set(), True
+    dg = build_brief.digest(Path(os.environ.get("JSS_DATA_DIR", ROOT / "data")), hours=24 if force else 12)
+    names = dict(build_brief.CATS)
+    allx = [(c, x) for c, _ in build_brief.CATS[:-1] for x in dg["cats"][c]]
+    if force:
+        todo = sorted(allx, key=lambda cx: -cx[1]["score"])[:3]
+    else:
+        todo = sorted(((c, x) for c, x in allx if x["urgent"] and x["id"] not in sent), key=lambda cx: -cx[1]["score"])
+    if not todo:
+        print("沒有新的特別重要資訊")
+        return 0
+    m = Msg(("【預覽】" if force else "") + "🚨 重要資訊即時", f"{len(todo)} 則", accent="#DC2626",
+            url=f"{SITE}/brief/" if SITE else None, button="開啟快報")
+    arrow = {1: "⬆️ ", -1: "⬇️ ", 0: ""}
+    for c, x in todo[:5]:
+        src = x["srcs"][0] + (f" 等 {len(x['srcs'])} 家" if len(x["srcs"]) > 1 else "")
+        tw = "、".join(f"{n}{c_}" for c_, n in x["codes"][:3])
+        m.line(f"【{names[c]}】{arrow.get(x['dir'], '')}{x['title']}", bold=True)
+        m.line(f"　{x['date'][5:].replace('-', '/')} {x['time']}｜{src}｜重要性 {x['score']}" + (f"｜台股：{tw}" if tw else ""), color=FLAT)
+    if len(todo) > 5:
+        m.note(f"還有 {len(todo) - 5} 則，見網站")
+    m.note("判定：重要性 ≥ 6，或 3 家以上媒體報導＋關稅／出口管制／降息／資本支出／財測等字眼＋提到大廠或台股。只是資訊，不是交易訊號")
+    print(m.text())
+    if dry:
+        return 0
+    if first and not force:
+        print("第一次執行：只記錄、不發")
+    elif not send_telegram(m):
+        return 0
+    if not force:
+        BRIEF_URGENT_STATE.parent.mkdir(parents=True, exist_ok=True)
+        BRIEF_URGENT_STATE.write_text(json.dumps(sorted(sent | {x["id"] for _, x in todo})[-3000:], indent=0), encoding="utf-8")
+    return 0
+
+
 REBAL_STATE = ROOT / "data" / "notify" / "rebalance-sent.json"
 REBAL_NAMES = {"00919": "群益台灣精選高息", "0050": "元大台灣50", "0051": "元大中型100", "0056": "元大高股息",
                "00929": "復華台灣科技優息"}
@@ -3186,6 +3301,8 @@ def main():
     ap.add_argument("--insider-alert", action="store_true")
     ap.add_argument("--buyback-alert", action="store_true", help="最新一日宣告庫藏股的公司")
     ap.add_argument("--intel-alert", action="store_true")
+    ap.add_argument("--brief-urgent", action="store_true", help="🚨 特別重要的新聞即時推（brief-urgent.yml 每 30 分鐘；加 --preview 發最近 24 小時前 3 則）")
+    ap.add_argument("--brief-alert", action="store_true", help="📰 每日重要資訊快報（每天 07:00 後第一次執行發；加 --preview 立刻發預覽）")
     ap.add_argument("--strategy-alert", action="store_true")
     ap.add_argument("--turnover-alert", action="store_true")
     ap.add_argument("--exdiv-alert", action="store_true", help="除權息黑K：明天除息的放空候選與明天要回補的部位")
@@ -3230,6 +3347,10 @@ def main():
         return research_daily_alert(a.dry_run, force=a.preview)
     if a.buyback_alert:
         return buyback_alert(a.dry_run)
+    if a.brief_urgent:
+        return brief_urgent_alert(a.dry_run, force=a.preview)
+    if a.brief_alert:
+        return brief_alert(a.dry_run, force=a.preview)
     if a.intel_alert:
         return intel_alert(a.dry_run)
     if a.strategy_alert:

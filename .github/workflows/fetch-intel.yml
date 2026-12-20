@@ -1,13 +1,13 @@
 name: Intel Fetch
 
-# 券商報告、法說會新聞、美股行情與風險指標；抓完檢查有沒有新券商報告、新的市場風險警示要推播（國際類股改由 morning.yml 08:00 盤前快報統一發）。
+# 券商報告、法說會新聞、美股行情與風險指標、每日重要資訊快報（fetch_brief.py → notify --brief-alert，07:00 後第一次執行發）；抓完檢查有沒有新券商報告、新的市場風險警示要推播（國際類股改由 morning.yml 08:00 盤前快報統一發）。
 # 美股收盤（台北 04:00／05:00）後跑幾次，確保台股開盤前就送出提醒；白天每 3 小時補抓新報告。
 # GitHub 排程常延後，所以多排幾次；推過的記在 data/notify/intel-alerted.json，不會重複推。
 on:
   schedule:
     - cron: '17 20 * * 1-5'   # 04:17 台灣時間（美股夏令收盤後）
     - cron: '47 21 * * 1-5'   # 05:47（美股冬令收盤後）
-    - cron: '13 23 * * 1-5'   # 07:13
+    - cron: '13 23 * * *'     # 07:13（每天；每日重要資訊快報 07:00 後第一次執行發）
     - cron: '37 0 * * 2-6'    # 08:37 開盤前最後一次
     - cron: '23 3 * * *'      # 11:23
     - cron: '23 6 * * *'      # 14:23
@@ -42,6 +42,11 @@ jobs:
         run: python3 scripts/fetch_intel.py --pages 8
         env:
           JSS_DATA_DIR: ./data
+      - name: Daily brief news (大廠合作、資本支出、政策、財測)
+        run: python3 scripts/fetch_brief.py
+        continue-on-error: true
+        env:
+          JSS_DATA_DIR: ./data
       - name: US options unusual activity (after US close only)
         run: |
           h=$(TZ=Asia/Taipei date +%H)
@@ -51,6 +56,12 @@ jobs:
           JSS_DATA_DIR: ./data
       - name: Build data views
         run: TZ=Asia/Taipei python3 scripts/build_views.py
+      - name: Daily brief alert (每日重要資訊快報 → Telegram，每天一次)
+        continue-on-error: true
+        run: TZ=Asia/Taipei python3 scripts/notify.py --brief-alert
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Alert (new reports)
         continue-on-error: true
         run: TZ=Asia/Taipei python3 scripts/notify.py --intel-alert

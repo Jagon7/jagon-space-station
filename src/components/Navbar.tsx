@@ -68,6 +68,7 @@ const navItems: NavItem[] = [
   {
     label: "基礎情報",
     children: [
+      { label: "每日重要資訊", href: "/brief" },
       { label: "公告雷達", href: "/fund-radar" },
       { label: "券商報告", href: "/reports" },
       { label: "法說會", href: "/conferences" },
