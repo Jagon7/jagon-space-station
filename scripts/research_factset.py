@@ -149,6 +149,53 @@ def probe2():
         time.sleep(SLEEP)
 
 
+def probe3():
+    """第三輪：文章網頁內嵌資料（分類代號）、搜尋是否只有近半年、2023 年的分類清單"""
+    r = get("https://news.cnyes.com/news/id/6613881", tries=1)
+    if r is not None and r.status_code == 200:
+        t = r.text
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', t, re.S)
+        print("NEXT_DATA", bool(m), flush=True)
+        blob = m.group(1) if m else t
+        for k in ("categoryId", "categoryName", "category", "slug", "columnists", "otherProduct", "categories"):
+            for mm in list(re.finditer(rf'"{k}"\s*:\s*("[^"]*"|\d+|\[[^\]]{{0,300}}\]|\{{[^}}]{{0,300}}\}})', blob))[:3]:
+                print(f"  {k}: {mm.group(1)[:300]}", flush=True)
+        i = blob.find("中位數")
+        print("  內文片段", re.sub(r"\s+", " ", blob[max(0, i - 300):i + 200]), flush=True)
+    time.sleep(SLEEP)
+    S = "https://api.cnyes.com/media/api/v1/search"
+    for q in ("Factset 台積電", "台積電 EPS預估", "Factset 最新調查 2023", "Factset 最新調查 大立光"):
+        r = get(S, {"q": q, "limit": 20, "page": 1}, tries=1)
+        if r is None or r.status_code != 200:
+            continue
+        it = r.json().get("items") or {}
+        last = it.get("last_page") or 1
+        r2 = get(S, {"q": q, "limit": 20, "page": last}, tries=1)
+        d2 = ((r2.json().get("items") or {}).get("data") or []) if r2 is not None and r2.status_code == 200 else []
+        ds = [datetime.fromtimestamp(x.get("publishAt") or 0, TPE).strftime("%Y-%m-%d") for x in d2]
+        print(f"search '{q}': total {it.get('total')} last {last} 最舊頁日期 {min(ds) if ds else '-'}", flush=True)
+        time.sleep(SLEEP)
+    # 2023-04-11（台積電 Factset 5142493 那天）各分類
+    s = int(datetime(2023, 4, 11, tzinfo=TPE).timestamp())
+    for cat in ("tw_stock", "tw_stock_news", "headline", "tw_quo", "tw_calc", "stock_forecast", "tw_forecast", "twstock_forecast",
+                "tw_stock_forecast", "forecast_tw", "factset", "us_stock_forecast", "wd_stock"):
+        r = get(f"https://api.cnyes.com/media/api/v1/newslist/category/{cat}", {"limit": 100, "startAt": s, "endAt": s + 86399, "page": 1}, tries=1)
+        if r is None or r.status_code != 200:
+            print(f"newslist {cat}: {r.status_code if r is not None else 'fail'}", flush=True)
+            continue
+        it = r.json().get("items") or {}
+        data = list(it.get("data") or [])
+        for pg in range(2, min(it.get("last_page") or 1, 6) + 1):
+            rr = get(f"https://api.cnyes.com/media/api/v1/newslist/category/{cat}", {"limit": 100, "startAt": s, "endAt": s + 86399, "page": pg}, tries=1)
+            if rr is not None and rr.status_code == 200:
+                data += (rr.json().get("items") or {}).get("data") or []
+            time.sleep(SLEEP)
+        fs = [(x.get("newsId"), x.get("title")) for x in data if "Factset" in (x.get("title") or "")]
+        has = any(str(x.get("newsId")) == "5142493" for x in data)
+        print(f"newslist {cat} 2023-04-11: total {it.get('total')} 頁 {it.get('last_page')} 有台積電那則 {has} Factset {len(fs)} {fs[:3]} content長 {len(data[0].get('content') or '') if data else '-'}", flush=True)
+        time.sleep(SLEEP)
+
+
 # ---------------- 解析 ----------------
 
 def _num(s):
@@ -291,6 +338,9 @@ def main():
     a = sys.argv[1:]
     if not a or a[0] == "probe":
         probe()
+        return
+    if a[0] == "probe3":
+        probe3()
         return
     if a[0] == "probe2":
         probe2()
