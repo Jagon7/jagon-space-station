@@ -43,6 +43,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 DIMS = ("ind", "mix", "ops", "comp", "peer", "fut")
 DIM_NAME = {"ind": "4 產業成長性", "mix": "5 產品組合", "ops": "6 營運狀況", "comp": "7 競爭態勢", "peer": "8 同業比較", "fut": "9 未來機會"}
+# 景氣循環股（第二輪「排除循環股」用；名單是現在的認知，有後見之明，報告註明）
+CYC_CODES = {"2408", "2344", "2337", "3006", "8299", "3260", "2451", "5289", "6770", "4967", "8271", "6531",   # 記憶體
+             "2409", "3481", "6116"}                                                                          # 面板
+CYC_IND = {"航運業", "鋼鐵工業", "塑膠工業"}
 DEADLINE = {1: (5, 15), 2: (8, 14), 3: (11, 14), 4: (3, 31)}   # 第 4 季是隔年
 
 
@@ -272,7 +276,8 @@ def factors(U: int):
                 ind36[k] += a
                 ind36[k + "#base"] += e
         n = len(cand)
-        X = {k: np.full(n, np.nan) for k in ("indg", "ind3", "dgm", "dopm", "nivr", "r3", "acc", "share", "rg", "opm", "ey", "cagr")}
+        X = {k: np.full(n, np.nan) for k in ("indg", "ind3", "dgm", "dopm", "nivr", "r3", "acc", "share", "rg", "opm", "ey", "cagr",
+                                             "gmpos", "dgm_low", "gm2down")}
         inds = []
         for i, (c, j, mc, rev12, rev12p, qs) in enumerate(cand):
             r, inc, k = REV[c], INC[c], IND[c]
@@ -298,6 +303,19 @@ def factors(U: int):
                     X["dgm"][i] = q0[1] / q0[0] - q4[1] / q4[0]
                 if q0[2] is not None and q4[2] is not None:
                     X["dopm"][i] = q0[2] / q0[0] - q4[2] / q4[0]
+            # 毛利率在自己近 5 年（20 季）區間的位置、連 2 季下滑（第二輪：循環股處理、營運轉差出場）
+            gms = []
+            for k in range(20):
+                x = inc.get(_qprev(*qs[0], k))
+                gms.append(x[1] / x[0] if x and x[0] and x[0] > 0 and x[1] is not None else np.nan)
+            gv = np.array(gms)
+            if np.isfinite(gv[0]) and np.isfinite(gv).sum() >= 8:
+                lo, hi = np.nanmin(gv), np.nanmax(gv)
+                X["gmpos"][i] = (gv[0] - lo) / (hi - lo) if hi > lo else 0.5
+                if np.isfinite(X["dgm"][i]):
+                    X["dgm_low"][i] = X["dgm"][i] - (1.0 if X["gmpos"][i] > 0.5 else 0.0)
+            if np.all(np.isfinite(gv[:3])):
+                X["gm2down"][i] = 1.0 if gv[0] < gv[1] < gv[2] else 0.0
             t4 = [inc.get(q) for q in qs[:4]]
             p4 = [inc.get(q) for q in qs[4:8]]
             rv = _s([x[0] for x in t4])
@@ -329,7 +347,8 @@ def factors(U: int):
              "ops": (P["r3"] + P["acc"]) / 2,
              "comp": P["share"],
              "peer": peer,
-             "fut": P["cagr"]}
+             "fut": P["cagr"],
+             "mix_low": (P["dgm_low"] + P["dopm"] + P["nivr"]) / 3}
         js = np.array([x[1] for x in cand])
         detail = {"codes": [x[0] for x in cand], "X": {k: v.tolist() for k, v in X.items()}}
         out[t] = (js, S, detail)
@@ -353,7 +372,7 @@ _TURN: dict = {}
 
 def _turnover(p: dict) -> float:
     """策略本身每月換掉幾成（給隨機對照用）"""
-    k = (p["N"], p["U"], p["w"])
+    k = repr(sorted(p.items()))
     if k not in _TURN:
         pk = run(p).extra["picks"]
         ks = sorted(pk)
@@ -362,7 +381,15 @@ def _turnover(p: dict) -> float:
     return _TURN[k]
 
 
-def score_of(S: dict, w: str) -> np.ndarray:
+_ICW: dict = {}   # 依重要性加權：樣本內（≤ 2020-12-31）各面向和下個月報酬的平均等級相關（IC），負的當 0
+
+
+def score_of(S: dict, w: str, gm: str = "chg") -> np.ndarray:
+    if gm == "low":
+        S = {**S, "mix": S["mix_low"]}
+    if w == "ic":
+        tot = sum(_ICW.values()) or 1.0
+        return sum(S[k] * _ICW.get(k, 0.0) / tot for k in DIMS)
     if w == "equal":
         return sum(S[k] for k in DIMS) / len(DIMS)
     if w in DIMS:
@@ -379,6 +406,11 @@ def score_of(S: dict, w: str) -> np.ndarray:
 
 def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | None = None, gate_ma: int | None = None,
         start: str = "2015-01-01", ind_cap: int | None = None):
+    """第二輪選項（都放在 p，沒有就是原版）：
+      w="ic" 依重要性加權；wt="score" 依分數配資金（不是每格 5%）；gm="low" 毛利率在自己 5 年區間下半段才算改善
+      excl="cyc" 排除記憶體／面板／航運／鋼鐵／塑化；px="ma200"／"hi52" 進場價格確認；q=1 品質門檻（營益率 > 0、營收年增 > 0）
+      stop=x 固定停損；trail=x 從持有後最高點回落 x 出場；mom="ma20"／"ma60" 收盤跌破均線隔天開盤賣（到下個月底前不買回）
+      biz=1 營運轉差（近 3 個月營收年增 < 0 或毛利率連 2 季下滑）就不留、不買"""
     """月底收盤算分數 → 隔天開盤：賣掉不在新名單的、買進新進名單的（留下的不動、不再平衡）；N 格等權、複利
     開盤漲停買不到（那格放現金到下個月）；開盤跌停賣不掉（隔天開盤再賣）；stop：進場價 −x 停損（跳空用開盤），停損後放現金到下個月
     gate_ma：加權指數收盤 < N 日均線時，月底不換新股、全部出清（大盤濾網，另測）"""
@@ -399,6 +431,17 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
         import research_px as P
         tw_ma = P.ma1(G["TW"], gate_ma)
     Nn = p["N"]
+    stop = p.get("stop", stop)
+    trail, mom = p.get("trail"), p.get("mom")
+    mom_ma = F[mom] if mom else None
+    hi52 = F["hi250"] if p.get("px") == "hi52" else None
+    ma200 = None
+    if p.get("px") == "ma200":
+        import research_px as P2
+        ma200 = P2.rmean(A, 200)
+    REVx, INCx, CUMx, INDx, *_ = _fund()
+    wts: dict = {}
+    mom_out: set = set()
     cash, pos, eq, expo, trades = 1.0, {}, {}, {}, []
     target, pend_sell, picks = None, set(), {}
 
@@ -430,16 +473,17 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
         if target is not None:
             nav = cash + sum(q["val"] for q in pos.values())
             for j in target:
-                if j in pos or len(pos) >= Nn:
+                if j in pos or len(pos) >= Nn or j in mom_out:
                     continue
                 if BAD[t, j] or not np.isfinite(Oa[t, j]) or O[t, j] >= F["lu"][t, j] - 1e-9:
                     continue   # 開盤漲停買不到
-                amt = min(cash, nav / Nn)
+                amt = min(cash, nav * wts.get(j, 1.0 / Nn))
                 if amt <= nav * 0.002:
-                    break
+                    continue
                 cash -= amt
-                pos[j] = {"t": t, "px": Oa[t, j], "amt": amt, "val": amt * (1 - cst / 2), "last": Oa[t, j]}
+                pos[j] = {"t": t, "px": Oa[t, j], "amt": amt, "val": amt * (1 - cst / 2), "last": Oa[t, j], "hi": Oa[t, j]}
             target = None
+        mom_out = {j for j in mom_out if j in pos}
         # 2 盤中停損、收盤估值
         for j in list(pos):
             q = pos[j]
@@ -453,8 +497,20 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
                 if La[t, j] <= sp and G["C"][t, j] > F["ld"][t, j] + 1e-9:
                     close_pos(j, t, sp, "停損")
                     continue
+            if trail is not None:
+                tp = q["hi"] * (1 - trail)
+                if q["t"] < t and Oa[t, j] <= tp and O[t, j] > F["ld"][t, j] + 1e-9:
+                    close_pos(j, t, Oa[t, j], "移動停損（跳空）")
+                    continue
+                if La[t, j] <= tp and G["C"][t, j] > F["ld"][t, j] + 1e-9:
+                    close_pos(j, t, tp, "移動停損")
+                    continue
             q["val"] *= A[t, j] / q["last"]
             q["last"] = A[t, j]
+            q["hi"] = max(q["hi"], A[t, j])
+            if mom_ma is not None and np.isfinite(mom_ma[t, j]) and A[t, j] < mom_ma[t, j]:
+                pend_sell.add(j)   # 動能轉弱：收盤跌破均線，隔天開盤賣
+                mom_out.add(j)
         nav = cash + sum(q["val"] for q in pos.values())
         eq[days[t]] = nav
         expo[days[t]] = (nav - cash) / nav if nav > 0 else 0.0
@@ -471,8 +527,23 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
                 rest = [int(x) for x in rng.permutation(js) if int(x) not in keep]
                 target = keep | set(rest[:Nn - len(keep)])
             else:
-                sc = score_of(S, p["w"])
+                sc = score_of(S, p["w"], p.get("gm", "chg")).astype(float).copy()
+                X = FT[t][2]["X"]
+                codes_u = FT[t][2]["codes"]
+                for i, j in enumerate(js):
+                    c = codes_u[i]
+                    if p.get("excl") == "cyc" and (c in CYC_CODES or INDx.get(c, "") in CYC_IND):
+                        sc[i] = -np.inf
+                    if p.get("q") and not (X["opm"][i] is not None and X["opm"][i] > 0 and X["rg"][i] is not None and X["rg"][i] > 0):
+                        sc[i] = -np.inf
+                    if p.get("biz") and ((X["r3"][i] is not None and np.isfinite(X["r3"][i]) and X["r3"][i] < 0) or X["gm2down"][i] == 1.0):
+                        sc[i] = -np.inf
+                    if ma200 is not None and not (np.isfinite(ma200[t, j]) and A[t, j] > ma200[t, j]):
+                        sc[i] = -np.inf
+                    if hi52 is not None and not (np.isfinite(hi52[t, j]) and A[t, j] >= hi52[t, j] * 0.85):
+                        sc[i] = -np.inf
                 order = np.argsort(-sc, kind="stable")
+                order = np.array([i for i in order if np.isfinite(sc[i])], dtype=int)
                 if ind_cap:
                     REV_, INC_, CUM_, IND_, *_ = _fund()
                     cnt, keep = Counter(), []
@@ -486,6 +557,11 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
                     order = np.array(keep, dtype=int)
                 order = order[:Nn]
                 target = set(int(js[i]) for i in order)
+                if p.get("wt") == "score" and len(order):
+                    v = np.maximum(sc[order], 0) + 1e-9
+                    wts = {int(js[i]): float(x) for i, x in zip(order, v / v.sum() * len(order) / Nn)}
+                else:
+                    wts = {}
                 picks[days[t]] = [G["codes"][int(js[i])] for i in order]
     return Result(eq=eq, trades=trades, expo=expo, extra={"picks": picks})
 
@@ -654,5 +730,150 @@ def main():
                 "季報用彙總表當時申報的數字（不含之後追溯重編）", walk=True)
 
 
+# ---------------- 第二輪（2026-12-20 使用者：重要性加權、停損／動能轉弱出場，加上 5 個改法） ----------------
+
+def ic_weights(U: int, is_end: str) -> dict:
+    """樣本內每個月底：各面向分數和「下個月底報酬」的等級相關，取平均（樣本外不用）"""
+    import research_newstrat_lib as N_
+    G = N_.G
+    FT = factors(U)
+    ts = sorted(FT)
+    acc = defaultdict(list)
+    for a, b in zip(ts, ts[1:]):
+        if G["days"][a] > is_end or G["days"][b] > is_end:
+            break
+        js, S, _ = FT[a]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            r = G["A"][b, js] / G["A"][a, js] - 1
+        ok = np.isfinite(r)
+        if ok.sum() < 30:
+            continue
+        rr = _pct(r[ok])
+        for k in DIMS:
+            x = _pct(S[k][ok])
+            acc[k].append(float(np.corrcoef(x, rr)[0, 1]))
+    return {k: float(np.mean(v)) for k, v in acc.items()}
+
+
+def _blend(a: dict, b: dict, wa: float) -> dict:
+    """兩條資金曲線每天照固定比例混合（每天再平衡的近似）"""
+    ds = [d for d in sorted(a) if d in b]
+    eq, v = {}, 1.0
+    for x, y in zip(ds, ds[1:]):
+        v *= 1 + wa * (a[y] / a[x] - 1) + (1 - wa) * (b[y] / b[x] - 1)
+        eq[y] = v
+    return eq
+
+
+def v2():
+    import research_newstrat_lib as N_
+    from bt import Spec
+    from bt import validate as V
+    IS_END = "2020-12-31"
+    base = {"N": 20, "U": 200, "w": "equal"}
+    _ICW.update({k: max(0.0, v) for k, v in ic_weights(200, IS_END).items()})
+    ic_raw = ic_weights(200, IS_END)
+    print("樣本內 IC：", {k: round(v, 4) for k, v in ic_raw.items()}, flush=True)
+    V_ = [  # (群組, 名稱, 參數)
+        ("原版", "原版（6 面向等權、每格 5%、不停損）", {}),
+        ("權重", "依重要性加權（樣本內 IC）", {"w": "ic"}),
+        ("權重", "依分數配資金", {"wt": "score"}),
+        ("權重", "重要性加權＋依分數配資金", {"w": "ic", "wt": "score"}),
+        ("出場", "停損 −10%", {"stop": 0.10}),
+        ("出場", "停損 −15%", {"stop": 0.15}),
+        ("出場", "停損 −20%", {"stop": 0.20}),
+        ("出場", "移動停損：最高點回落 20%", {"trail": 0.20}),
+        ("出場", "動能轉弱：跌破 20 日線", {"mom": "ma20"}),
+        ("出場", "動能轉弱：跌破 60 日線", {"mom": "ma60"}),
+        ("出場", "營運轉差（3 個月營收年增 < 0 或毛利率連 2 季降）", {"biz": 1}),
+        ("進場", "股價在 200 日線上", {"px": "ma200"}),
+        ("進場", "離 52 週高點 15% 內", {"px": "hi52"}),
+        ("循環", "排除記憶體／面板／航運／鋼鐵／塑化", {"excl": "cyc"}),
+        ("循環", "毛利率在自己 5 年區間下半段才算改善", {"gm": "low"}),
+        ("單面向", "只用營運狀況＋品質門檻", {"w": "ops", "q": 1}),
+    ]
+    rows, res = [], {}
+    for g, nm, o in V_:
+        q = {**base, **o}
+        r = run(q)
+        res[nm] = r
+        m, a, b = V.metrics(r) or {}, V.metrics(r, None, IS_END) or {}, V.metrics(r, "2021-01-01") or {}
+        t = m.get("trades") or {}
+        rows.append({"g": g, "name": nm, "p": o, "sharpe": m.get("sharpe"), "ann": V.annual(m), "mdd": m.get("mdd"),
+                     "avg": t.get("avg"), "med": t.get("med"), "win": t.get("win"), "n": t.get("n"), "hold": t.get("holdAvg"),
+                     "is": a.get("sharpe"), "oos": b.get("sharpe"), "oosAnn": V.annual(b)})
+        print(f"{nm:40s} 夏普 {m.get('sharpe') or 0:.2f} 年化 {V.annual(m) or 0:+.1f}% DD {m.get('mdd') or 0:.1f}% "
+              f"樣本內 {a.get('sharpe') or 0:.2f} 樣本外 {b.get('sharpe') or 0:.2f}", flush=True)
+    # 組合：每一群挑樣本內夏普最高、而且比原版樣本內好的（只看樣本內）
+    is0 = rows[0]["is"] or 0
+    combo, chosen = {}, []
+    for g in ("權重", "出場", "進場", "循環"):
+        cand = [r for r in rows if r["g"] == g and (r["is"] or -9) > is0]
+        if cand:
+            best = max(cand, key=lambda r: r["is"])
+            combo.update(best["p"])
+            chosen.append(best["name"])
+    print("組合（樣本內挑）：", chosen, combo, flush=True)
+    bc = bench_curves("2015-01-01")
+    b50 = bc.get("0050（還原含息）")
+    combo_p = {**base, **combo}
+    r_combo = run(combo_p)
+    blends = {}
+    if b50:
+        for nm, r in (("原版", res[rows[0]["name"]]), ("組合", r_combo)):
+            for wa in (0.3, 0.5):
+                blends[f"0050 {int((1 - wa) * 100)}%＋{nm} {int(wa * 100)}%"] = _blend(r.eq, b50, wa)
+    curves = {"0050（還原含息）": b50, "原版": res[rows[0]["name"]].eq, "組合": r_combo.eq, **blends}
+    st = {k: {"all": _stats(v), "is": _stats(v, None, IS_END), "oos": _stats(v, "2021-01-01")} for k, v in curves.items() if v}
+    f1 = lambda x, n=2: "—" if x is None else f"{x:+.{n}f}"  # noqa: E731
+    tbl = "\n".join(f"| {r['g']} | {r['name']} | {f1(r['sharpe'])} | {f1(r['ann'], 1)}% | {f1(r['mdd'], 1)}% | {f1(r['avg'])}%（中位 {f1(r['med'])}%）／{f1(r['win'], 0)}% | "
+                     f"{r['n']} | {f1(r['hold'], 0)} | {f1(r['is'])} | {f1(r['oos'])}（年化 {f1(r['oosAnn'], 1)}%） |" for r in rows)
+    btbl = "\n".join(f"| {k} | {v['all']['cum']:+.0f}% | {v['all']['ann']:+.1f}% | {v['all']['sharpe'] or 0:.2f} | {v['all']['mdd']:.1f}% | "
+                      f"{(v['is'] or {}).get('ann', float('nan')):+.1f}%／{(v['is'] or {}).get('sharpe') or 0:.2f} | {(v['oos'] or {}).get('ann', float('nan')):+.1f}%／{(v['oos'] or {}).get('sharpe') or 0:.2f} |"
+                      for k, v in st.items() if v["all"])
+    WDIR().mkdir(parents=True, exist_ok=True)
+    (WDIR() / "v2.json").write_text(json.dumps({"ic": ic_raw, "rows": rows, "combo": combo, "chosen": chosen, "curves_stats": st},
+                                               ensure_ascii=False, default=float, indent=1), encoding="utf-8")
+    nm_combo = "＋".join(chosen) or "原版（沒有比原版好的）"
+    SPEC = Spec(
+        id="sw_winner_v2", name=f"贏勢股第二輪組合（{nm_combo}）", kind="rotation",
+        idea="第一輪贏勢股（隱市致富地圖 9 面向）輸 0050，使用者要求測：重要性加權、停損與動能轉弱出場，以及排除循環股、股價確認、營運轉差出場。"
+             "每一群改法只用樣本內（2015～2020）挑最好的，再組合起來。",
+        economics="同第一輪：吃市場對基本面改善的反應不足；第二輪想砍掉「景氣高峰才買進、跌很久才賣」的大虧。失效：基本面落後股價、循環反轉太快。",
+        hypothesis="第二輪組合在樣本外贏原版、而且接近或贏 0050 含息",
+        universe="同第一輪：市值前 200 大（不含金融）、收盤 ≥ 10 元",
+        entry="月底收盤算分數（組合規則見參數），隔天開盤買", exit="掉出名單、或組合裡的出場規則觸發，隔天開盤賣",
+        stop=("固定停損 " + str(combo.get("stop")) if combo.get("stop") else "") + ("移動停損 " + str(combo.get("trail")) if combo.get("trail") else "")
+             + ("跌破 " + combo.get("mom", "") if combo.get("mom") else "") + ("營運轉差出場" if combo.get("biz") else "") or "不設停損",
+        sizing="20 格" + ("、依分數配資金" if combo.get("wt") == "score" else "等權（各 5%）") + "、複利",
+        execution="同第一輪：月營收只用到上個月、季報只用法定期限已過的季 → 隔天開盤成交；停損碰到就出（跳空用開盤）",
+        data=["同第一輪（data/research/winner/income、revenue_hist、fund/revenue、yahoo_adj）"],
+        start="2015-01-01", is_end=IS_END, params=combo_p,
+        grid={"N": [10, 20, 30], "U": [100, 200, 300]},
+        cost="stock_swing", capital_note="20 格（每格約 5%）", script="scripts/research_winner.py v2", oos_clean=False,
+        notes=["改法是看過第一輪全期結果才想的 → 樣本外不乾淨", "排除循環股的名單是現在的認知（後見之明）"])
+    o50 = (st.get("0050（還原含息）") or {}).get("all") or {}
+    oc = st["組合"]["all"]
+    concl = (f"組合（{nm_combo}）全期年化 {oc['ann']:+.1f}%、夏普 {oc['sharpe'] or 0:.2f}、最大回撤 {oc['mdd']:.1f}%；"
+             f"0050 含息 {o50.get('ann', float('nan')):+.1f}%、{o50.get('sharpe') or 0:.2f}、{o50.get('mdd', float('nan')):.1f}%。"
+             + ("仍然輸 0050。" if oc["ann"] < o50.get("ann", 0) and (oc["sharpe"] or 0) < (o50.get("sharpe") or 0) else "報酬或夏普贏 0050，但樣本外不乾淨，要先紙上試行。"))
+    texts = {"conclusion": concl,
+             "opt": [(r["name"] + "（已測）", f"夏普 {f1(r['sharpe'])}、年化 {f1(r['ann'], 1)}%、DD {f1(r['mdd'], 1)}%、樣本內 {f1(r['is'])}／樣本外 {f1(r['oos'])}") for r in rows[1:]]
+                    + [("券商報告／共識預估（未來展望）", "未測：歷史資料要付費（TEJ、IBES），專案規定不用"),
+                       ("法說會營收／毛利率指引", "未測：只有 PDF 文字，沒有結構化歷史，不知道能不能可靠量化")],
+             "app": "見回報；第二輪是研究，沒上線、沒推播。",
+             "extra_md": "## 第二輪所有變體（同一股池、市值前 200、前 20 檔；樣本內 2015～2020、樣本外 2021～）\n\n"
+                         "| 群組 | 變體 | 夏普 | 年化 | DD | 每筆／勝率 | 筆數 | 平均持有 | 樣本內夏普 | 樣本外夏普 |\n|---|---|---|---|---|---|---|---|---|---|\n" + tbl
+                         + "\n\n樣本內各面向 IC（月）：" + "、".join(f"{DIM_NAME[k]} {v:+.3f}" for k, v in ic_raw.items())
+                         + "\n\n組合（每群取樣本內夏普最高且優於原版的）：" + nm_combo
+                         + "\n\n## 和 0050 比較、核心＋衛星\n\n| 組合 | 全期累積 | 年化 | 夏普 | DD | 樣本內 年化／夏普 | 樣本外 年化／夏普 |\n|---|---|---|---|---|---|---|\n" + btbl
+                         + "\n\n核心＋衛星是每天照比例混合兩條資金曲線（每天再平衡的近似，實際每月再平衡會略有差異）。"}
+    N_.main_for(SPEC, run, texts, N_.data_check_px,
+                "同第一輪：只有現在還掛牌的股票（存活者偏差）；產業別用現在的分類；排除循環股名單有後見之明；改法看過第一輪結果才定（樣本外不乾淨）", walk=True)
+
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "v2":
+        v2()
+    else:
+        main()
