@@ -1413,7 +1413,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     blocked = [c for c in g.get("cand", []) if c.get("noShort")]
     disposed = [c for c in g.get("cand", []) if c.get("disposed") and not c.get("noShort")]
     stale = asof and asof != prev_trading_day(today).isoformat()
-    m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🎯 85g 當沖標的", f"{md(today.isoformat())}（週{WEEK[today.weekday()]}）・依 {md(asof) if asof else '—'} 收盤",
+    m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🎯 黑K標的", f"{md(today.isoformat())}（週{WEEK[today.weekday()]}）・依 {md(asof) if asof else '—'} 收盤",
             accent="#D97706", url=f"{SITE}/85g/", button="開啟 85g 策略")
     if stale:
         m.line(f"⚠️ 資料停在 {md(asof)}，昨天的收盤資料還沒抓到，名單僅供參考", color="#D97706")
@@ -1436,7 +1436,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         blocks.setdefault(key, []).extend(m.items[start:])
         del m.items[start:]
     b0 = len(m.items)
-    m.section("開高走低候選", f"{len(cand)} 檔（★ {nstar}）" + (f"・低分不推 {len(low)}" if low else ""))
+    m.section("85g 當沖標的（開高走低）", f"{len(cand)} 檔（★ {nstar}）" + (f"・低分不推 {len(low)}" if low else ""))
     if (hn := half_note("g85")):
         m.line(hn, color="#D97706", bold=True)
     m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}% → 09:01～09:05 市價放空（不掛開盤單）；開低於下緣、接近漲停不做；放空前已碰到停損價不做；"
