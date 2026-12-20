@@ -1369,6 +1369,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_winner_v4": {
+   "name": "贏勢股第四輪：FactSet 預估 EPS 目標價＋近 30 天上修＋60 日線上",
+   "kind": "rotation",
+   "verdict": "不建議",
+   "date": "2026-12-20",
+   "sharpe": 0.6642866871684161,
+   "ann": 12.767872074343934,
+   "mdd": -27.793906729010953,
+   "n": 220,
+   "oosSharpe": 0.19645900229084404,
+   "script": "scripts/research_winner4.py",
+   "doc": "docs/research/sw_winner_v4.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
