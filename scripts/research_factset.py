@@ -92,6 +92,63 @@ def probe():
         time.sleep(SLEEP)
 
 
+def probe2():
+    """第二輪探測：搜尋 API 的日期涵蓋、台股項目的分類、單篇文章端點、newslist 是否含全文"""
+    S = "https://api.cnyes.com/media/api/v1/search"
+    tw = []
+    for page in (1, 2, 50, 100, 150, 200, 227, 228, 229):
+        r = get(S, {"q": "Factset 最新調查", "limit": 20, "page": page}, tries=1)
+        if r is None or r.status_code != 200:
+            print(f"search p{page}: {r.status_code if r is not None else 'fail'}", flush=True)
+            continue
+        it = (r.json().get("items") or {})
+        data = it.get("data") or []
+        ds = [datetime.fromtimestamp(x.get("publishAt") or 0, TPE).strftime("%Y-%m-%d") for x in data]
+        cats = {}
+        for x in data:
+            t = re.sub(r"</?mark>", "", x.get("title", ""))
+            c = x.get("categoryName") or x.get("categoryId")
+            cats[c] = cats.get(c, 0) + 1
+            if "-TW)" in t:
+                tw.append((str(x.get("newsId")), x.get("publishAt"), t, x.get("categoryId"), x.get("categoryName")))
+        print(f"search p{page}: total {it.get('total')} last {it.get('last_page')} n {len(data)} 日期 {min(ds) if ds else '-'}～{max(ds) if ds else '-'} 分類 {cats}", flush=True)
+        time.sleep(SLEEP)
+    print("台股樣本：", tw[:8], flush=True)
+    for q in ("台股預估", "Factset 最新調查 TW"):
+        r = get(S, {"q": q, "limit": 20, "page": 1}, tries=1)
+        if r is not None and r.status_code == 200:
+            it = r.json().get("items") or {}
+            print(f"search '{q}': total {it.get('total')} last {it.get('last_page')}", flush=True)
+        time.sleep(SLEEP)
+    if not tw:
+        return
+    nid, pub, title, cid, cname = tw[0]
+    print("樣本", nid, title, cid, cname, flush=True)
+    for url in (f"https://api.cnyes.com/media/api/v1/news/{nid}", f"https://api.cnyes.com/media/api/v1/news/{nid}?status=no_content",
+                f"https://news.cnyes.com/api/v3/news/id/{nid}", f"https://api.cnyes.com/media/api/v1/news/id/{nid}",
+                f"https://news.cnyes.com/news/id/{nid}"):
+        r = get(url, tries=1)
+        txt = r.text if r is not None else ""
+        print(f"== {url}: {r.status_code if r is not None else 'fail'} len {len(txt)} 含'分析師' {'分析師' in txt} 含'中位數' {'中位數' in txt}", flush=True)
+        if r is not None and r.status_code == 200 and txt.lstrip().startswith("{"):
+            print(txt[:600], flush=True)
+        time.sleep(SLEEP)
+    # 同一天各分類的 newslist 有沒有這則、有沒有全文
+    d0 = datetime.fromtimestamp(pub, TPE).replace(hour=0, minute=0, second=0, microsecond=0)
+    s = int(d0.timestamp())
+    for cat in filter(None, {cid, cname, "tw_stock", "tw_quo", "twstock", "tw_stock_news", "headline", "tw_calc", "forecast"}):
+        r = get(f"https://api.cnyes.com/media/api/v1/newslist/category/{cat}", {"limit": 100, "startAt": s, "endAt": s + 86399, "page": 1}, tries=1)
+        if r is None or r.status_code != 200:
+            print(f"newslist {cat}: {r.status_code if r is not None else 'fail'}", flush=True)
+            continue
+        it = r.json().get("items") or {}
+        data = it.get("data") or []
+        hit = [x for x in data if str(x.get("newsId")) == nid]
+        fs = [x for x in data if "Factset" in (x.get("title") or "")]
+        print(f"newslist {cat}: total {it.get('total')} 找到樣本 {bool(hit)} Factset {len(fs)} 全文長度 {len(hit[0].get('content') or '') if hit else '-'}", flush=True)
+        time.sleep(SLEEP)
+
+
 # ---------------- 解析 ----------------
 
 def _num(s):
@@ -234,6 +291,9 @@ def main():
     a = sys.argv[1:]
     if not a or a[0] == "probe":
         probe()
+        return
+    if a[0] == "probe2":
+        probe2()
         return
     opt = lambda k, dv=None: a[a.index(k) + 1] if k in a else dv  # noqa: E731
     cat = opt("--cat", "tw_stock")
