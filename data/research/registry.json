@@ -1345,6 +1345,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_fcst_rev": {
+   "name": "預估 EPS 上修動能（FactSet 共識上修 ≥3% → 買進抱 20 天）",
+   "kind": "swing",
+   "verdict": "小量試行",
+   "date": "2026-12-20",
+   "sharpe": 0.7033699264310903,
+   "ann": 15.266491687835227,
+   "mdd": -42.56931448055651,
+   "n": 322,
+   "oosSharpe": 0.791636403327772,
+   "script": "scripts/research_fcst.py",
+   "doc": "docs/research/sw_fcst_rev.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
