@@ -268,13 +268,15 @@ def _table(tb: str):
 
 def parse(content: str) -> dict:
     """內文 HTML → est：eps/rev {年: [中位, 平均, 最高, 最低]}、eps_prev（前值）、n 分析師數、tp 目標價、prev_med 前次中位數"""
+    if "&lt;" in content:  # 鉅亨網清單的內文是跳脫過的 HTML
+        content = html.unescape(content)
     t = html.unescape(re.sub(r"<[^>]+>", " ", content))
     t = re.sub(r"\s+", " ", t)
     est: dict = {}
     m = re.search(r"共\s*(\d+)\s*位分析師", t) or re.search(r"(\d+)\s*位分析師", t)
     if m:
         est["n"] = int(m.group(1))
-    m = re.search(r"目標價[為是]?\s*([\d,\.]+)\s*元", t)
+    m = re.search(r"目標價(?:為|是|調升至|調降至|上調至|下調至|維持)?\s*([\d,\.]+)\s*元", t)
     if m:
         est["tp"] = _num(m.group(1))
     m = re.search(r"中位數由\s*([\d,\.\-]+)\s*元?\s*(?:上修|下修)", t)
@@ -439,6 +441,14 @@ def summary(db=None):
     bad = [x for x in v if not x["est"].get("eps")]
     for x in bad[:5]:
         print("  無 EPS 範例：", x["date"], x["title"], flush=True)
+    for x in [x for x in v if not x["est"].get("tp")][:3]:
+        print("  無目標價範例：", x["date"], x["title"], flush=True)
+    raw = {}
+    for f in sorted((OUT / "raw").glob("*.json.gz"))[-1:]:
+        raw = json.loads(gzip.decompress(f.read_bytes()))
+    for nid, x in [(k, x) for k, x in db.items() if not x["est"].get("fy") and k in raw][:2]:
+        c = html.unescape(html.unescape(raw[nid]))
+        print("  無 fy 內文：", re.sub(r"<[^>]+>", " ", c)[:300], flush=True)
 
 
 def main():
