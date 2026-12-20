@@ -12,7 +12,7 @@
 資料來源（都是公開免費新聞，只抓標題、來源、時間、連結，不抓付費內文）：
   Google 新聞 RSS（zh-TW，when:1d）：經濟日報、工商時報、鉅亨、MoneyDJ、科技新報、中央社…
   鉅亨網新聞列表 API（台股、國際股、頭條、總經）
-同一件事多家媒體報導 → 標題相似的合併成一則，記下幾家報導（越多家越重要）。
+同一件事多家媒體報導 → 標題相似（same_event）的合併成一則，記下幾家報導（越多家越重要）。
 保留 30 天。用法：python scripts/fetch_brief.py
 """
 from __future__ import annotations
@@ -25,7 +25,6 @@ import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
-from difflib import SequenceMatcher
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -71,6 +70,8 @@ AMT = re.compile(r"\d[\d,.]*\s*(?:億|兆|萬)|\$?\d[\d,.]*\s*(?:billion|bn|B\b)
 # 綜合報導、影音、行事曆、行情盤勢這類不是單一事件
 JUNK = re.compile(r"要聞|懶人包|一週|一周|本週|本周|下週|盤前|盤後|早報|晚報|新聞摘要|直播|影音|影片|Podcast|podcast|行事曆|"
                   r"收盤|開盤|盤中|台股.{0,4}(?:漲|跌|收)|美股.{0,4}(?:漲|跌|收)|期貨|ETF.{0,6}(?:配息|除息)|口袋名單|存股|"
+                  r"禪師|吸金|詐騙|詐欺|健走|嘉年華|電影|影集|遊戲|電玩|房屋|房貸|換屋|市場.{0,6}(?:成長|規模|展望).{0,6}20\d\d|至20\d\d年|"
+                  r"新聞與統計|每日財經早餐|新聞事件整理|書劍集|"
                   r"\?|？|嗎")
 
 # Google 新聞查詢（zh-TW、最近一天）；每組會依標題再分類，所以查詢只是撈候選
@@ -99,9 +100,57 @@ def load(path: Path, default):
         return default
 
 
-def norm(t: str) -> str:
-    t = re.sub(r"《[^》]*》|【[^】]*】|〈[^〉]*〉|\([^)]*\)|（[^）]*）", "", t)
-    return re.sub(r"[\s\W_]+", "", t).lower()
+def clean(t: str) -> str:
+    """去掉「討論牆 |」前綴、《》【】標籤、「 | 媒體名」尾巴"""
+    t = re.sub(r"^討論牆\s*[|｜]\s*", "", t)
+    return re.sub(r"《[^》]*》|【[^】]*】|\s[|｜].*$|\s-\s[^-]*$", "", t).strip()
+
+
+def grams(t: str) -> set[str]:
+    s = re.sub(r"[\s\W_]+", "", clean(t)).lower()
+    return {s[i:i + 2] for i in range(len(s) - 1)}
+
+
+def nums(t: str) -> set[str]:
+    return {n for n in re.findall(r"\d+(?:\.\d+)?", clean(t).replace(",", "")) if len(n) >= 2 and not re.fullmatch(r"20\d\d", n)}
+
+
+def same_event(a: str, b: str) -> bool:
+    """兩個標題講同一件事：字詞（兩字一組）重疊 ≥ 40%，或重疊 ≥ 20% 且有同一個數字（例：「47 個實體」）"""
+    A, B = grams(a), grams(b)
+    if not A or not B:
+        return False
+    ov = len(A & B) / min(len(A), len(B))
+    return ov >= 0.4 or (ov >= 0.2 and bool(nums(a) & nums(b)))
+
+
+def absorb(dst: dict, src: dict) -> None:
+    for k in ("srcs", "urls", "titles"):
+        for v in src.get(k) or ([src["title"]] if k == "titles" else []):
+            if v not in dst.setdefault(k, [dst["title"]] if k == "titles" else []):
+                dst[k].append(v)
+    dst["urls"] = dst["urls"][-5:]
+    dst["titles"] = dst["titles"][:8]
+    dst["big"] = sorted(set(dst.get("big") or []) | set(src.get("big") or []))
+    dst["codes"] = sorted(set(dst.get("codes") or []) | set(src.get("codes") or []))
+    dst["amt"] = dst.get("amt") or src.get("amt")
+    dst["dir"] = dst.get("dir") or src.get("dir", 0)
+
+
+def consolidate(items: list[dict]) -> int:
+    """同分類、48 小時內、同一件事的合併成一則（保留最早那則的標題與時間）"""
+    out: list[dict] = []
+    n = 0
+    for x in sorted(items, key=lambda x: x["t"]):
+        twin = next((y for y in out if y["cat"] == x["cat"] and x["t"] - y["t"] < 48 * 3600
+                     and any(same_event(t, u) for t in y.get("titles", [y["title"]]) for u in x.get("titles", [x["title"]]))), None)
+        if twin:
+            absorb(twin, x)
+            n += 1
+        else:
+            out.append(x)
+    items[:] = out
+    return n
 
 
 def classify(title: str) -> tuple[str | None, list[str]]:
@@ -200,30 +249,24 @@ def main() -> int:
         if not cat:
             continue
         seen_urls.add(r["url"])
-        key = norm(r["title"])
-        # 同一件事：同分類、48 小時內、標題相似 → 合併（多一家媒體）
-        twin = None
-        for x in items:
-            if x["cat"] == cat and abs(x["t"] - r["t"]) < 48 * 3600:
-                k2 = norm(x["title"])
-                if key == k2 or SequenceMatcher(None, key, k2).ratio() >= 0.6:
-                    twin = x
-                    break
-        if twin:
-            if r["src"] not in twin["srcs"]:
-                twin["srcs"].append(r["src"])
-            twin.setdefault("urls", [twin["url"]]).append(r["url"])
-            twin["urls"] = twin["urls"][-5:]
-            twin["big"] = sorted(set(twin["big"]) | set(big))
-            merged += 1
-            continue
         d = datetime.fromtimestamp(r["t"], TPE)
         items.append({
             "id": hashlib.md5(r["url"].encode()).hexdigest()[:12], "t": int(r["t"]), "date": d.date().isoformat(),
-            "time": d.strftime("%H:%M"), "cat": cat, "title": r["title"], "srcs": [r["src"]], "url": r["url"], "urls": [r["url"]],
+            "time": d.strftime("%H:%M"), "cat": cat, "title": clean(r["title"]) or r["title"], "titles": [r["title"]],
+            "srcs": [r["src"]], "url": r["url"], "urls": [r["url"]],
             "big": big, "codes": sorted(names_in(r["title"], by_len)), "dir": direction(r["title"]), "amt": bool(AMT.search(r["title"])),
         })
         added += 1
+    # 舊資料照最新規則重新分類（規則改了也會套用），不再符合的拿掉
+    keep = []
+    for x in items:
+        x["title"] = clean(x["title"]) or x["title"]
+        cat, big = classify(x["title"])
+        if cat:
+            x["cat"], x["big"] = cat, sorted(set(big) | (set(x.get("big") or []) if cat == x["cat"] else set()))
+            keep.append(x)
+    items = keep
+    merged += consolidate(items)
     cutoff = now - KEEP_DAYS * 86400
     items = sorted((x for x in items if x["t"] >= cutoff), key=lambda x: x["t"])
     OUT.parent.mkdir(parents=True, exist_ok=True)

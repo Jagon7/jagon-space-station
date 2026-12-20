@@ -5,7 +5,7 @@
   data/intel/brief.json    fetch_brief.py：大廠合作案、資本支出、政府政策、財測／展望（新聞標題分類）
   data/intel/reports.json  fetch_intel.py：券商目標價（調升／調降／首次）
 重要性分數（排序用，不是交易訊號）：
-  報導家數 + 1.5×提到的大廠數 + 有金額 1 + 有上修／下修方向 0.5 + 有對應台股 0.5
+  報導家數（最多算 6）+ 1.5×提到的大廠數 + 有金額 1 + 有上修／下修方向 0.5 + 有對應台股 0.5
 特別重要（urgent()）→ notify.py --brief-urgent 即時推（brief-urgent.yml 每 30 分鐘）
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ def _load(p: Path, default=None):
 
 
 def score(x: dict) -> float:
-    return round(len(x.get("srcs") or [1]) + 1.5 * len(x.get("big") or []) + (1 if x.get("amt") else 0)
+    return round(min(len(x.get("srcs") or [1]), 6) + 1.5 * len(x.get("big") or []) + (1 if x.get("amt") else 0)
                  + (0.5 if x.get("dir") else 0) + (0.5 if x.get("codes") else 0), 1)
 
 

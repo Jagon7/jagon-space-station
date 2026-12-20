@@ -54,7 +54,7 @@ function NewsRow({ x }: { x: News }) {
             <span>{x.srcs[0]}{x.srcs.length > 1 ? ` 等 ${x.srcs.length} 家` : ""}</span>
             {x.big.map((b) => <span key={b} className="px-1.5 py-px rounded bg-[#1c2738] text-[#c7d2e3]">{b}</span>)}
             {x.codes.map(([c, n]) => <span key={c} className="px-1.5 py-px rounded bg-[#4f8cff]/10 text-[#8fb4ff] font-mono">{n}{c}</span>)}
-            <span className="font-mono" title="重要性＝報導家數＋1.5×大廠數＋有金額 1＋有方向 0.5＋有台股 0.5">重要性 {x.score}</span>
+            <span className="font-mono" title="重要性＝報導家數（最多算 6）＋1.5×大廠數＋有金額 1＋有方向 0.5＋有台股 0.5">重要性 {x.score}</span>
           </div>
         </div>
       </div>
