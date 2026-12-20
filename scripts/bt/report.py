@@ -102,10 +102,148 @@ def build(out: dict, conclusion: str, optimizations: list[tuple[str, str]], appl
     return "\n".join(L)
 
 
+def _names() -> dict:
+    """代號 → 名稱（最新一期月營收檔）"""
+    try:
+        f = sorted((DATA / "fund" / "revenue").glob("*.json"))[-1]
+        return {c: v[0] for c, v in json.loads(f.read_text(encoding="utf-8")).items()}
+    except (IndexError, OSError, ValueError):
+        return {}
+
+
+def _bench_tw() -> dict:
+    try:
+        return {r[0]: r[4] for r in json.loads((DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"] if r[4]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def plt_setup():
+    """matplotlib（沒有裝就回 None）＋中文字型"""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib import font_manager
+    except ImportError:
+        return None
+    have = {f.name for f in font_manager.fontManager.ttflist}
+    for nm in ("Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK SC", "WenQuanYi Zen Hei", "Microsoft JhengHei", "PingFang TC"):
+        if nm in have:
+            plt.rcParams["font.family"] = nm
+            break
+    plt.rcParams["axes.unicode_minus"] = False
+    return plt
+
+
+def logfmt(ax):
+    """對數刻度的 y 軸用「1.5 倍」這種寫法，不用 10^0"""
+    from matplotlib.ticker import FuncFormatter, LogLocator
+    ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 3.0, 5.0)))
+    ax.yaxis.set_minor_formatter(FuncFormatter(lambda y, _: ""))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:g} 倍"))
+
+
+def charts(out: dict) -> tuple[str, str]:
+    """權益曲線（對加權指數）＋回撤＋逐年報酬 → docs/research/img/<id>.png；逐筆持股明細 → data/research/reports/<id>_trades.csv
+    回傳要插進報告的 markdown（圖、明細摘要）；畫不出來回空字串"""
+    from .validate import LAST_CURVE
+    sp = out["spec"]
+    cv = LAST_CURVE.get(sp["id"]) or {}
+    rets = cv.get("rets") or {}
+    md_img, md_tr = "", ""
+    trades = cv.get("trades") or []
+    names = _names()
+    if trades:
+        import csv
+        rd = DATA / "research" / "reports"
+        rd.mkdir(parents=True, exist_ok=True)
+        with open(rd / f"{sp['id']}_trades.csv", "w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["代號", "名稱", "方向", "進場日", "出場日", "持有交易日", "報酬%（扣成本）", "出場原因"])
+            for t in trades:
+                c = str(t.get("code", ""))
+                w.writerow([c, names.get(c, ""), t.get("side", "多"), t.get("in"), t.get("out"), t.get("hold"),
+                            round(t["ret"] * 100, 2), t.get("why", "")])
+        md_tr = f"- 逐筆持股明細（{len(trades)} 筆）：`data/research/reports/{sp['id']}_trades.csv`"
+        op = cv.get("open") or []
+        if op:
+            md_tr += "\n- 目前持股：" + "、".join(f"{o['code']} {names.get(o['code'], '')}（{o['in']} 進、{o['ret'] * 100:+.1f}%）" for o in op)
+    plt = plt_setup()
+    if plt is None or len(rets) < 30:
+        return md_img, md_tr
+    ds = sorted(rets)
+    eq, v = [], 1.0
+    for d in ds:
+        v *= 1 + rets[d]
+        eq.append(v)
+    peak, dd = 0.0, []
+    for x in eq:
+        peak = max(peak, x)
+        dd.append((x / peak - 1) * 100)
+    import datetime as _dt
+    X = [_dt.date.fromisoformat(d) for d in ds]
+    tw = _bench_tw()
+    fig, ax = plt.subplots(3, 1, figsize=(10, 9), gridspec_kw={"height_ratios": [3, 1.3, 1.5]})
+    ax[0].plot(X, eq, color="#1f6feb", lw=1.6, label="策略")
+    twv = [tw.get(d) for d in ds]
+    if twv[0] and sum(1 for x in twv if x) > len(ds) * 0.9:
+        b0, last, tb = twv[0], twv[0], []
+        for x in twv:
+            last = x or last
+            tb.append(last / b0)
+        ax[0].plot(X, tb, color="#8b949e", lw=1.2, label="加權指數（不含息）")
+    for x, extra in (cv.get("extra_curves") or {}).items():
+        xs = sorted(d for d in extra if d >= ds[0])
+        if xs:
+            b0 = extra[xs[0]]
+            ax[0].plot([_dt.date.fromisoformat(d) for d in xs], [extra[d] / b0 for d in xs], lw=1.2, label=x)
+    ax[0].set_yscale("log")
+    logfmt(ax[0])
+    short = sp["name"] if len(sp["name"]) <= 26 else sp["name"][:25] + "…"
+    ax[0].set_title(f"{short}：權益曲線（起點＝1 倍，對數刻度）")
+    ax[0].legend(loc="upper left", fontsize=9)
+    ax[0].grid(alpha=0.3)
+    is_end = _dt.date.fromisoformat(sp["is_end"])
+    for a in ax[:2]:
+        a.axvline(is_end, color="#d29922", ls="--", lw=1)
+    ax[0].text(is_end, ax[0].get_ylim()[0], " 樣本外 →", color="#d29922", va="bottom", fontsize=9)
+    ax[1].fill_between(X, dd, 0, color="#cf222e", alpha=0.4)
+    ax[1].set_title(f"回撤（最大 {min(dd):.1f}%）")
+    ax[1].set_ylabel("%")
+    ax[1].grid(alpha=0.3)
+    yr: dict = {}
+    for d, r in zip(ds, [rets[d] for d in ds]):
+        yr[d[:4]] = yr.get(d[:4], 1.0) * (1 + r)
+    ys = sorted(yr)
+    vals = [(yr[y] - 1) * 100 for y in ys]
+    ax[2].bar(ys, vals, color=["#1a7f37" if x >= 0 else "#cf222e" for x in vals])
+    for i, x in enumerate(vals):
+        ax[2].text(i, x, f"{x:+.0f}%", ha="center", va="bottom" if x >= 0 else "top", fontsize=8)
+    ax[2].set_title("逐年報酬")
+    ax[2].axhline(0, color="#57606a", lw=0.8)
+    ax[2].grid(alpha=0.3, axis="y")
+    fig.tight_layout()
+    img = DOCS / "img"
+    img.mkdir(parents=True, exist_ok=True)
+    fig.savefig(img / f"{sp['id']}.png", dpi=110)
+    plt.close(fig)
+    md_img = f"![權益曲線、回撤、逐年報酬](img/{sp['id']}.png)"
+    return md_img, md_tr
+
+
 def save(out: dict, md: str) -> Path:
     sp = out["spec"]
     DOCS.mkdir(parents=True, exist_ok=True)
     p = DOCS / f"{sp['id']}.md"
+    try:
+        md_img, md_tr = charts(out)
+    except Exception as e:  # noqa: BLE001  圖畫不出來不影響報告
+        print(f"圖表失敗：{e!r}")
+        md_img, md_tr = "", ""
+    add = "\n\n".join(x for x in (md_img, md_tr) if x)
+    if add and "## 3. 交易想法" in md:
+        md = md.replace("## 3. 交易想法", "### 視覺化與持股明細\n\n" + add + "\n\n## 3. 交易想法", 1)
     p.write_text(md, encoding="utf-8")
     rd = DATA / "research" / "reports"
     rd.mkdir(parents=True, exist_ok=True)

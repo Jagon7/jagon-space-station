@@ -89,6 +89,9 @@ def _try(fn, *a, **k):
         return None, f"未測（{e or '策略沒有支援'}）"
 
 
+LAST_CURVE: dict = {}   # spec.id → 基準參數的每日報酬、逐筆、目前持股（給 report.save 畫圖、出持股明細）
+
+
 def run_pipeline(spec: Spec, run, n_random: int = 5, walk_forward: bool = False, train_years: int = 5, log=print) -> dict:
     t0 = time.time()
     out: dict = {"spec": spec.__dict__, "steps": {}, "untested": {}}
@@ -96,6 +99,10 @@ def run_pipeline(spec: Spec, run, n_random: int = 5, walk_forward: bool = False,
     log(f"[1/8] 全期 {spec.id} {spec.params}")
     base = run(spec.params)
     full = metrics(base)
+    # 視覺化用（2026-12-20 使用者規定：回報附權益曲線、回撤、持股明細）；report.save 用完不存進 json
+    # 不放進 out（有些研究程式會把 out 整包存成 json）
+    LAST_CURVE[spec.id] = {"rets": base.rets(), "trades": base.trades, "open": (base.extra or {}).get("open"),
+                           "extra_curves": (base.extra or {}).get("curves")}
     S["full"] = full
     S["base_extra"] = base.extra
     log(f"[2/8] 樣本內（≤ {spec.is_end}）／樣本外")
