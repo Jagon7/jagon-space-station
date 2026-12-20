@@ -368,6 +368,7 @@ def _fund():
 # ---------------- 模擬：每月換股 ----------------
 
 _TURN: dict = {}
+_BENCH: dict = {}   # 畫圖用的基準曲線（0050 含息），main／v2 抓到後放進來
 
 
 def _turnover(p: dict) -> float:
@@ -563,7 +564,12 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
                 else:
                     wts = {}
                 picks[days[t]] = [G["codes"][int(js[i])] for i in order]
-    return Result(eq=eq, trades=trades, expo=expo, extra={"picks": picks})
+    tl = len(days) - 1
+    names = _fund()[4]
+    open_ = [{"code": G["codes"][j], "name": names.get(G["codes"][j], ""), "in": days[q["t"]],
+              "ret": float(q["val"] * (1 - cst / 2) / q["amt"] - 1), "w": float(q["val"] / nav) if nav > 0 else None}
+             for j, q in pos.items()]
+    return Result(eq=eq, trades=trades, expo=expo, extra={"picks": picks, "open": open_, "curves": dict(_BENCH), "last": days[tl]})
 
 
 # ---------------- 報告 ----------------
@@ -658,6 +664,8 @@ def main():
     print("同產業最多 4 檔", fmt(m_cap), flush=True)
     # 基準
     bc = bench_curves(SPEC.start)
+    if "0050（還原含息）" in bc:
+        _BENCH["0050（還原含息）"] = bc["0050（還原含息）"]
     curves = {"策略": base.eq, "策略＋同產業最多 4 檔": r_cap.eq, "股池等權（市值前 200 全買）": run({**p, "N": p["U"]}).eq, **bc}
     st = {k: _stats(v) for k, v in curves.items()}
     st_is = {k: _stats(v, None, SPEC.is_end) for k, v in curves.items()}
@@ -816,6 +824,8 @@ def v2():
     print("組合（樣本內挑）：", chosen, combo, flush=True)
     bc = bench_curves("2015-01-01")
     b50 = bc.get("0050（還原含息）")
+    if b50:
+        _BENCH["0050（還原含息）"] = b50
     combo_p = {**base, **combo}
     r_combo = run(combo_p)
     blends = {}
@@ -832,6 +842,43 @@ def v2():
                       f"{(v['is'] or {}).get('ann', float('nan')):+.1f}%／{(v['is'] or {}).get('sharpe') or 0:.2f} | {(v['oos'] or {}).get('ann', float('nan')):+.1f}%／{(v['oos'] or {}).get('sharpe') or 0:.2f} |"
                       for k, v in st.items() if v["all"])
     WDIR().mkdir(parents=True, exist_ok=True)
+    # 持股明細：每月名單、目前持股（權重、進場日、未實現報酬）
+    (WDIR() / "v2_holdings.json").write_text(json.dumps({"picks": r_combo.extra["picks"], "open": r_combo.extra["open"],
+                                                          "asof": r_combo.extra["last"], "params": combo_p},
+                                                         ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+    cmp_md = ""
+    from bt import report as RP
+    plt = RP.plt_setup()
+    if plt is not None:
+        import datetime as _dt
+        fig, ax = plt.subplots(2, 1, figsize=(10, 7.5), gridspec_kw={"height_ratios": [3, 1.4]})
+        for k, v in curves.items():
+            if not v:
+                continue
+            xs = sorted(v)
+            b0 = v[xs[0]]
+            y = np.array([v[d] / b0 for d in xs])
+            X = [_dt.date.fromisoformat(d) for d in xs]
+            lw = 2.0 if k in ("組合", "0050（還原含息）") else 1.1
+            ax[0].plot(X, y, lw=lw, label=k)
+            ax[1].plot(X, (y / np.maximum.accumulate(y) - 1) * 100, lw=lw, label=k)
+        ax[0].set_yscale("log")
+        RP.logfmt(ax[0])
+        ax[0].set_title("贏勢股：原版、第二輪組合、0050 含息、核心＋衛星（起點＝1，對數刻度）")
+        ax[0].legend(fontsize=8, loc="upper left")
+        ax[1].set_title("回撤（%）")
+        for a in ax:
+            a.grid(alpha=0.3)
+            a.axvline(_dt.date.fromisoformat(IS_END), color="#d29922", ls="--", lw=1)
+        fig.tight_layout()
+        (RP.DOCS / "img").mkdir(parents=True, exist_ok=True)
+        fig.savefig(RP.DOCS / "img" / "sw_winner_v2_compare.png", dpi=110)
+        plt.close(fig)
+        cmp_md = "\n\n![原版、組合、0050、核心＋衛星的權益曲線與回撤](img/sw_winner_v2_compare.png)"
+    op = r_combo.extra["open"]
+    hold_md = ("\n\n## 目前持股（" + r_combo.extra["last"] + " 收盤）\n\n| 代號 | 名稱 | 進場日 | 未實現（扣成本） | 占資金 |\n|---|---|---|---|---|\n"
+               + "\n".join(f"| {o['code']} | {o['name']} | {o['in']} | {o['ret'] * 100:+.1f}% | {(o['w'] or 0) * 100:.1f}% |" for o in sorted(op, key=lambda o: -(o['w'] or 0)))
+               + "\n\n每月名單：`data/research/winner/v2_holdings.json`；逐筆進出：`data/research/reports/sw_winner_v2_trades.csv`") if op else ""
     (WDIR() / "v2.json").write_text(json.dumps({"ic": ic_raw, "rows": rows, "combo": combo, "chosen": chosen, "curves_stats": st},
                                                ensure_ascii=False, default=float, indent=1), encoding="utf-8")
     nm_combo = "＋".join(chosen) or "原版（沒有比原版好的）"
@@ -867,7 +914,7 @@ def v2():
                          + "\n\n樣本內各面向 IC（月）：" + "、".join(f"{DIM_NAME[k]} {v:+.3f}" for k, v in ic_raw.items())
                          + "\n\n組合（每群取樣本內夏普最高且優於原版的）：" + nm_combo
                          + "\n\n## 和 0050 比較、核心＋衛星\n\n| 組合 | 全期累積 | 年化 | 夏普 | DD | 樣本內 年化／夏普 | 樣本外 年化／夏普 |\n|---|---|---|---|---|---|---|\n" + btbl
-                         + "\n\n核心＋衛星是每天照比例混合兩條資金曲線（每天再平衡的近似，實際每月再平衡會略有差異）。"}
+                         + "\n\n核心＋衛星是每天照比例混合兩條資金曲線（每天再平衡的近似，實際每月再平衡會略有差異）。" + cmp_md + hold_md}
     N_.main_for(SPEC, run, texts, N_.data_check_px,
                 "同第一輪：只有現在還掛牌的股票（存活者偏差）；產業別用現在的分類；排除循環股名單有後見之明；改法看過第一輪結果才定（樣本外不乾淨）", walk=True)
 

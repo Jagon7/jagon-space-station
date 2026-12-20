@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - run: pip install requests ${{ (inputs.job == 'dtstop' || inputs.job == 'intraday' || inputs.job == 'intraday_ex' || inputs.job == 'intraday_px') && 'shioaji==1.7.9' || '' }} ${{ inputs.job == 'study' && 'numpy pandas' || '' }}
+      - run: pip install requests ${{ (inputs.job == 'dtstop' || inputs.job == 'intraday' || inputs.job == 'intraday_ex' || inputs.job == 'intraday_px') && 'shioaji==1.7.9' || '' }} ${{ inputs.job == 'study' && 'numpy pandas matplotlib' || '' }}
       - name: Rebound stock data (TWSE)
         if: inputs.job == 'rebound'
         run: python3 -u scripts/fetch_rebound_data.py
@@ -154,6 +154,11 @@ jobs:
           path: ~/.cache/jss-orderflow
           key: orderflow-${{ github.run_id }}
           restore-keys: orderflow-
+      # 研究報告的圖表（權益曲線、回撤）要中文字型
+      - name: CJK font for research charts
+        if: inputs.job == 'study'
+        run: sudo apt-get install -y -q fonts-noto-cjk >/dev/null 2>&1 || echo "::warning::中文字型裝不起來，圖上中文會變方框"
+        continue-on-error: true
       - name: Research study backtests (round4 / round5 / margin-cut swing)
         if: inputs.job == 'study'
         timeout-minutes: 300
@@ -188,7 +193,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           rm -f shioaji.log
-          for f in data/research/rebound data/research/new_high_inst.json data/research/revenue_hist.json data/research/revenue_sample_*.html data/research/dt_stop_bars.json.gz data/research/market_hist.json data/research/dt_hist data/research/futures_hist.json data/research/intraday_1m data/market/index_vol data/research/margin_stock_hist.json.gz data/research/round4 data/research/round5 data/research/round6 data/research/round7 data/research/factors data/research/ideas docs/research/ideas docs/research/sw_margincut5.md data/research/reports data/research/registry.json docs/research/live_*.md docs/research/combo_*.md data/research/us_heat.json data/research/scorecard.json data/research/tx_overseas data/research/tx_overseas.json docs/research/tx_overseas.md data/research/wap docs/research/wap.md data/research/hammer.json docs/research/hammer_scan.md docs/research/sw_hammer.md docs/research/sw_hammer_deep.md data/research/phenomena docs/research/phenomena docs/research/sw_nh_lowdt.md docs/research/sw_nh_combo.md data/research/nh_combo.json data/research/dt_timing.json docs/research/dt_timing.md data/research/bottom_sf.json docs/research/bottom_sf.md data/research/dt_delay.json docs/research/dt_delay.md data/research/dt_besttime.json docs/research/dt_besttime.md data/research/g85_best.json docs/research/g85_best.md data/research/holders_hist data/research/holders_whale_grid.json docs/research/sw_holders_whale.md data/research/winner docs/research/sw_winner.md docs/research/sw_winner_v2.md docs/research/dt_crashfade.md; do [ -e "$f" ] && git add "$f"; done; true
+          for f in data/research/rebound data/research/new_high_inst.json data/research/revenue_hist.json data/research/revenue_sample_*.html data/research/dt_stop_bars.json.gz data/research/market_hist.json data/research/dt_hist data/research/futures_hist.json data/research/intraday_1m data/market/index_vol data/research/margin_stock_hist.json.gz data/research/round4 data/research/round5 data/research/round6 data/research/round7 data/research/factors data/research/ideas docs/research/ideas docs/research/sw_margincut5.md data/research/reports data/research/registry.json docs/research/live_*.md docs/research/combo_*.md data/research/us_heat.json data/research/scorecard.json data/research/tx_overseas data/research/tx_overseas.json docs/research/tx_overseas.md data/research/wap docs/research/wap.md data/research/hammer.json docs/research/hammer_scan.md docs/research/sw_hammer.md docs/research/sw_hammer_deep.md data/research/phenomena docs/research/phenomena docs/research/sw_nh_lowdt.md docs/research/sw_nh_combo.md data/research/nh_combo.json data/research/dt_timing.json docs/research/dt_timing.md data/research/bottom_sf.json docs/research/bottom_sf.md data/research/dt_delay.json docs/research/dt_delay.md data/research/dt_besttime.json docs/research/dt_besttime.md data/research/g85_best.json docs/research/g85_best.md data/research/holders_hist data/research/holders_whale_grid.json docs/research/sw_holders_whale.md data/research/winner docs/research/sw_winner.md docs/research/sw_winner_v2.md docs/research/img data/research/reports docs/research/dt_crashfade.md; do [ -e "$f" ] && git add "$f"; done; true
           git diff --staged --quiet && exit 0
           git commit -m "data: research ${{ inputs.job }}"
           for i in 1 2 3 4 5; do
