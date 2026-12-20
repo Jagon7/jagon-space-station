@@ -1,0 +1,1088 @@
+{
+ "asof": "2026-12-18",
+ "next": "2026-12-21",
+ "updatedAt": "2026-12-20T20:56+08:00",
+ "order": [
+  "panic",
+  "mcpre",
+  "luLock",
+  "exhaust",
+  "euphoria",
+  "gWeak",
+  "bigfade",
+  "dtFade",
+  "g85"
+ ],
+ "note": "當沖明日預覽的候選（順序同 Telegram 推播；strats 依 order 排，各策略內依因子分數）。belowThreshold＝分數低於門檻、推播沒列；ev＝研究的預期每筆報酬 %（扣成本，data/research/strat_ev.json）；明早 08:30 正式版會依美股與最新公告更新",
+ "strats": {
+  "mcpre": [
+   {
+    "code": "8932",
+    "name": "智通*",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 昨天量比（量縮的好） 3.14 倍；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 1.086,
+    "close": 30.75,
+    "limit": 29.5,
+    "tier": "A",
+    "drop3": -17.8,
+    "marginChg3": -16.1
+   }
+  ],
+  "luLock": [
+   {
+    "code": "4526",
+    "name": "東台",
+    "score": 2,
+    "scoreRange": [
+     2,
+     2
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 融資買進佔量 1.8%・+1 20 日漲幅 +13.3%",
+    "ev": 1.667,
+    "close": 40.15,
+    "stop": 43.15,
+    "openLo": 40.95,
+    "openHi": 42.16,
+    "main": "隔日沖大戶",
+    "top1": 0.792
+   },
+   {
+    "code": "1597",
+    "name": "直得",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 融資買進佔量 4.2%・−1 20 日漲幅 +48.8%",
+    "ev": 1.184,
+    "close": 127.5,
+    "stop": 137.0,
+    "openLo": 130.05,
+    "openHi": 133.88,
+    "main": "隔日沖大戶",
+    "top1": 0.879
+   },
+   {
+    "code": "8374",
+    "name": "羅昇",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 融資買進佔量 7.0%・−1 20 日漲幅 +52.4%",
+    "ev": 1.184,
+    "close": 74.3,
+    "stop": 79.8,
+    "openLo": 75.79,
+    "openHi": 78.02,
+    "main": "華南永昌",
+    "top1": 0.783
+   },
+   {
+    "code": "4561",
+    "name": "健椿",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 融資買進佔量 6.4%・−1 20 日漲幅 +43.5%",
+    "ev": 1.184,
+    "close": 49.3,
+    "stop": 52.9,
+    "openLo": 50.29,
+    "openHi": 51.77,
+    "main": "富邦-南京",
+    "top1": 0.631
+   },
+   {
+    "code": "6215",
+    "name": "和椿",
+    "score": -1,
+    "scoreRange": [
+     -1,
+     -1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "−1 20 日漲幅 +55.3%",
+    "ev": 0.686,
+    "close": 90.4,
+    "stop": 97.1,
+    "openLo": 92.21,
+    "openHi": 94.92,
+    "main": "元大-台北",
+    "top1": 0.627
+   },
+   {
+    "code": "8234",
+    "name": "新漢",
+    "score": -2,
+    "scoreRange": [
+     -2,
+     -2
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "−1 融資買進佔量 10.0%・−1 20 日漲幅 +96.5%",
+    "ev": 0.987,
+    "close": 78.4,
+    "stop": 84.2,
+    "openLo": 79.97,
+    "openHi": 82.32,
+    "main": "隔日沖大戶",
+    "top1": 0.635
+   }
+  ],
+  "exhaust": [
+   {
+    "code": "4510",
+    "name": "高鋒",
+    "score": 2,
+    "scoreRange": [
+     2,
+     2
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +57.4%・+1 昨天收盤位置 95%",
+    "ev": 0.951,
+    "close": 42.35,
+    "ret": 9.43,
+    "stopCap": 45.5,
+    "limit": false,
+    "tier": "A",
+    "rank": 50,
+    "dt": 62.8,
+    "turnover": 7.27,
+    "gapMax": 43.6,
+    "hiLo": 43.65,
+    "hiHi": 46.15
+   },
+   {
+    "code": "2464",
+    "name": "盟立",
+    "score": 2,
+    "scoreRange": [
+     2,
+     2
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +68.9%・+1 昨天收盤位置 100%",
+    "ev": 0.951,
+    "close": 198.5,
+    "ret": 9.97,
+    "stopCap": 213.0,
+    "limit": true,
+    "tier": "B",
+    "rank": 12,
+    "dt": 42.4,
+    "turnover": 19.02,
+    "gapMax": 204.0,
+    "hiLo": 204.5,
+    "hiHi": 216.0
+   },
+   {
+    "code": "7714",
+    "name": "創泓科技",
+    "score": 1,
+    "scoreRange": [
+     1,
+     1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +76.9%",
+    "ev": 0.737,
+    "close": 214.0,
+    "ret": 2.64,
+    "stopCap": 230.0,
+    "limit": false,
+    "tier": "A",
+    "rank": 11,
+    "dt": 73.7,
+    "turnover": 19.38,
+    "gapMax": 220.0,
+    "hiLo": 220.5,
+    "hiHi": 233.0
+   },
+   {
+    "code": "6416",
+    "name": "瑞祺電通",
+    "score": 1,
+    "scoreRange": [
+     1,
+     1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +54.1%",
+    "ev": 0.737,
+    "close": 159.5,
+    "ret": 2.57,
+    "stopCap": 171.0,
+    "limit": false,
+    "tier": "A",
+    "rank": 14,
+    "dt": 65.1,
+    "turnover": 17.62,
+    "gapMax": 164.0,
+    "hiLo": 164.5,
+    "hiHi": 173.5
+   },
+   {
+    "code": "3379",
+    "name": "彬台",
+    "score": 1,
+    "scoreRange": [
+     1,
+     1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +38.8%",
+    "ev": 0.737,
+    "close": 33.8,
+    "ret": 5.13,
+    "stopCap": 36.3,
+    "limit": false,
+    "tier": "A",
+    "rank": 20,
+    "dt": 75.7,
+    "turnover": 12.82,
+    "gapMax": 34.8,
+    "hiLo": 34.85,
+    "hiHi": 36.8
+   },
+   {
+    "code": "7765",
+    "name": "中華資安",
+    "score": 1,
+    "scoreRange": [
+     1,
+     1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +75.2%",
+    "ev": 0.737,
+    "close": 516.0,
+    "ret": 1.78,
+    "stopCap": 554,
+    "limit": false,
+    "tier": "B",
+    "rank": 6,
+    "dt": 75.5,
+    "turnover": 35.14,
+    "gapMax": 531,
+    "hiLo": 532,
+    "hiHi": 562
+   },
+   {
+    "code": "6690",
+    "name": "安碁資訊",
+    "score": 1,
+    "scoreRange": [
+     1,
+     1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +78.1%",
+    "ev": 0.737,
+    "close": 333.0,
+    "ret": -4.03,
+    "stopCap": 357.5,
+    "limit": false,
+    "tier": "B",
+    "rank": 8,
+    "dt": 70.5,
+    "turnover": 28.22,
+    "gapMax": 342.5,
+    "hiLo": 343.0,
+    "hiHi": 362.5
+   },
+   {
+    "code": "4916",
+    "name": "事欣科",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "因子都在中間",
+    "ev": 0.891,
+    "close": 115.5,
+    "ret": 3.12,
+    "stopCap": 124.0,
+    "limit": false,
+    "tier": "A",
+    "rank": 7,
+    "dt": 70.0,
+    "turnover": 33.51,
+    "gapMax": 118.5,
+    "hiLo": 119.0,
+    "hiHi": 125.5
+   },
+   {
+    "code": "3029",
+    "name": "零壹",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +49.5%・−1 昨天收盤位置 27%",
+    "ev": 0.891,
+    "close": 161.5,
+    "ret": 1.25,
+    "stopCap": 173.5,
+    "limit": false,
+    "tier": "A",
+    "rank": 27,
+    "dt": 67.4,
+    "turnover": 11.49,
+    "gapMax": 166.0,
+    "hiLo": 166.5,
+    "hiHi": 176.0
+   },
+   {
+    "code": "2471",
+    "name": "資通",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +51.6%・−1 昨天收盤位置 19%",
+    "ev": 0.891,
+    "close": 95.2,
+    "ret": -4.03,
+    "stopCap": 102.0,
+    "limit": false,
+    "tier": "B",
+    "rank": 2,
+    "dt": 79.6,
+    "turnover": 57.32,
+    "gapMax": 98.0,
+    "hiLo": 98.1,
+    "hiHi": 103.5
+   },
+   {
+    "code": "7767",
+    "name": "仁大資訊",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +68.0%・−1 昨天收盤位置 13%",
+    "ev": 0.891,
+    "close": 92.9,
+    "ret": -7.1,
+    "stopCap": 99.8,
+    "limit": false,
+    "tier": "B",
+    "rank": 4,
+    "dt": 64.9,
+    "turnover": 44.3,
+    "gapMax": 95.6,
+    "hiLo": 95.7,
+    "hiHi": 101.0
+   },
+   {
+    "code": "3105",
+    "name": "穩懋",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 20 日漲幅 +53.8%・−1 昨天收盤位置 25%",
+    "ev": 0.891,
+    "close": 586.0,
+    "ret": 0.17,
+    "stopCap": 629,
+    "limit": false,
+    "tier": "B",
+    "rank": 16,
+    "dt": 67.7,
+    "turnover": 15.21,
+    "gapMax": 603,
+    "hiLo": 604,
+    "hiHi": 638
+   },
+   {
+    "code": "2465",
+    "name": "麗臺",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "−1 20 日漲幅 +1.8%・+1 昨天收盤位置 100%",
+    "ev": 0.891,
+    "close": 112.5,
+    "ret": 9.76,
+    "stopCap": 120.5,
+    "limit": true,
+    "tier": "B",
+    "rank": 18,
+    "dt": 56.2,
+    "turnover": 14.5,
+    "gapMax": 115.5,
+    "hiLo": 116.0,
+    "hiHi": 122.5
+   },
+   {
+    "code": "6697",
+    "name": "東捷資訊",
+    "score": -1,
+    "scoreRange": [
+     -1,
+     -1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "−1 昨天收盤位置 10%",
+    "ev": 0.411,
+    "close": 67.6,
+    "ret": -3.57,
+    "stopCap": 72.6,
+    "limit": false,
+    "tier": "B",
+    "rank": 5,
+    "dt": 74.0,
+    "turnover": 39.06,
+    "gapMax": 69.6,
+    "hiLo": 69.7,
+    "hiHi": 73.6
+   },
+   {
+    "code": "2355",
+    "name": "敬鵬",
+    "score": -1,
+    "scoreRange": [
+     -1,
+     -1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "−1 昨天收盤位置 22%",
+    "ev": 0.411,
+    "close": 60.4,
+    "ret": -4.73,
+    "stopCap": 64.9,
+    "limit": false,
+    "tier": "B",
+    "rank": 17,
+    "dt": 66.7,
+    "turnover": 14.56,
+    "gapMax": 62.2,
+    "hiLo": 62.3,
+    "hiHi": 65.8
+   },
+   {
+    "code": "6140",
+    "name": "訊達",
+    "score": -1,
+    "scoreRange": [
+     -1,
+     -1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "−1 昨天收盤位置 0%",
+    "ev": 0.411,
+    "close": 34.85,
+    "ret": -7.19,
+    "stopCap": 37.45,
+    "limit": false,
+    "tier": "B",
+    "rank": 19,
+    "dt": 67.0,
+    "turnover": 13.72,
+    "gapMax": 35.85,
+    "hiLo": 35.9,
+    "hiHi": 37.95
+   },
+   {
+    "code": "2468",
+    "name": "華經",
+    "score": -2,
+    "scoreRange": [
+     -2,
+     -2
+    ],
+    "scoreStatus": "no",
+    "belowThreshold": true,
+    "scoreWhy": "−1 20 日漲幅 +2.9%・−1 昨天收盤位置 28%",
+    "ev": 0.176,
+    "close": 71.1,
+    "ret": -4.31,
+    "stopCap": 76.4,
+    "limit": false,
+    "tier": "B",
+    "rank": 1,
+    "dt": 82.6,
+    "turnover": 60.1,
+    "gapMax": 73.2,
+    "hiLo": 73.3,
+    "hiHi": 77.4
+   },
+   {
+    "code": "6148",
+    "name": "驊宏資",
+    "score": -2,
+    "scoreRange": [
+     -2,
+     -2
+    ],
+    "scoreStatus": "no",
+    "belowThreshold": true,
+    "scoreWhy": "−1 20 日漲幅 −16.7%・−1 昨天收盤位置 0%",
+    "ev": 0.176,
+    "close": 43.75,
+    "ret": -8.57,
+    "stopCap": 47.0,
+    "limit": false,
+    "tier": "B",
+    "rank": 9,
+    "dt": 69.8,
+    "turnover": 26.77,
+    "gapMax": 45.05,
+    "hiLo": 45.1,
+    "hiHi": 47.65
+   },
+   {
+    "code": "6925",
+    "name": "意藍",
+    "score": -2,
+    "scoreRange": [
+     -2,
+     -2
+    ],
+    "scoreStatus": "no",
+    "belowThreshold": true,
+    "scoreWhy": "−1 20 日漲幅 +13.4%・−1 昨天收盤位置 7%",
+    "ev": 0.176,
+    "close": 114.5,
+    "ret": -7.66,
+    "stopCap": 123.0,
+    "limit": false,
+    "tier": "B",
+    "rank": 10,
+    "dt": 73.9,
+    "turnover": 20.93,
+    "gapMax": 117.5,
+    "hiLo": 118.0,
+    "hiHi": 124.5
+   },
+   {
+    "code": "3441",
+    "name": "聯一光",
+    "score": -2,
+    "scoreRange": [
+     -2,
+     -2
+    ],
+    "scoreStatus": "no",
+    "belowThreshold": true,
+    "scoreWhy": "−1 20 日漲幅 +7.5%・−1 昨天收盤位置 0%",
+    "ev": 0.176,
+    "close": 144.0,
+    "ret": -9.72,
+    "stopCap": 154.5,
+    "limit": false,
+    "tier": "B",
+    "rank": 13,
+    "dt": 66.8,
+    "turnover": 17.73,
+    "gapMax": 148.0,
+    "hiLo": 148.5,
+    "hiHi": 156.5
+   }
+  ],
+  "gWeak": [
+   {
+    "code": "6669",
+    "name": "緯穎",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 1600.0,
+    "ret": 2.24,
+    "stop": 1720,
+    "group": "伺服器",
+    "leaderName": "麗臺"
+   },
+   {
+    "code": "2317",
+    "name": "鴻海",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 222.5,
+    "ret": 3.01,
+    "stop": 239.0,
+    "group": "機器人",
+    "leaderName": "盟立"
+   },
+   {
+    "code": "3231",
+    "name": "緯創",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 148.5,
+    "ret": 3.12,
+    "stop": 159.5,
+    "group": "伺服器",
+    "leaderName": "麗臺"
+   },
+   {
+    "code": "2049",
+    "name": "上銀",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 348.0,
+    "ret": 8.58,
+    "stop": 374.0,
+    "group": "模具",
+    "leaderName": "大銀微系統"
+   },
+   {
+    "code": "7750",
+    "name": "新代",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 1630.0,
+    "ret": 7.59,
+    "stop": 1750,
+    "group": "車床",
+    "leaderName": "健椿"
+   },
+   {
+    "code": "1519",
+    "name": "華城",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 617.0,
+    "ret": 5.65,
+    "stop": 663,
+    "group": "電機",
+    "leaderName": "所羅門"
+   },
+   {
+    "code": "3706",
+    "name": "神達",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 65.3,
+    "ret": 2.03,
+    "stop": 70.1,
+    "group": "行車紀錄器",
+    "leaderName": "昆盈"
+   },
+   {
+    "code": "1590",
+    "name": "亞德客-KY",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 1010.0,
+    "ret": 4.34,
+    "stop": 1085,
+    "group": "模具",
+    "leaderName": "大銀微系統"
+   },
+   {
+    "code": "8069",
+    "name": "元太",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 137.5,
+    "ret": 2.23,
+    "stop": 147.5,
+    "group": "面板業",
+    "leaderName": "所羅門"
+   },
+   {
+    "code": "7714",
+    "name": "創泓科技",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 星期 週一；前一晚 VIX明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.338,
+    "close": 214.0,
+    "ret": 2.64,
+    "stop": 230.0,
+    "group": "資訊安全",
+    "leaderName": "全景軟體"
+   }
+  ],
+  "dtFade": [
+   {
+    "code": "2313",
+    "name": "華通",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 融資買進佔量 2.9%・−1 前一天加權 +0.4%",
+    "ev": 0.321,
+    "close": 187.0,
+    "ret": 0.54,
+    "dt": 71.1,
+    "turnover": 5.88
+   },
+   {
+    "code": "7765",
+    "name": "中華資安",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 融資買進佔量 4.0%・−1 前一天加權 +0.4%",
+    "ev": 0.321,
+    "close": 516.0,
+    "ret": 1.78,
+    "dt": 75.5,
+    "turnover": 35.14
+   },
+   {
+    "code": "5340",
+    "name": "建榮",
+    "score": 0,
+    "scoreRange": [
+     0,
+     0
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "+1 融資買進佔量 2.6%・−1 前一天加權 +0.4%",
+    "ev": 0.321,
+    "close": 71.0,
+    "ret": 0.57,
+    "dt": 72.2,
+    "turnover": 2.32
+   },
+   {
+    "code": "2374",
+    "name": "佳能",
+    "score": -1,
+    "scoreRange": [
+     -1,
+     -1
+    ],
+    "scoreStatus": "no",
+    "belowThreshold": true,
+    "scoreWhy": "−1 前一天加權 +0.4%",
+    "ev": 0.054,
+    "close": 58.4,
+    "ret": -0.34,
+    "dt": 75.2,
+    "turnover": 12.8
+   },
+   {
+    "code": "8099",
+    "name": "大世科",
+    "score": -1,
+    "scoreRange": [
+     -1,
+     -1
+    ],
+    "scoreStatus": "no",
+    "belowThreshold": true,
+    "scoreWhy": "−1 前一天加權 +0.4%",
+    "ev": 0.054,
+    "close": 178.5,
+    "ret": -1.38,
+    "dt": 73.2,
+    "turnover": 2.98
+   }
+  ],
+  "g85": [
+   {
+    "code": "2317",
+    "name": "鴻海",
+    "score": 0,
+    "scoreRange": [
+     -1,
+     1
+    ],
+    "scoreStatus": "ok",
+    "belowThreshold": false,
+    "scoreWhy": "−1 前一天加權 +0.4%・+1 昨天收盤位置 100%；前一晚費半明早才知道（−1～+1 分）",
+    "ev": 0.348,
+    "close": 222.5,
+    "chg": 3.009259259259256,
+    "lo": 222.5,
+    "hi": 229.0,
+    "star": false,
+    "starWhy": "",
+    "rank": 26
+   },
+   {
+    "code": "3653",
+    "name": "健策",
+    "score": -1,
+    "scoreRange": [
+     -2,
+     0
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 前一天加權 +0.4%；前一晚費半明早才知道（−2～0 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": 0.179,
+    "close": 5425.0,
+    "chg": -1.4532243415077195,
+    "lo": 5425,
+    "hi": 5585,
+    "star": false,
+    "starWhy": "",
+    "rank": 24
+   },
+   {
+    "code": "2308",
+    "name": "台達電",
+    "score": -2,
+    "scoreRange": [
+     -3,
+     -1
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 前一天加權 +0.4%・−1 昨天收盤位置 23%；前一晚費半明早才知道（−3～−1 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": -0.055,
+    "close": 1050.0,
+    "chg": 1.449275362318847,
+    "lo": 1050,
+    "hi": 1080,
+    "star": true,
+    "starWhy": "昨量縮",
+    "rank": 16
+   },
+   {
+    "code": "3105",
+    "name": "穩懋",
+    "score": -2,
+    "scoreRange": [
+     -3,
+     -1
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 前一天加權 +0.4%・−1 昨天收盤位置 25%；前一晚費半明早才知道（−3～−1 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": -0.055,
+    "close": 586.0,
+    "chg": 0.17094017094017033,
+    "lo": 586,
+    "hi": 603,
+    "star": false,
+    "starWhy": "",
+    "rank": 3
+   },
+   {
+    "code": "3661",
+    "name": "世芯-KY",
+    "score": -2,
+    "scoreRange": [
+     -3,
+     -1
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 前一天加權 +0.4%・−1 昨天收盤位置 31%；前一晚費半明早才知道（−3～−1 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": -0.055,
+    "close": 4585.0,
+    "chg": 2.34375,
+    "lo": 4585,
+    "hi": 4720,
+    "star": false,
+    "starWhy": "",
+    "rank": 7
+   },
+   {
+    "code": "3443",
+    "name": "創意",
+    "score": -2,
+    "scoreRange": [
+     -3,
+     -1
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 前一天加權 +0.4%・−1 昨天收盤位置 25%；前一晚費半明早才知道（−3～−1 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": -0.055,
+    "close": 6760.0,
+    "chg": -1.9579405366207392,
+    "lo": 6760,
+    "hi": 6960,
+    "star": false,
+    "starWhy": "",
+    "rank": 9
+   },
+   {
+    "code": "6669",
+    "name": "緯穎",
+    "score": -2,
+    "scoreRange": [
+     -3,
+     -1
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 前一天加權 +0.4%・−1 昨天收盤位置 26%；前一晚費半明早才知道（−3～−1 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": -0.055,
+    "close": 1600.0,
+    "chg": 2.2364217252396124,
+    "lo": 1600,
+    "hi": 1645,
+    "star": false,
+    "starWhy": "",
+    "rank": 11
+   },
+   {
+    "code": "2345",
+    "name": "智邦",
+    "score": -2,
+    "scoreRange": [
+     -3,
+     -1
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 前一天加權 +0.4%・−1 昨天收盤位置 33%；前一晚費半明早才知道（−3～−1 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": -0.055,
+    "close": 1840.0,
+    "chg": 0.5464480874316946,
+    "lo": 1840,
+    "hi": 1895,
+    "star": false,
+    "starWhy": "",
+    "rank": 19
+   },
+   {
+    "code": "3017",
+    "name": "奇鋐",
+    "score": -2,
+    "scoreRange": [
+     -3,
+     -1
+    ],
+    "scoreStatus": "maybe",
+    "belowThreshold": false,
+    "scoreWhy": "−1 前一天加權 +0.4%・−1 昨天收盤位置 19%；前一晚費半明早才知道（−3～−1 分），⏳ 可能掉到門檻以下，看早上正式版",
+    "ev": -0.055,
+    "close": 2505.0,
+    "chg": -2.9069767441860517,
+    "lo": 2505,
+    "hi": 2580,
+    "star": false,
+    "starWhy": "",
+    "rank": 28
+   }
+  ]
+ }
+}
