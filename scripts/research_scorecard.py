@@ -219,8 +219,7 @@ def exhaust_trades():
         xs.sort(key=lambda r: -r["turn"])
         for k, r in enumerate(xs, 1):
             a = k <= 50 and r["dt"] >= 60 and 0 < r["ret"] < 9.5 and not r["black"]
-            b = k <= 20 and r["dt"] >= 30
-            if a or b:
+            if a:   # 2026-12-20 使用者：只推藍燈 A（散戶擁擠），白燈 B 高週轉不做（docs/research/exhaust_ab.md）
                 cand.add((r["n"], r["code"]))
     EX_SEEN.clear()
     EX_SEEN.update({k: False for k in cand})
@@ -745,7 +744,7 @@ def main():
         "dtFade": lambda: (lambda s: daytrade_report(s[0], "高當沖比＋開高走低", s[1]))(sig_dtfade(P)),
         "luLock": lambda: (lambda s: daytrade_report_delay(s[0], "漲停隔日黑K（一家主鎖，09:05 空）", DELAY["luLock"], s[1]))(sig_lulock(P)),
         "gWeak": lambda: daytrade_report_delay(sig_gweak(P), "空族群弱勢（09:20 空）", DELAY["gWeak"]),
-        "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中）"),
+        "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中，只做藍燈散戶擁擠）"),
         "euphoria": lambda: intraday_report(euphoria_trades(), "狂歡開盤放空（09:00 開盤空、收盤補）"),
         "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),
         "newHigh": lambda: swing_report(newhigh_trades(), "新高法（隔天開盤買、拿 10 天）"),
