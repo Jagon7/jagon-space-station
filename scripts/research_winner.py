@@ -460,6 +460,7 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
             if np.isfinite(Oa[t, j]) and not BAD[t, j]:
                 q["val"] *= Oa[t, j] / q["last"]
                 q["last"] = Oa[t, j]
+        why_sell = {j: f"跌破 {mom[2:]} 日線" for j in mom_out}
         sells = set(pend_sell)
         if target is not None:
             sells |= {j for j in pos if j not in target}
@@ -470,7 +471,7 @@ def run(p: dict, cost_mult: float = 1.0, seed: int | None = None, stop: float | 
             if BAD[t, j] or not np.isfinite(Oa[t, j]) or O[t, j] <= F["ld"][t, j] + 1e-9:
                 pend_sell.add(j)   # 停牌／開盤跌停：明天再賣
                 continue
-            close_pos(j, t, Oa[t, j], "換股")
+            close_pos(j, t, Oa[t, j], why_sell.get(j, "換股（掉出名單）"))
         if target is not None:
             nav = cash + sum(q["val"] for q in pos.values())
             for j in target:
