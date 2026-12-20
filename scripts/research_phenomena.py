@@ -119,6 +119,14 @@ def _crash_day(th: float = -0.015) -> np.ndarray:
     return np.nan_to_num(twr <= th, nan=False).astype(bool)
 
 
+def _rally_day(th: float = 0.015) -> np.ndarray:
+    """加權指數當天漲幅 ≥ th（第 t 天收盤就知道）"""
+    tw = G["TW"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        twr = np.r_[np.nan, tw[1:] / tw[:-1] - 1]
+    return np.nan_to_num(twr >= th, nan=False).astype(bool)
+
+
 def _events() -> dict:
     F = N.feats()
     O, C, V, REF = G["O"], G["C"], G["V"], G["REF"]
@@ -143,6 +151,11 @@ def _events() -> dict:
             # 抗跌（收紅）＝有買盤在接（可能有資訊）；跟跌（跌 ≥ 5%）＝被迫賣最重（流動性，可能彈回）；兩邊一起掃當互相對照
             "crash_resilient": ("大盤急殺日抗跌：加權當天跌 ≥ 1.5%、個股收紅（漲幅 > 0）", lambda: _crash_day()[:, None] & (F["r1"] > 0)),
             "crash_loser": ("大盤急殺日重跌：加權當天跌 ≥ 1.5%、個股跌 ≥ 5%", lambda: _crash_day()[:, None] & (F["r1"] <= -0.05)),
+            # 2026-12-21：大盤急漲日（加權當天漲 ≥ 1.5%）—— 空單回補、外資／ETF 一起買，好壞一起漲
+            # 逆勢收黑＝有人趁大家買時一直賣（內部人、基金出貨：可能有資訊）；領漲（漲 ≥ 5%、沒漲停）＝追價、軋空最重（可能過頭）
+            # 和 12-20 急殺日一起看：若結果只是鏡像，就是 beta 不是資訊
+            "rally_laggard": ("大盤急漲日逆勢收黑：加權當天漲 ≥ 1.5%、個股當天下跌（漲幅 < 0）", lambda: _rally_day()[:, None] & (F["r1"] < 0)),
+            "rally_leader": ("大盤急漲日領漲：加權當天漲 ≥ 1.5%、個股漲 ≥ 5% 但沒收漲停", lambda: _rally_day()[:, None] & (F["r1"] >= 0.05) & ~lu),
         }
 
 
