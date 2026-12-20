@@ -25,9 +25,10 @@ ENTRY = {
     "luLock": "開高 2～5% 才做，09:01～09:05 市價放空（不掛開盤單；放空前已碰停損就不做），13:25 前回補",
     "gWeak": "開平～開高 3% 才做，09:20 市價放空（放空前已碰停損就不做），收盤回補。研究：09:20 進場全期夏普 1.41，樣本內／外每筆 +0.26%／+0.25%",
     "dtFade": "不變：開平～開高 3% 才在開盤空、收盤回補",
-    "exhaust": "不變：盤中 09:05～09:25 偵測到訊號即時空",
+    "exhaust": "2026-12-20 起只做散戶擁擠（藍燈：週轉前 50、當沖比 ≥ 60%），高週轉（白燈）拿掉；時間不變，盤中 09:05～09:25 偵測到訊號即時空。只做散戶擁擠的 1 分 K 回測：1,144 筆、每筆 +0.75%、勝率 62.7%、夏普 2.37、DD −13.0%（docs/research/exhaust_ab.md）。下面的回測數字仍是舊的散戶擁擠＋高週轉合併",
 }
 ENTRY_SINCE = "2026-12-19"
+ENTRY_SINCE_K = {"exhaust": "2026-12-20"}
 for _k in ("g85", "luLock", "gWeak"):
     ENTRY[_k] += "。下面的回測數字仍是開盤進場，研究重跑前不知道新時間的完整數值"
 
@@ -123,7 +124,7 @@ def build(data_dir: Path, public_dir: Path):
                                        "status": x.get("status"), "sim": bool(day.get("sim"))})
         rows.append({
             "key": k, "alert": (al.get(k) or {}).get("alert"), "status": (al.get(k) or {}).get("live"), "name": n["name"], "kind": n["kind"], "verdict": n["verdict"], "conclusion": n["conclusion"],
-            "stop": n.get("stop"), "frame": n.get("frame"), "opts": n.get("opts"), "use": n.get("use"), "entry": {"since": ENTRY_SINCE, "text": ENTRY[k]} if k in ENTRY else None,
+            "stop": n.get("stop"), "frame": n.get("frame"), "opts": n.get("opts"), "use": n.get("use"), "entry": {"since": ENTRY_SINCE_K.get(k, ENTRY_SINCE), "text": ENTRY[k]} if k in ENTRY else None,
             "from": v["from"], "to": v["to"], "years": v["years"], "sharpe": _r(v.get("sharpe")), "avg": _r(t.get("avg")), "med": _r(t.get("med")),
             "win": _r(t.get("win"), 0), "payoff": _r(t.get("payoff")), "lossStreak": t.get("lossStreak"), "mdd": _r(v.get("mdd"), 1), "mddAt": v.get("mddAt"),
             "mddDays": v.get("mddDays"), "perYearPct": _r(v.get("perYearPct"), 1), "perYear": _r(v.get("perYear"), 0), "n": t.get("n"),

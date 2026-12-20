@@ -36,7 +36,7 @@ export default function ExhaustHistory() {
         <div className="text-sm font-semibold text-white">力竭反轉：策略開始以來的明細與賺賠</div>
         <div className="text-[11px] text-[#8b97ab]">
           從每週復盤最早一週（{first ?? "不知道"}）起，用同一套規則重播的每一筆（每筆 1 單位、扣成本，停損昨收 +7.5%、13:25 前回補）。
-          盤中實際推播的訊號和成交目前沒有存檔，所以這不是實盤成交紀錄，實際成交價可能不同。
+          盤中實際推播的訊號和成交目前沒有存檔，所以這不是實盤成交紀錄，實際成交價可能不同。重播目前仍含高週轉（白燈），研究改成只重播散戶擁擠之前，這裡的數字會和 2026-12-20 起的實際推播不同。
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2 border-t border-[#243247] px-4 py-3 sm:grid-cols-5">
