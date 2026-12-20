@@ -48,7 +48,10 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Daily research results (🔬 每日研究)
         if: ${{ inputs.daily || github.event_name == 'schedule' }}
-        run: TZ=Asia/Taipei python3 scripts/notify.py --research-daily ${{ inputs.preview && '--preview' || '' }}
+        # 研究有時只推報告、沒重建索引（2026-12-21：20261221.md 已在 main、index.json 還停在 12-20）→ 推播前先從 README 索引表重建一次（只在這次執行用，不 commit）
+        run: |
+          python3 scripts/research_ideas_index.py || true
+          TZ=Asia/Taipei python3 scripts/notify.py --research-daily ${{ inputs.preview && '--preview' || '' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

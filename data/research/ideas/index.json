@@ -1,21 +1,26 @@
 {
- "updatedAt": "2026-12-20T05:20+08:00",
+ "updatedAt": "2026-12-21T05:18+08:00",
  "days": [
+  {
+   "date": "2026-12-21",
+   "items": [
+    {
+     "kind": "現象掃描",
+     "idea": "大盤急漲日（加權漲 ≥ 1.5%）逆勢收黑股／領漲股（rally_laggard、rally_leader）；量縮貼近 60 日低點（quiet_near_low）",
+     "verdict": "急漲日沒有現象；量縮近低有現象（放空方向），未做成策略",
+     "summary": "急漲日通過 5 格≈運氣、樣本外歸零；「量縮＝賣壓耗盡」不成立，之後 20 天續弱（樣本內 −0.79%／樣本外 −1.17%，≥ 10 億 −1.52%／−1.22%），和 60 日新低同一現象，只當不要買過濾",
+     "doc": "docs/research/ideas/20261221.md"
+    }
+   ]
+  },
   {
    "date": "2026-12-20",
    "items": [
     {
-     "kind": "當沖",
-     "idea": "dt_crashfade 大盤急殺日（加權跌 ≥ 1.5%）抗跌強勢股（收紅、20 天漲）隔天放空",
-     "verdict": "小量試行（8／1），建議等使用者確認",
-     "summary": "夏普 0.76（門檻 0.8）、每筆 +0.63%、勝率 54%、樣本外夏普 0.89、贏隨機約 7σ；一年約 14 個訊號日；2023 年後變弱，昨收 +7.5% 停損反而扣分",
-     "doc": "docs/research/ideas/20261220.md"
-    },
-    {
-     "kind": "現象掃描",
-     "idea": "大盤急殺日重跌股（當天跌 ≥ 5%，crash_loser）",
-     "verdict": "有現象（2 格），未做成策略",
-     "summary": "融資 5 天減 ≥ 5% 隔天開→收做多，樣本外只剩 +0.05%～+0.30%，且和已上線連跌搶反彈重疊",
+     "kind": "現象掃描＋當沖",
+     "idea": "大盤急殺日（加權跌 ≥ 1.5%）抗跌／重跌股（crash_resilient、crash_loser）→ dt_crashfade 抗跌強勢股隔天放空",
+     "verdict": "小量試行（8／1）",
+     "summary": "抗跌股隔天開高後走弱（開→收超額樣本內 −0.54%／樣本外 −0.72%）；策略夏普 0.76、每筆 +0.63%、樣本外 0.89；20 天漲條件幾乎沒加分、2023 後變弱；重跌股只有融資斷頭格通過、樣本外縮水",
      "doc": "docs/research/ideas/20261220.md"
     }
    ]
@@ -194,12 +199,12 @@
   },
   {
    "event": "crash_loser",
-   "title": "現象掃描：大盤急殺日重跌股（加權跌 ≥ 1.5% 當天跌 ≥ 5%）（crash_loser）",
+   "title": "現象掃描：大盤急殺日重跌：加權當天跌 ≥ 1.5%、個股跌 ≥ 5%（crash_loser）",
    "doc": "docs/research/phenomena/crash_loser.md"
   },
   {
    "event": "crash_resilient",
-   "title": "現象掃描：大盤急殺日抗跌股（加權跌 ≥ 1.5% 當天收紅）（crash_resilient）",
+   "title": "現象掃描：大盤急殺日抗跌：加權當天跌 ≥ 1.5%、個股收紅（漲幅 > 0）（crash_resilient）",
    "doc": "docs/research/phenomena/crash_resilient.md"
   },
   {
@@ -251,6 +256,21 @@
    "event": "quiet_near_high",
    "title": "現象掃描：量縮貼近高點：量 ≤ 0.5 倍 20 日均量、收盤在 60 日新高 5% 內但今天沒創高（賣壓耗盡）（quiet_near_high）",
    "doc": "docs/research/phenomena/quiet_near_high.md"
+  },
+  {
+   "event": "quiet_near_low",
+   "title": "現象掃描：量縮貼近低點：量 ≤ 0.5 倍 20 日均量、收盤在 60 日新低 5% 內但今天沒創低（賣壓耗盡）（quiet_near_low）",
+   "doc": "docs/research/phenomena/quiet_near_low.md"
+  },
+  {
+   "event": "rally_laggard",
+   "title": "現象掃描：大盤急漲日逆勢收黑：加權當天漲 ≥ 1.5%、個股當天下跌（漲幅 < 0）（rally_laggard）",
+   "doc": "docs/research/phenomena/rally_laggard.md"
+  },
+  {
+   "event": "rally_leader",
+   "title": "現象掃描：大盤急漲日領漲：加權當天漲 ≥ 1.5%、個股漲 ≥ 5% 但沒收漲停（rally_leader）",
+   "doc": "docs/research/phenomena/rally_leader.md"
   }
  ]
 }
