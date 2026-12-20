@@ -1321,6 +1321,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_winner_v3": {
+   "name": "贏勢股第三輪：照書隱者模式（基本面選股＋好球帶期望值＋技術買點＋書的停損）",
+   "kind": "swing",
+   "verdict": "不建議",
+   "date": "2026-12-20",
+   "sharpe": 0.11751450605217852,
+   "ann": 0.6903867230251493,
+   "mdd": -26.0624166425952,
+   "n": 579,
+   "oosSharpe": 0.13170957830213695,
+   "script": "scripts/research_winner3.py",
+   "doc": "docs/research/sw_winner_v3.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
