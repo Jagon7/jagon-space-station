@@ -58,7 +58,7 @@
     {
       "code": "3147",
       "name": "大綜",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.99,
       "volume": 5042,
       "tradeValue": 1963565500.0,
@@ -148,7 +148,7 @@
     {
       "code": "8234",
       "name": "新漢",
-      "sector": "電腦週邊",
+      "sector": "其他",
       "change": 9.96,
       "volume": 8479,
       "tradeValue": 653749700.0,
@@ -274,7 +274,7 @@
     {
       "code": "6907",
       "name": "雅特力-KY",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.86,
       "volume": 2805,
       "tradeValue": 324805500.0,
@@ -328,7 +328,7 @@
     {
       "code": "4577",
       "name": "達航科技",
-      "sector": "其他電子",
+      "sector": "其他",
       "change": 9.5,
       "volume": 2011,
       "tradeValue": 212825000.0,
@@ -346,7 +346,7 @@
     {
       "code": "4561",
       "name": "健椿",
-      "sector": "電機機械",
+      "sector": "其他",
       "change": 9.92,
       "volume": 4022,
       "tradeValue": 196390300.0,
@@ -418,7 +418,7 @@
     {
       "code": "5403",
       "name": "中菲",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.66,
       "volume": 1585,
       "tradeValue": 158803100.0,
@@ -436,7 +436,7 @@
     {
       "code": "8272",
       "name": "全景軟體",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.93,
       "volume": 957,
       "tradeValue": 158439000.0,
@@ -454,7 +454,7 @@
     {
       "code": "6609",
       "name": "瀧澤科",
-      "sector": "電機機械",
+      "sector": "其他",
       "change": 9.89,
       "volume": 2350,
       "tradeValue": 103100050.0,
@@ -472,7 +472,7 @@
     {
       "code": "7848",
       "name": "騏億鑫",
-      "sector": "其他電子",
+      "sector": "其他",
       "change": 9.91,
       "volume": 292,
       "tradeValue": 66747500.0,
@@ -490,7 +490,7 @@
     {
       "code": "3558",
       "name": "神準",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 9.82,
       "volume": 603,
       "tradeValue": 64575700.0,
@@ -508,7 +508,7 @@
     {
       "code": "8076",
       "name": "伍豐",
-      "sector": "電腦週邊",
+      "sector": "其他",
       "change": 10.0,
       "volume": 2705,
       "tradeValue": 51760100.0,
@@ -580,7 +580,7 @@
     {
       "code": "6535",
       "name": "順藥",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 10.0,
       "volume": 433,
       "tradeValue": 32447000.0,
@@ -598,7 +598,7 @@
     {
       "code": "6732",
       "name": "昇佳電子",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.81,
       "volume": 267,
       "tradeValue": 30983000.0,
@@ -670,7 +670,7 @@
     {
       "code": "4198",
       "name": "欣大健康",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.92,
       "volume": 233,
       "tradeValue": 19391000.0,
@@ -706,7 +706,7 @@
     {
       "code": "7819",
       "name": "精誠金融",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.94,
       "volume": 338,
       "tradeValue": 15328300.0,
@@ -724,7 +724,7 @@
     {
       "code": "4534",
       "name": "慶騰",
-      "sector": "電機機械",
+      "sector": "其他",
       "change": 10.0,
       "volume": 498,
       "tradeValue": 13118400.0,
@@ -742,7 +742,7 @@
     {
       "code": "3552",
       "name": "同致",
-      "sector": "其他電子",
+      "sector": "其他",
       "change": 9.9,
       "volume": 357,
       "tradeValue": 11299750.0,
@@ -796,7 +796,7 @@
     {
       "code": "3467",
       "name": "台灣精材",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.86,
       "volume": 124,
       "tradeValue": 6283800.0,
@@ -814,7 +814,7 @@
     {
       "code": "7820",
       "name": "立盈",
-      "sector": "綠能環保",
+      "sector": "其他",
       "change": 9.93,
       "volume": 56,
       "tradeValue": 4422400.0,
@@ -832,7 +832,7 @@
     {
       "code": "7825",
       "name": "和亞智慧",
-      "sector": "其他電子",
+      "sector": "其他",
       "change": 10.0,
       "volume": 93,
       "tradeValue": 3508500.0,
@@ -850,7 +850,7 @@
     {
       "code": "3259",
       "name": "鑫創",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.88,
       "volume": 64,
       "tradeValue": 533760.0,
