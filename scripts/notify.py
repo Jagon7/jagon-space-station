@@ -1503,6 +1503,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if exc or ex_low:
         bt = (ex.get("backtest") or {}).get("all") or {}
         m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", f"監看 {len(exc)} 檔" + (f"・低分不盯 {len(ex_low)}" if ex_low else ""))
+        m.line("🔧 2026-12-20 起只推散戶擁擠（藍燈）；高週轉（白燈）回測較差（DD −26.7% vs −13.0%，docs/research/exhaust_ab.md），不推、盤中不盯", color=INK)
         m.line("✅ 進場條件：開高 < 3%；09:45 前拉高 ≥ 2%、最高在 +3～+9% 之後，"
                "第一根 5 分 K 收盤跌破前一根低點 → 空（Telegram 即時推）；停損昨收 +7.5%；13:25 前回補", bold=True)
         EX_MAX = 8   # 盤中才觸發的監看名單：只列分數最高的 8 檔（系統會自動盯全部合格的）
