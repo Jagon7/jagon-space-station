@@ -1417,6 +1417,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_volsurge_focus": {
+   "name": "十日波段・出量做多 集中版（只買 3～5 檔）",
+   "kind": "swing",
+   "verdict": "小量試行",
+   "date": "2026-12-21",
+   "sharpe": 0.8016428733077423,
+   "ann": 20.3268173939829,
+   "mdd": -48.32296981811908,
+   "n": 1707,
+   "oosSharpe": 0.8251725002884381,
+   "script": "scripts/research_volsurge_focus.py",
+   "doc": "docs/research/sw_volsurge_focus.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
