@@ -113,7 +113,7 @@ def run(p, cost_mult=1.0, seed=None):
 BASE = {"N": 5, "score": "zvol", "H": 10, "stop": 0, "gate": 0, "zmin": 1, "r5max": 0, "vmin": 5e7, "entry": "close", "exit": "open"}
 
 SPEC = Spec(
-    id="sw_volsurge_focus", name="十日波段・出量做多 集中版（只買 3～5 檔）", kind="swing",
+    id="sw_volsurge_focus", name="十日波段・出量做多 試行版（10 檔＋放量Z≥2＋大盤濾網）", kind="swing",
     idea="成交金額平常很穩、最近五天突然持續放大、而且五天在漲的股票，T 日收盤前買、抱 10 個交易日。集中版：每天只挑最可能大漲的 3～5 檔。",
     economics="平常量很穩的股票突然持續放量，代表有新資金（法人、主力）開始建倉，資訊還沒完全反映；賣給你的是早先持有、看到上漲就賣的人。"
               "會失效：放量是出貨（價漲量大但隔週反轉）、大盤轉空、或量能訊號被大家追（擁擠）。",
@@ -200,7 +200,7 @@ def main():
     var("9 隔天開盤買（不在 T 日收盤買）", entry="open")
     var("10 第 10 天收盤賣（不等第 11 天開盤）", exit="close")
     # 建議版：樣本內挑出的 5 檔＋放量Z≥2＋大盤濾網（看過單項結果才組合 → 事後組合，報告寫明）
-    FINAL = {**P, "zmin": 2, "gate": 1}
+    FINAL = {**P, "zmin": 2, "gate": 1, "N": 10}   # 2026-12-21 使用者選 10 檔版試行
     P = FINAL
     base = run(P)
     # 十輪攻防數字
@@ -277,7 +277,7 @@ def main():
         md.append(f"| {r['p']['N']} 檔・{SNAME[r['p']['score']]} | 樣本內 | {row(r['IS'])} |")
         md.append(f"| 〃 | 樣本外 | {row(r['OOS'])} |")
     md += ["", "## 對比：分散版（10／20 格）、0050 含息", "", hdr]
-    for nm, v in [("建議版（5 檔＋放量Z≥2＋大盤濾網）", opt["組合A 放量Z≥2＋大盤濾網（5 檔）"]), ("集中版（樣本內挑出）", best)] + [(f"分散 {n} 格", div[n]) for n in div]:
+    for nm, v in [("試行版（10 檔＋放量Z≥2＋大盤濾網）", opt["組合C 放量Z≥2＋大盤濾網（10 檔）"]), ("5 檔＋放量Z≥2＋大盤濾網", opt["組合A 放量Z≥2＋大盤濾網（5 檔）"]), ("集中版（樣本內挑出）", best)] + [(f"分散 {n} 格", div[n]) for n in div]:
         for s, sl in (("all", "全期"), ("IS", "樣本內"), ("OOS", "樣本外")):
             md.append(f"| {nm} | {sl} | {row(v[s])} |")
     for k, v in bstat.items():
