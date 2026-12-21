@@ -32,6 +32,16 @@
       "market": "上櫃"
     },
     {
+      "code": "8046",
+      "name": "南電",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/16～115/12/22",
+      "endDate": "2026-12-22",
+      "announceDate": "115/12/15",
+      "market": "上市"
+    },
+    {
       "code": "6274",
       "name": "台燿",
       "count": 2,
@@ -50,6 +60,16 @@
       "endDate": "2026-12-23",
       "announceDate": "115/12/16",
       "market": "上櫃"
+    },
+    {
+      "code": "1795",
+      "name": "美時",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/18～115/12/24",
+      "endDate": "2026-12-24",
+      "announceDate": "115/12/17",
+      "market": "上市"
     },
     {
       "code": "6241",
@@ -110,6 +130,16 @@
       "endDate": "2026-12-29",
       "announceDate": "115/12/17",
       "market": "上櫃"
+    },
+    {
+      "code": "6614",
+      "name": "資拓宏宇",
+      "count": 1,
+      "condition": "連續三次及當日沖銷標準",
+      "period": "115/12/21～115/12/30",
+      "endDate": "2026-12-30",
+      "announceDate": "115/12/18",
+      "market": "上市"
     }
   ]
 }
