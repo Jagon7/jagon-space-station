@@ -186,7 +186,7 @@ def build():
                 _, name, ps, cs, pw, cw = r
                 close = prices.close(code, curr["date"]) if is_tw(code) else None
                 cells.append([cs - ps, round_or_none((cs - ps) * close / 1e8 if close else None, 3),
-                              round_or_none((cs - ps) / ps * 100 if ps else None, 2)])
+                              round_or_none((cs - ps) / ps * 100 if ps else None, 2), cs])
             if not any(cells) and code not in cur:
                 continue
             h = cur.get(code)
