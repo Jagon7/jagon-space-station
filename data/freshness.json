@@ -1,6 +1,6 @@
 {
- "checkedAt": "2026-12-21T23:10+08:00",
- "tradingDay": "2026-12-21",
+ "checkedAt": "2026-12-22T06:31+08:00",
+ "tradingDay": "2026-12-22",
  "rows": [
   {
    "cat": "行情",
@@ -158,8 +158,8 @@
   {
    "cat": "網站",
    "name": "網站部署（Cloudflare）",
-   "latest": "2026-12-21",
-   "expected": "2026-12-21",
+   "latest": "2026-12-22",
+   "expected": "2026-12-22",
    "ready": "00:00",
    "lag": 0,
    "ok": true
@@ -175,7 +175,7 @@
   }
  ],
  "lineQuota": {
-  "used": 169,
+  "used": 170,
   "limit": 200
  }
 }
