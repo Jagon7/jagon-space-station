@@ -1,0 +1,23 @@
+# 一次性探測：手動觸發，跑 scripts/ 下指定的小程式（只讀、不寫檔、不推播）
+name: Probe
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: 'scripts/ 下的檔名，例 probe_cb_sources.py'
+        required: true
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - run: python3 -u "scripts/$SCRIPT" 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+        env:
+          SCRIPT: ${{ inputs.script }}
