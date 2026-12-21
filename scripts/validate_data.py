@@ -177,6 +177,16 @@ def check_vix_cboe():
     res("國際", "VIX（Yahoo vs CBOE 官方）", "ok" if n >= 15 and not bad else "error", f"近 20 天 {n} 天可對照，{len(bad)} 天不一致" + (f"：{'、'.join(bad[:3])}" if bad else ""))
 
 
+def _near_month(d: str) -> str:
+    """d 那天的近月合約（每月第三個星期三結算，結算日當天仍是該月）"""
+    x = date.fromisoformat(d)
+    first = x.replace(day=1)
+    third = first + timedelta(days=(2 - first.weekday()) % 7 + 14)
+    if x > third:
+        first = (first + timedelta(days=32)).replace(day=1)
+    return f"{first.year}{first.month:02d}"
+
+
 def check_journals():
     """台指期策略、當沖復盤：用原始行情重算最近 5 天的結果"""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -184,16 +194,34 @@ def check_journals():
     j = load(DATA / "futures" / "regime_journal.json", {}) or {}
     day = rr.load_dir(DATA / "futures" / "day")   # 和 tx_regime_review 同一套（清錯誤成交、結算日 13:29 平倉）
     fut = load(DATA / "futures" / "daily.json", {}) or {}
+    raw = rr.load_dir(DATA / "futures" / "day", raw=True)
+    meta = {}
+    for f in sorted((DATA / "futures" / "day").glob("20*.json")):
+        meta.update({k: v.get("contract") for k, v in (load(f, {}) or {}).items()})
     for d in sorted(j)[-5:]:
         e = j[d]
         b = day.get(d)
         if not b or not e.get("result"):
             continue
+        near = _near_month(d)
+        if meta.get(d) and meta[d] != near:
+            # 結算日：盤後檔存的是成交量最大的次月（例 12-16 存 202701），即時程式用近月（202612）→ 兩個月份差換月價差，
+            # 改抓期交所當天近月的逐筆重算（2026-12-21 使用者同意修正）
+            try:
+                import fetch_tx_day as FT
+                v = FT.taifex_day(date.fromisoformat(d), near)
+            except Exception:  # noqa: BLE001
+                v = None
+            if not v:
+                res("復盤", f"{d} 台指期策略（重算對照）", "warn", f"結算日：盤後檔是 {meta[d]}，即時用近月 {near}；抓不到近月逐筆，無法重算")
+                continue
+            b, _ = rr._clean({x[0]: list(x[1:]) for x in v["bars"]})
+            b = {m: x for m, x in b.items() if m < rr.EXIT_M}
         r = e["result"]
         bo, mr, _, _ = rr.simulate(b, e["orh"], e["orl"], None if d >= rr.MR_LAST_FROM else rr.EXIT_M)  # 規則修改前的紀錄用舊規則重算
         orb = [b[m] for m in range(rr.OR_M) if m in b]
         orh, orl = max(x[1] for x in orb), min(x[2] for x in orb)
-        px = (fut.get(d) or {}).get("px")
+        px = None if (meta.get(d) and meta[d] != near) else (fut.get(d) or {}).get("px")   # 結算日日報收盤是次月，不比
         errs = []
         if abs(bo - r["bo"]) > 0.6 or abs(mr - r["mr"]) > 0.6:
             errs.append(f"BO/MR {r['bo']}/{r['mr']} vs 重算 {bo:.1f}/{mr:.1f}")
@@ -376,7 +404,8 @@ FIXES = [
     (lambda r: r["name"].startswith("抄底雷達"), "抄底雷達重算", ["research_bottom.py"], None),
     (lambda r: r["name"].startswith("Yahoo"), "Yahoo 日線重抓", ["fetch_research_data.py", "--quick"], None),
     (lambda r: r["name"].startswith("法說會"), "法說會重抓", None, "fetch-intel.yml"),
-    (lambda r: r["cat"] in ("行情", "融資", "法人", "股數", "期貨", "網站", "復盤"), "收盤資料重抓", None, "fetch.yml"),
+    # 「復盤」是推播當下的紀錄和重算對不上，重抓收盤資料修不好 → 不重跑，只通知（2026-12-21）
+    (lambda r: r["cat"] in ("行情", "融資", "法人", "股數", "期貨", "網站"), "收盤資料重抓", None, "fetch.yml"),
 ]
 PENDING = DATA / "notify" / "validation-pending.json"
 
