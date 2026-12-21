@@ -1414,8 +1414,10 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if today.isoformat() in state["sent"] and not force and not eve:
         print("今天的 85g 標的已發過")
         return 0
-    if now.hour >= 9 and not force and not eve:
-        print("已經開盤，不發 85g 標的")
+    # 2026-12-21：GitHub 排隊 42 分鐘，09:07 才執行 → 整份被丟掉。改成 13:30 前照發、標「⏰ 補發…不要追」
+    late = now.hour >= 9 and not force and not eve
+    if late and (now.hour, now.minute) >= (13, 30):
+        print("已經收盤，不發 85g 標的")
         return 0
     g = load("85g.json", {}) or {}
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
@@ -1428,6 +1430,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     stale = asof and asof != prev_trading_day(today).isoformat()
     m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🎯 黑K標的", f"{md(today.isoformat())}（週{WEEK[today.weekday()]}）・依 {md(asof) if asof else '—'} 收盤",
             accent="#D97706", url=f"{SITE}/85g/", button="開啟 85g 策略")
+    if late:
+        m.line(f"⏰ 補發：排程延遲到 {now:%H:%M} 才執行，已過 09:01～09:05 放空時間，不要追；僅供盤中參考", color="#DC2626")
     if stale:
         m.line(f"⚠️ 資料停在 {md(asof)}，昨天的收盤資料還沒抓到，名單僅供參考", color="#D97706")
     if eve:
