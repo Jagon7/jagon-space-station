@@ -6,6 +6,7 @@ import type { ActiveData, AumData, CoreData } from "./data";
 import { useEtfJson } from "./data";
 import HoldersTab from "./HoldersTab";
 import ChangesTab from "./ChangesTab";
+import MatrixTab from "./MatrixTab";
 import ActiveTab from "./ActiveTab";
 import AumTab from "./AumTab";
 import ScheduleTab, { type ScheduleData } from "./ScheduleTab";
@@ -15,6 +16,7 @@ import PredictTab, { type PredictData } from "./PredictTab";
 const TABS = [
   { key: "holders", label: "個股持有查詢" },
   { key: "changes", label: "每日持股變化" },
+  { key: "matrix", label: "持股異動矩陣" },
   { key: "active", label: "主動式買賣超" },
   { key: "aum", label: "AUM 排行" },
   { key: "schedule", label: "指數審核行事曆" },
@@ -37,6 +39,7 @@ export default function EtfDashboard() {
   const [tab, setTab] = useState<Tab>((params.get("tab") as Tab) || "holders");
   const [stock, setStock] = useState(params.get("stock") ?? "");
   const [query, setQuery] = useState(params.get("q") ?? "");
+  const [etf, setEtf] = useState(params.get("etf") ?? "");
 
   const core = useEtfJson<CoreData>("core.json");
   const active = useEtfJson<ActiveData>(tab === "active" ? "active.json" : null);
@@ -52,7 +55,7 @@ export default function EtfDashboard() {
     return top ? top[0] : "";
   }, [core.data]);
 
-  const sync = useCallback((next: { tab?: Tab; stock?: string; q?: string }) => {
+  const sync = useCallback((next: { tab?: Tab; stock?: string; q?: string; etf?: string }) => {
     const sp = new URLSearchParams(window.location.search);
     for (const [k, v] of Object.entries(next)) {
       if (v) sp.set(k, v); else sp.delete(k);
@@ -84,6 +87,7 @@ export default function EtfDashboard() {
       {!core.data ? <Loading error={core.error} /> : (
         <>
           {tab === "holders" && <HoldersTab core={core.data} stock={stock || defaultStock} setStock={(s) => { setStock(s); sync({ stock: s }); }} />}
+          {tab === "matrix" && <MatrixTab core={core.data} etf={etf} setEtf={(c) => { setEtf(c); sync({ etf: c }); }} />}
           {tab === "changes" && <ChangesTab core={core.data} query={query} setQuery={pickQuery} />}
           {tab === "active" && (active.data ? <ActiveTab core={core.data} active={active.data} onStock={pickStock} /> : <Loading error={active.error} />)}
           {tab === "aum" && (aum.data ? <AumTab aum={aum.data} onEtf={etfChanges} /> : <Loading error={aum.error} />)}
