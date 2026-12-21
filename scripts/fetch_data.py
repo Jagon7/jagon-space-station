@@ -102,6 +102,28 @@ def save_guarded(filename: str, items: list, critical: bool = True) -> list:
     save(filename, {"date": TODAY_AD, "data": items})
     return items
 
+SFB_BLOCKED: str | None = None
+
+
+def _mark_sfb_blocked() -> None:
+    """sfb-cb.json 記錄這次抓取狀態：被擋時寫 blocked（原因＋檢查時間），成功就拿掉，網站健檢據此標原因"""
+    path = JSS_DATA_DIR / "sfb-cb.json"
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if SFB_BLOCKED:
+        prev = d.get("blocked") or {}
+        d["blocked"] = {"reason": SFB_BLOCKED, "since": prev.get("since") or TODAY_AD,
+                        "lastOk": d.get("date"),
+                        "checkedAt": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="minutes")}
+    elif "blocked" in d and d.get("date") == TODAY_AD:
+        d.pop("blocked")
+    else:
+        return
+    path.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def fetch(url: str, timeout: int = 20) -> dict | list | None:
     try:
         r = SESSION.get(url, timeout=timeout)
@@ -1086,6 +1108,9 @@ def fetch_sfb_cb() -> list[dict]:
         html = r.text
     except Exception as e:
         log(f"✗ SFB 頁面抓取失敗 → {e}")
+        global SFB_BLOCKED
+        if "403" in str(e):   # 2026-12-18 起 HiNetCDN 對 Actions 回 403 FORBIDDEN；照規定不繞，健檢標原因（使用者 12-21 決定）
+            SFB_BLOCKED = "金管會／證期局網站對 GitHub Actions 回 403（CDN 擋），照規定不繞過，保留最後一次成功的資料"
         return []
 
     roc_year = str(TODAY.year - 1911)
@@ -1285,6 +1310,7 @@ def main():
     cb_issuances = save_guarded("cb-watch.json", cb_issuances)
     # 金管會網站偶爾對 GitHub 的機器回網頁而不是 Excel；這份是輔助資料，抓不到就沿用舊的、不讓整個排程失敗
     sfb_cb       = save_guarded("sfb-cb.json",   sfb_cb, critical=False)
+    _mark_sfb_blocked()
     save("announcements.json", {"date": TODAY_AD, "data": announcements})
     # 類股指數抓不到（證交所連線失敗）時保留上一次的資料，不要用空的蓋掉（網站族群強弱會變成 0 個族群）
     sector_perf  = save_guarded("sector-performance.json", sector_perf, critical=False)
