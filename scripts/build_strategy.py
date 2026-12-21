@@ -12,7 +12,7 @@
    成交金額一律扣掉當天的鉅額交易（data/strategy/block.json）
 ①' 出量做多集中版（sw_volsurge_focus，2026-12-21 使用者同意小量試行；docs/STRATEGY_SOP.md）→ strategy.json 的 focus
    ① 的名單中只留放量Z ≥ 2、昨收 ≥ 10 元；加權指數昨收在 60 日線下 → 當天 0 檔
-   依昨日成交金額（扣鉅額）大到小補滿 5 格（每格＝本金 ÷ 5），同時最多持有 5 檔；格子滿了不買；T 日收盤漲停買不到換下一名
+   依昨日成交金額（扣鉅額）大到小補滿 10 格（每格＝本金 ÷ 10），同時最多持有 10 檔（2026-12-21 22:57 使用者改選 10 檔版）；格子滿了不買；T 日收盤漲停買不到換下一名
    T 日收盤前半小時買、第 11 天開盤後半小時賣、不停損
 ② 輿情籌碼（公開資料代理版）
    籌碼好：近 20 日（T-21～T-2）「散戶賣超」強度高於全市場均值＋1 個標準差
@@ -33,7 +33,7 @@ STOCK = re.compile(r"[1-9]\d{3}")
 TPE = timezone(timedelta(hours=8))
 COST = 0.00357  # 手續費＋證交稅 35.7bp
 HOLD = 10
-FOCUS_N, FOCUS_ZMIN, FOCUS_PMIN = 5, 2.0, 10.0   # 出量做多集中版：5 格、放量Z ≥ 2、股價 ≥ 10
+FOCUS_N, FOCUS_ZMIN, FOCUS_PMIN = 10, 2.0, 10.0   # 出量做多集中版：10 格、放量Z ≥ 2、股價 ≥ 10
 
 
 def _load(p: Path, default=None):
@@ -278,7 +278,7 @@ def build(data_dir: Path, public_dir: Path):
     s1_start = 85
     s1_hist, s1_hold, s1_stats = track(s1_at, s1_start)
 
-    # ---------------------------------------------------------------- ①' 出量做多集中版（5 格）
+    # ---------------------------------------------------------------- ①' 出量做多集中版（10 格）
     def gate_at(i):
         """加權指數第 i-1 天（昨收）在 60 日線上 → (True/False/None, 昨收, 60 日線)"""
         w = ixs[i - 60: i] if i >= 60 else []
@@ -329,7 +329,7 @@ def build(data_dir: Path, public_dir: Path):
     elif not cands:
         why = "出量做多名單裡沒有放量Z ≥ 2、股價 ≥ 10 元的股票"
     elif not free:
-        why = f"5 格都滿了（持有 {len(live)} 檔）→ 不買新的"
+        why = f"{FOCUS_N} 格都滿了（持有 {len(live)} 檔）→ 不買新的"
     picks = [] if why else [{**p, "exitDate": add_trading_days(date_of(n), HOLD, holidays)} for p in cands[:free]]
     backup = [] if why else cands[free:free + 3]
     frs = [h["ret"] for h in fhist]
