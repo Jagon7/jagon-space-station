@@ -67,7 +67,8 @@ def have_days() -> set[str]:
     return out
 
 
-def taifex_day(d: date) -> dict | None:
+def taifex_day(d: date, want: str | None = None) -> dict | None:
+    """want＝指定合約月份（例 202612；結算日資料檢核要用近月）；沒給就取當天成交量最大的月份"""
     import requests
     url = f"https://www.taifex.com.tw/file/taifex/Dailydownload/DailydownloadCSV/Daily_{d:%Y_%m_%d}.zip"
     r = requests.get(url, headers=UA, timeout=120)
@@ -98,7 +99,9 @@ def taifex_day(d: date) -> dict | None:
             b[1] = max(b[1], px); b[2] = min(b[2], px); b[3] = px; b[4] += q
     if not acc:
         return None
-    mon = max(acc, key=lambda k: sum(x[4] for x in acc[k].values()))
+    mon = want if want in acc else max(acc, key=lambda k: sum(x[4] for x in acc[k].values()))
+    if want and mon != want:
+        return None
     bars = [[m, *acc[mon][m]] for m in sorted(acc[mon])]
     return {"src": "taifex", "contract": mon, "bars": bars} if len(bars) > 100 else None
 
