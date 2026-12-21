@@ -1430,7 +1430,7 @@
    "oosSharpe": 1.3924317462729412,
    "script": "scripts/research_volsurge_focus.py",
    "doc": "docs/research/sw_volsurge_focus.md",
-   "live": "未上線",
+   "live": "小量試行（2026-12-21 使用者選：10 檔＋放量Z≥2＋加權昨收在 60 日線上；推播交營運）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
