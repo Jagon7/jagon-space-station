@@ -232,7 +232,9 @@ function buildRows() {
     const notes = [lagNote(l, 1)];
     if (st && !st.ok && st.error) { notes.push(`最近一次抓取失敗：${st.error}`); if (lv === "ok") lv = "warn"; }
     else if (st?.ok && l != null && l > 1) notes.push("抓取成功，但投信網站上的資料日還沒更新");
-    if (w != null && w > 0 && (w < 80 || w > 110)) { notes.push(`權重加總 ${w.toFixed(1)}%`); if (lv === "ok") lv = "warn"; }
+    // 主動式 ETF 會留現金，股票權重 7～8 成是正常（2026-12-21：00405A 連 5 天 79～82%）→ 門檻 70%；被動式維持 80%
+    const wMin = doc.kind === "active" ? 70 : 80;
+    if (w != null && w > 0 && (w < wMin || w > 110)) { notes.push(`權重加總 ${w.toFixed(1)}%`); if (lv === "ok") lv = "warn"; }
     push({ level: lv, item: `ETF ${doc.code}`, name: `${doc.name}（${doc.issuer}）`, date: snap?.date ?? null, lag: l, count: snap?.h.length ?? 0, weight: w && w > 0 ? w : null, note: notes.filter(Boolean).join("；") });
   }
 
@@ -282,7 +284,7 @@ export default function HealthPage() {
       <HealthTable rows={rows} />
       <p className="mt-4 text-[11px] leading-relaxed text-[#7c8aa0]">
         落後＝資料日之後已經過了幾個交易日（依證交所休市日表，休市日不算）。多數投信當天晚上公告持股，部分隔天早上才公告，所以 ETF 落後 1 天屬正常；落後 2 天以上就是漏抓。
-        權重加總明顯偏離 100%（低於 80% 或高於 110%）代表持股檔可能抓不完整。這一頁在每次排程抓取資料後重新產生。
+        權重加總明顯偏離 100%（被動式低於 80%、主動式低於 70%，或高於 110%）代表持股檔可能抓不完整。這一頁在每次排程抓取資料後重新產生。
       </p>
       <div className="mt-8 rounded-xl border border-[#243247] bg-[#0d1220] overflow-x-auto">
         <div className="px-4 pt-4 text-sm font-semibold text-white">每日更新排程（台北時間）</div>
