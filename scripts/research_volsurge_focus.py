@@ -69,7 +69,7 @@ def signal(p):
     F = feats()
     with np.errstate(invalid="ignore"):
         s = (F["elig"] & (F["tz"] >= 1) & (F["mz"] >= 1) & (F["zv"] >= p.get("zmin", 1)) & (F["cnt"] >= 3) & (F["r5"] > 0)
-             & (F["val1"] >= p.get("vmin", 5e7)) & (G["C"] >= 10) & ~G["BAD"])
+             & (F["val1"] >= p.get("vmin", 5e7)) & (np.r_[np.zeros((1, G["C"].shape[1])), G["C"][:-1]] >= 10) & ~G["BAD"])  # 昨收 ≥ 10
         if p.get("r5max"):
             s &= F["r5"] <= p["r5max"]
     return np.nan_to_num(s, nan=False).astype(bool)
@@ -99,8 +99,10 @@ def run(p, cost_mult=1.0, seed=None):
     if p.get("gate"):
         F = N.feats()
         with np.errstate(invalid="ignore"):
-            gate = np.nan_to_num(G["TW"] > F["tw_ma60"], nan=False).astype(bool)
-    # sw_sim 的 gate／sig 是「第 t 天收盤決定」；entry=close → 第 t 天收盤買
+            g = np.nan_to_num(G["TW"] > F["tw_ma60"], nan=False).astype(bool)
+        # 2026-12-21 修正：T 日收盤前半小時進場時拿不到 T 收盤 → 用 T-1 收盤的加權 vs 60 日線（和推播一致）
+        gate = np.r_[False, g[:-1]]
+    # sw_sim 的 sig 是「第 t 天收盤前決定」；entry=close → 第 t 天收盤買
     r = N.sw_sim(sig, sc, H=p["H"], N=p["N"], cost_mult=cost_mult, start=SPEC.start, seed=seed, stop=p.get("stop") or None,
                  gate=gate, entry=p.get("entry", "close"), exit=p.get("exit", "open"))
     if BENCH:
