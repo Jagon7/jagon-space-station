@@ -805,23 +805,23 @@
       "topSectors": [
         {
           "name": "通信網路",
-          "count": 9
+          "count": 18
         },
         {
           "name": "半導體",
-          "count": 6
+          "count": 9
         },
         {
-          "name": "電腦週邊",
-          "count": 4
-        },
-        {
-          "name": "電子零組件",
-          "count": 3
+          "name": "資訊服務",
+          "count": 8
         },
         {
           "name": "數位雲端",
-          "count": 2
+          "count": 7
+        },
+        {
+          "name": "電腦週邊",
+          "count": 5
         }
       ]
     }

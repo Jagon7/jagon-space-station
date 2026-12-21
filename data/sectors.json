@@ -3,36 +3,51 @@
   "data": [
     {
       "name": "通信網路",
-      "count": 9,
+      "count": 18,
       "momentum": "strong"
     },
     {
       "name": "半導體",
-      "count": 6,
+      "count": 9,
+      "momentum": "strong"
+    },
+    {
+      "name": "資訊服務",
+      "count": 8,
+      "momentum": "strong"
+    },
+    {
+      "name": "數位雲端",
+      "count": 7,
       "momentum": "strong"
     },
     {
       "name": "電腦週邊",
-      "count": 4,
+      "count": 5,
       "momentum": "normal"
     },
     {
       "name": "電子零組件",
+      "count": 5,
+      "momentum": "normal"
+    },
+    {
+      "name": "電機機械",
       "count": 3,
       "momentum": "normal"
     },
     {
-      "name": "數位雲端",
+      "name": "生技醫療",
       "count": 2,
       "momentum": "weak"
     },
     {
-      "name": "資訊服務",
-      "count": 2,
+      "name": "光電",
+      "count": 1,
       "momentum": "weak"
     },
     {
-      "name": "電機機械",
+      "name": "電子通路",
       "count": 1,
       "momentum": "weak"
     }
