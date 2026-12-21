@@ -8,7 +8,13 @@
          → data/research/lu_short/sbl_<年>.json.gz {日期: {代號: [融券當日賣出, 融券餘額, 借券當日賣出, 借券餘額, 次日可借券賣出限額]}}（張）
            data/research/lu_short/susp_<年>.json {日期: {"m": [暫停融券賣出代號], "b": [暫停借券賣出代號]}}
          已有的日子跳過；--minutes 時間到就存檔停下（下次接著抓）
-用法：python scripts/research_lu_short.py probe｜fetch [--minutes 280] [--start 2022-01-03]
+  study  漲停隔日黑K × 券差／借券：
+         ① 全部鎖漲停（成交 ≥ 1 億、2022 起）：漲停日「新增空單佔量」越大 → 隔天開越高、黑K 越大根？（使用者假設）
+         ② 黑K候選（主鎖 ≥ 60%、非外資、隔天開高 2～5%）：各券／借券因子分組的放空損益
+         ③ 5 分 K（dt_stop_bars，前一天成交前 50 名）：停損 +7.5% 買不到、收盤鎖漲停（真券差）的比例
+         ④ 10 個優化點（全部實測）
+         → data/research/lu_short.json、docs/research/lu_short.md、docs/research/img/lu_short.png、data/research/reports/lu_short_trades.csv
+用法：python scripts/research_lu_short.py probe｜fetch [--minutes 280] [--start 2022-01-03]｜study
 """
 from __future__ import annotations
 
@@ -171,6 +177,347 @@ def fetch(minutes: float, start: str):
     print(f"完成：本次抓 {n} 天，停在 {d}", flush=True)
 
 
+COST = 0.23          # 當沖成本（bt/costs.py stock_daytrade ≈ 0.23%）
+IS_END = "2024-12-31"
+STOP = 7.5
+
+
+def _sbl():
+    sb, su = {}, {}
+    for f in sorted(LS.glob("sbl_*.json.gz")):
+        sb.update(json.loads(gzip.decompress(f.read_bytes())))
+    for f in sorted(LS.glob("susp_*.json")):
+        su.update(json.loads(f.read_text(encoding="utf-8")))
+    return sb, su
+
+
+def build_rows():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import numpy as np
+    import limitup_lock as LL
+    import research_newstrat_lib as N
+    G, F = N.G, N.feats()
+    br = {}
+    for f in sorted((ROOT / "data" / "research" / "limitup_brokers").glob("20*.json")):
+        br.update(json.loads(f.read_text(encoding="utf-8")))
+    sb, su = _sbl()
+    shares = (json.loads((ROOT / "data" / "strategy" / "shares.json").read_text(encoding="utf-8")) or {}).get("shares", {})
+    ci = {c: j for j, c in enumerate(G["codes"])}
+    di = G["di"]
+    O, H, C, V, VAL, REF, BAD = G["O"], G["H"], G["C"], G["V"], G["VAL"], G["REF"], G["BAD"]
+    rows = []
+    for k, rec in br.items():
+        d, code = k.split("|")
+        t, j = di.get(d), ci.get(code)
+        if t is None or j is None or t + 1 >= len(G["days"]) or BAD[t + 1, j] or not (O[t + 1, j] > 0):
+            continue
+        f = LL.features(rec)
+        if not f:
+            continue
+        vol = V[t, j] / 1000
+        if not vol > 0:
+            continue
+        o1, h1, c1, ref1, lu1 = O[t + 1, j], H[t + 1, j], C[t + 1, j], REF[t + 1, j], F["lu"][t + 1, j]
+        gap = (o1 / ref1 - 1) * 100
+        stop_px = ref1 * (1 + STOP / 100)
+        hit = h1 >= stop_px
+        exitp = max(o1, stop_px) if hit else c1
+        pnl = (o1 - exitp) / o1 * 100 - COST
+        vol20 = np.nanmean(V[max(0, t - 19):t + 1, j]) / 1000
+        x = sb.get(d, {}).get(code)
+        n1 = G["days"][t + 1]
+        sus = su.get(n1, {})
+        v_ = [None] * 9
+        v_[7], v_[8] = vol, VAL[t, j]
+        sc = LL.score(rec, v_, shares, code)
+        r20 = (G["A"][t, j] / G["A"][t - 20, j] - 1) * 100 if t >= 20 else None
+        row = {"d": d, "n1": n1, "c": code, "top1": f["top1"], "foreign": f["foreign"], "main": f["main"], "sc": sc["score"],
+               "gap": round(gap, 2), "black": bool(c1 < o1), "o2c": round((c1 / o1 - 1) * 100, 2), "hi": round((h1 / o1 - 1) * 100, 2),
+               "c2c": round((c1 / C[t, j] - 1) * 100, 2), "hit": bool(hit), "lockc": bool(c1 >= lu1 - 1e-9), "pnl": round(pnl, 3),
+               "vol": round(vol), "r20": round(r20, 1) if r20 is not None and np.isfinite(r20) else None,
+               "has": x is not None, "suspM": code in sus.get("m", []), "suspB": code in sus.get("b", []), "suspOk": bool(sus.get("ok"))}
+        if x is not None or d in sb:
+            ms, mb, bs, bb, cap = x or [0, 0, 0, 0, 0]
+            row.update(ms=round(ms / vol * 100, 2), ml=round(mb / vol * 100, 2), bs=round(bs / vol * 100, 2),
+                       bl=round(bb / vol20 * 100, 2) if vol20 > 0 else None, cap=round(cap / vol * 100, 2),
+                       short=round((ms + bs) / vol * 100, 2))
+        rows.append(row)
+    rows.sort(key=lambda r: (r["d"], r["c"]))
+    return rows
+
+
+def _st(rs, key="pnl"):
+    import numpy as np
+    if not rs:
+        return {"n": 0}
+    v = np.array([r[key] for r in rs], dtype=float)
+    out = {"n": len(rs), "avg": round(float(v.mean()), 3), "win": round(float((v > 0).mean() * 100), 1),
+           "gap": round(float(np.mean([r["gap"] for r in rs])), 2), "black": round(float(np.mean([r["black"] for r in rs]) * 100), 1),
+           "o2c": round(float(np.mean([r["o2c"] for r in rs])), 2), "hit": round(float(np.mean([r["hit"] for r in rs]) * 100), 1),
+           "lockc": round(float(np.mean([r["lockc"] for r in rs]) * 100), 1)}
+    bl = [r["o2c"] for r in rs if r["black"]]
+    out["blackBody"] = round(float(np.mean(bl)), 2) if bl else None
+    return out
+
+
+def _split(rs):
+    return {"all": _st(rs), "IS": _st([r for r in rs if r["d"] <= IS_END]), "OOS": _st([r for r in rs if r["d"] > IS_END])}
+
+
+def _daily(rs, days):
+    """每天候選等權、資金 1 → 每日報酬（沒有交易＝0）；夏普年化 √245"""
+    import numpy as np
+    by = {}
+    for r in rs:
+        by.setdefault(r["n1"], []).append(r["pnl"])
+    v = np.array([np.mean(by[d]) / 100 if d in by else 0.0 for d in days])
+    eq = np.cumprod(1 + v)
+    peak = np.maximum.accumulate(eq)
+    sh = float(v.mean() / v.std() * np.sqrt(245)) if v.std() > 0 else None
+    yrs = len(days) / 245
+    return {"sharpe": round(sh, 2) if sh else None, "ann": round((eq[-1] ** (1 / yrs) - 1) * 100, 1), "mdd": round(float((eq / peak - 1).min() * 100), 1),
+            "days": int(sum(1 for d in days if d in by))}, v, eq
+
+
+def _quint(rs, key, cuts=None):
+    import numpy as np
+    xs = [r for r in rs if r.get(key) is not None]
+    if not xs:
+        return [], None
+    if cuts is None:
+        ins = sorted(r[key] for r in xs if r["d"] <= IS_END)
+        if len(ins) < 25:
+            return [], None
+        cuts = sorted(set(float(np.percentile(ins, q)) for q in (20, 40, 60, 80)))
+    out = []
+    edges = [-1e18] + cuts + [1e18]
+    for lo, hi in zip(edges, edges[1:]):
+        g = [r for r in xs if lo < r[key] <= hi] if lo > -1e18 else [r for r in xs if r[key] <= hi]
+        lab = f"≤ {hi:g}" if lo == -1e18 else (f"> {lo:g}" if hi == 1e18 else f"{lo:g}～{hi:g}")
+        out.append({"lab": lab, **_split(g)})
+    return out, cuts
+
+
+def _spear(rs, a, b):
+    import numpy as np
+    xs = [(r[a], r[b]) for r in rs if r.get(a) is not None and r.get(b) is not None]
+    if len(xs) < 30:
+        return None
+    x, y = (np.argsort(np.argsort(np.array(v, dtype=float))) for v in zip(*xs))
+    return round(float(np.corrcoef(x, y)[0, 1]), 3)
+
+
+def bars_check():
+    """③ 5 分 K：前一天漲停、隔天開高 2～5% → 停損 +7.5% 那根 5 分 K 就鎖在漲停（買不到）、收盤鎖漲停（真券差）"""
+    import math
+    bars = json.loads(gzip.decompress((ROOT / "data" / "research" / "dt_stop_bars.json.gz").read_bytes()))
+    ev = json.loads((ROOT / "data" / "research" / "dt_stop_events.json").read_text(encoding="utf-8"))
+
+    def tick(p):
+        return 0.01 if p < 10 else 0.05 if p < 50 else 0.1 if p < 100 else 0.5 if p < 500 else 1 if p < 1000 else 5
+
+    def lu(prev):
+        raw = prev * 1.1
+        tk = tick(raw)
+        return math.floor(raw / tk + 1e-9) * tk
+    out = []
+    for d, c, mk, rk, gap, pchg, r5, pc in ev:
+        if pchg < 9.3 or not 2 <= gap <= 5:
+            continue
+        b = bars.get(f"{d}|{c}")
+        if not b:
+            continue
+        L = round((lu(pc) / pc - 1) * 1e4)
+        res = {"d": d, "c": c, "lockEnd": bool(b.get("lockEnd"))}
+        for stp in (650, 750, 850):
+            hit = unf = False
+            slip = 0
+            for bo, bh, bl, bc, v in [x for x in b["b"] if x]:
+                if bh >= stp:
+                    hit, unf = True, bo >= L - 1 and bl >= L - 1
+                    slip = 0 if unf else max(bo, stp) - stp
+                    break
+            res[str(stp)] = [hit, unf, slip]
+        out.append(res)
+    return out
+
+
+def study():
+    import numpy as np
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import research_newstrat_lib as N
+    rows = build_rows()
+    G = N.G
+    days = [d for d in G["days"] if "2022-01-04" <= d]
+    have = [r for r in rows if "short" in r]
+    print(f"鎖漲停（有分點）{len(rows)} 筆；有融券／借券資料 {len(have)} 筆", flush=True)
+    cand = [r for r in have if r["top1"] >= 0.6 and not r["foreign"] and 2 <= r["gap"] <= 5]
+    out = {"n_all": len(have), "n_cand": len(cand), "base": _split(cand)}
+    # ① 使用者假設：新增空單佔量（融券賣出＋借券賣出 ÷ 當天量）越大 → 隔天開越高、黑K 越大根
+    hyp = {}
+    for key in ("short", "ms", "bs", "ml", "bl", "cap"):
+        q, cuts = _quint(have, key)
+        hyp[key] = {"q": q, "cuts": cuts, "rho_gap": _spear(have, key, "gap"), "rho_o2c": _spear(have, key, "o2c"),
+                    "rho_c2c": _spear(have, key, "c2c")}
+    out["hyp"] = hyp
+    out["susp_all"] = {"停券": _split([r for r in have if r["suspM"]]), "可融券": _split([r for r in have if r["suspOk"] and not r["suspM"]])}
+    # ② 候選分組
+    cq = {}
+    for key in ("short", "ms", "bs", "ml", "bl", "cap"):
+        q, cuts = _quint(cand, key, hyp[key]["cuts"])
+        cq[key] = q
+    out["cand_q"] = cq
+    # ③ 5 分 K
+    bc = bars_check()
+    br = {}
+    for stp in ("650", "750", "850"):
+        n = len(bc)
+        hit = sum(x[stp][0] for x in bc)
+        unf = sum(x[stp][1] for x in bc)
+        true = sum(1 for x in bc if x[stp][1] and x["lockEnd"])
+        sl = [x[stp][2] for x in bc if x[stp][0] and not x[stp][1]]
+        br[stp] = {"n": n, "hit": hit, "unf": unf, "true": true, "slip": round(float(np.mean(sl)) / 100, 3) if sl else None}
+    ck = {(r["n1"], r["c"]) for r in cand}
+    bcc = [x for x in bc if (x["d"], x["c"]) in ck]
+    br["cand"] = {"n": len(bcc), "unf": sum(x["750"][1] for x in bcc), "true": sum(1 for x in bcc if x["750"][1] and x["lockEnd"]),
+                  "hit": sum(x["750"][0] for x in bcc), "lockEnd": sum(x["lockEnd"] for x in bcc)}
+    out["bars"] = br
+    # ④ 10 個優化點（每項只改一個條件；短期資料 → 看每筆平均、勝率、樣本內外、每日等權夏普）
+    def opt(label, rs):
+        dd, _, _ = _daily(rs, days)
+        out.setdefault("opt", {})[label] = {**_split(rs), "daily": dd}
+    base_dd, vb, eqb = _daily(cand, days)
+    out["base_daily"] = base_dd
+    opt("0 現行（主鎖 ≥ 60%、非外資、開高 2～5%）", cand)
+    c80 = hyp["short"]["cuts"][-1] if hyp["short"]["cuts"] else 0
+    opt(f"1a 只做新增空單佔量前 20%（> {c80:g}%）", [r for r in cand if r["short"] > c80])
+    opt(f"1b 排除新增空單佔量前 20%", [r for r in cand if r["short"] <= c80])
+    for th in (1, 3):
+        opt(f"2 排除漲停日融券賣出佔量 ≥ {th}%", [r for r in cand if r["ms"] < th])
+    for th in (1, 3):
+        opt(f"3 排除漲停日借券賣出佔量 ≥ {th}%", [r for r in cand if r["bs"] < th])
+    for th in (5, 10, 20):
+        opt(f"4 融券餘額 ≥ 量 {th}% 排除（現行 10% 降 C）", [r for r in cand if r["ml"] < th])
+    opt("5 隔天暫停融券賣出 排除", [r for r in cand if not r["suspM"]])
+    opt("5b 只做隔天暫停融券賣出", [r for r in cand if r["suspM"]])
+    for th in (50, 100):
+        opt(f"6 次日可借券賣出限額 < 量 {th}% 排除（券源少）", [r for r in cand if r["cap"] >= th])
+    for th in (5, 20):
+        opt(f"7 借券餘額 ≥ 20 日均量 {th}% 排除", [r for r in cand if (r["bl"] or 0) < th])
+    for stp in (6.5, 8.5):
+        alt = []
+        for r in cand:
+            rr = dict(r)
+            o1 = 1.0
+            ref1 = 1 / (1 + r["gap"] / 100)
+            sp = ref1 * (1 + stp / 100)
+            h1 = 1 + r["hi"] / 100
+            c1 = 1 + r["o2c"] / 100
+            ex = max(o1, sp) if h1 >= sp else c1
+            rr["pnl"] = round((o1 - ex) / o1 * 100 - COST, 3)
+            rr["hit"] = h1 >= sp
+            alt.append(rr)
+        opt(f"8 停損改昨收 +{stp:g}%（現行 +7.5%）", alt)
+    opt("9 只做開高 2～4%", [r for r in cand if r["gap"] <= 4])
+    opt("9b 只做開高 2～3%", [r for r in cand if r["gap"] <= 3])
+    opt("10 集中分 ≥ 3（現行 A／B 級）", [r for r in cand if r["sc"] >= 3])
+    opt("10b 集中分 ≥ 3＋排除融券餘額 ≥ 量 10%", [r for r in cand if r["sc"] >= 3 and r["ml"] < 10])
+    (ROOT / "data" / "research" / "lu_short.json").write_text(json.dumps(out, ensure_ascii=False, default=float), encoding="utf-8")
+    # 明細
+    rep = ROOT / "data" / "research" / "reports"
+    rep.mkdir(parents=True, exist_ok=True)
+    import csv
+    with (rep / "lu_short_trades.csv").open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["漲停日", "放空日", "代號", "主鎖", "主鎖佔買超", "集中分", "開高%", "收黑K", "開→收%", "碰停損", "收盤鎖漲停", "損益%（扣成本）",
+                    "融券賣出佔量%", "借券賣出佔量%", "新增空單佔量%", "融券餘額佔量%", "隔天暫停融券"])
+        for r in cand:
+            w.writerow([r["d"], r["n1"], r["c"], r["main"], r["top1"], r["sc"], r["gap"], int(r["black"]), r["o2c"], int(r["hit"]), int(r["lockc"]),
+                        r["pnl"], r["ms"], r["bs"], r["short"], r["ml"], int(r["suspM"])])
+    # 圖：權益曲線（現行 vs 最好的券因子版 vs 加權）、回撤、逐年
+    try:
+        import datetime as dt
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from bt import report as R
+        R._font() if hasattr(R, "_font") else None
+        X = [dt.date.fromisoformat(d) for d in days]
+        tw = G["TW"][[G["di"][d] for d in days]]
+        fig, ax = plt.subplots(3, 1, figsize=(10, 9), gridspec_kw={"height_ratios": [3, 1.3, 1.5]})
+        ax[0].plot(X, eqb, color="#1f6feb", lw=1.6, label="漲停隔日黑K（現行候選，每天等權）")
+        ax[0].plot(X, tw / tw[0], color="#8b949e", lw=1.2, label="加權指數（不含息）")
+        ax[0].set_yscale("log"); ax[0].legend(loc="upper left"); ax[0].set_title("漲停隔日黑K × 券差：權益曲線（起點＝1）")
+        pk = np.maximum.accumulate(eqb)
+        ax[1].fill_between(X, (eqb / pk - 1) * 100, 0, color="#d1242f", alpha=.4); ax[1].set_title(f"回撤（最大 {base_dd['mdd']}%）")
+        yr = {}
+        for d, x in zip(days, vb):
+            yr.setdefault(d[:4], []).append(x)
+        ys = sorted(yr)
+        vals = [(np.prod([1 + x for x in yr[y]]) - 1) * 100 for y in ys]
+        ax[2].bar(ys, vals, color=["#1a7f37" if v >= 0 else "#d1242f" for v in vals]); ax[2].set_title("逐年報酬")
+        for i, v in enumerate(vals):
+            ax[2].text(i, v, f"{v:+.0f}%", ha="center", va="bottom" if v >= 0 else "top", fontsize=8)
+        fig.tight_layout()
+        (ROOT / "docs" / "research" / "img").mkdir(parents=True, exist_ok=True)
+        fig.savefig(ROOT / "docs" / "research" / "img" / "lu_short.png", dpi=110)
+        out["yearly"] = dict(zip(ys, [round(v, 1) for v in vals]))
+    except Exception as e:  # noqa: BLE001
+        print("畫圖失敗", repr(e), flush=True)
+    (ROOT / "data" / "research" / "lu_short.json").write_text(json.dumps(out, ensure_ascii=False, default=float), encoding="utf-8")
+    md(out)
+    print(json.dumps({k: out[k] for k in ("n_all", "n_cand", "base", "base_daily", "bars")}, ensure_ascii=False), flush=True)
+
+
+def md(o):
+    f = lambda x, n=2: "—" if x is None else f"{x:+.{n}f}"  # noqa: E731
+    L = ["# 漲停隔日黑K × 券差／借券研究（lu_short）", "", "> 程式 `scripts/research_lu_short.py study`；資料 2022 起（上市 TWT93U／TWT92U、上櫃 sbl、富邦分點、還原日線、5 分 K）", "",
+         "## 1. 結論", "", "（待補）", "", "## 2. 關鍵數值（現行黑K候選）", "",
+         "| 段 | 筆數 | 每筆（扣 0.23%） | 勝率 | 平均開高 | 收黑K | 開→收 | 碰停損 | 收盤鎖漲停 |", "|---|---|---|---|---|---|---|---|---|"]
+    for k, lab in (("all", "全期"), ("IS", "樣本內 2022-24"), ("OOS", "樣本外 2025+")):
+        x = o["base"][k]
+        if x.get("n"):
+            L.append(f"| {lab} | {x['n']} | {f(x['avg'])}% | {x['win']}% | {f(x['gap'])}% | {x['black']}% | {f(x['o2c'])}% | {x['hit']}% | {x['lockc']}% |")
+    bd = o["base_daily"]
+    L += ["", f"- 每天候選等權（資金 1）：夏普 {bd['sharpe']}、年化 {bd['ann']}%、最大回撤 {bd['mdd']}%、有交易 {bd['days']} 天",
+          f"- 逐年：" + "、".join(f"{y} {v:+.0f}%" for y, v in (o.get("yearly") or {}).items()), "",
+          "![權益曲線](img/lu_short.png)", "", "- 逐筆明細：`data/research/reports/lu_short_trades.csv`", "",
+          "## 3. 使用者假設：漲停日新增空單佔量越大 → 隔天開越高、黑K 越大根", "",
+          "新增空單佔量＝漲停日（融券賣出＋借券賣出）÷ 當天成交量。全部鎖漲停（成交 ≥ 1 億、有分點）樣本；切點用樣本內（2022-24）五分位。", ""]
+    names = {"short": "新增空單佔量%（融券＋借券賣出 ÷ 量）", "ms": "融券賣出佔量%", "bs": "借券賣出佔量%", "ml": "融券餘額佔量%", "bl": "借券餘額 ÷ 20 日均量%", "cap": "次日可借券賣出限額 ÷ 量%"}
+    for key, v in o["hyp"].items():
+        L += [f"### {names[key]}（順位相關：開高 {v['rho_gap']}、開→收 {v['rho_o2c']}、收→收 {v['rho_c2c']}）", "",
+              "| 分組 | 段 | 筆數 | 平均開高 | 收黑K | 開→收 | 黑K 平均實體 | 放空每筆 |", "|---|---|---|---|---|---|---|---|"]
+        for q in v["q"]:
+            for k, lab in (("IS", "樣本內"), ("OOS", "樣本外")):
+                x = q[k]
+                if x.get("n"):
+                    L.append(f"| {q['lab']} | {lab} | {x['n']} | {f(x['gap'])}% | {x['black']}% | {f(x['o2c'])}% | {f(x['blackBody'])}% | {f(x['avg'])}% |")
+        L.append("")
+    L += ["### 隔天暫停融券賣出（停券）", "", "| 組 | 段 | 筆數 | 平均開高 | 收黑K | 開→收 |", "|---|---|---|---|---|---|"]
+    for g, v in o["susp_all"].items():
+        for k, lab in (("IS", "樣本內"), ("OOS", "樣本外")):
+            x = v[k]
+            if x.get("n"):
+                L.append(f"| {g} | {lab} | {x['n']} | {f(x['gap'])}% | {x['black']}% | {f(x['o2c'])}% |")
+    b = o["bars"]
+    L += ["", "## 4. 停損買不到、變券差的比例（5 分 K，前一天成交前 50 名的前日漲停、開高 2～5%）", "",
+          "| 停損（昨收 +） | 事件 | 碰到 | 那根就鎖漲停（買不到） | 而且收盤鎖漲停（真券差） | 停損滑價（平均） |", "|---|---|---|---|---|---|"]
+    for stp in ("650", "750", "850"):
+        x = b[stp]
+        L.append(f"| {int(stp) / 100:g}% | {x['n']} | {x['hit']} | {x['unf']} | {x['true']} | {x['slip']}% |")
+    c = b["cand"]
+    L += ["", f"- 其中符合黑K候選（主鎖 ≥ 60%、非外資）{c['n']} 筆：碰停損 {c['hit']}、買不到 {c['unf']}、真券差 {c['true']}、收盤鎖漲停 {c['lockEnd']}", "",
+          "## 5. 10 個優化點（全部實測，每項只改一個條件）", "",
+          "| 版本 | 筆數 | 每筆 | 勝率 | 樣本內每筆 | 樣本外每筆 | 每日夏普 | 年化 | DD |", "|---|---|---|---|---|---|---|---|---|"]
+    for k, v in o["opt"].items():
+        a, i, s_, d = v["all"], v["IS"], v["OOS"], v["daily"]
+        if a.get("n"):
+            L.append(f"| {k} | {a['n']} | {f(a['avg'])}% | {a['win']}% | {f(i.get('avg'))}% | {f(s_.get('avg'))}% | {d['sharpe']} | {d['ann']}% | {d['mdd']}% |")
+    L += ["", "## 6. 破壞與重建", "", "（待補）", "", "## 7. 十輪交易實務攻防＋SOP", "", "（待補）", ""]
+    (ROOT / "docs" / "research" / "lu_short.md").write_text("\n".join(L), encoding="utf-8")
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "probe"
     arg = dict(zip(sys.argv[2::2], sys.argv[3::2]))
@@ -178,3 +525,5 @@ if __name__ == "__main__":
         probe()
     elif mode == "fetch":
         fetch(float(arg.get("--minutes", 280)), arg.get("--start", "2022-01-03"))
+    elif mode == "study":
+        study()
