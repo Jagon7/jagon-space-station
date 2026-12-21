@@ -89,6 +89,9 @@ def score(name, sig):
     return s
 
 
+BENCH: dict = {}   # 0050 含息曲線（畫圖用；main 算好後填）
+
+
 def run(p, cost_mult=1.0, seed=None):
     sig = signal(p)
     sc = score(p["score"], sig)
@@ -98,8 +101,11 @@ def run(p, cost_mult=1.0, seed=None):
         with np.errstate(invalid="ignore"):
             gate = np.nan_to_num(G["TW"] > F["tw_ma60"], nan=False).astype(bool)
     # sw_sim 的 gate／sig 是「第 t 天收盤決定」；entry=close → 第 t 天收盤買
-    return N.sw_sim(sig, sc, H=p["H"], N=p["N"], cost_mult=cost_mult, start=SPEC.start, seed=seed, stop=p.get("stop") or None,
-                    gate=gate, entry=p.get("entry", "close"), exit=p.get("exit", "open"))
+    r = N.sw_sim(sig, sc, H=p["H"], N=p["N"], cost_mult=cost_mult, start=SPEC.start, seed=seed, stop=p.get("stop") or None,
+                 gate=gate, entry=p.get("entry", "close"), exit=p.get("exit", "open"))
+    if BENCH:
+        r.extra = {**(r.extra or {}), "curves": dict(BENCH)}
+    return r
 
 
 BASE = {"N": 5, "score": "zvol", "H": 10, "stop": 0, "gate": 0, "zmin": 1, "r5max": 0, "vmin": 5e7, "entry": "close", "exit": "open"}
@@ -191,6 +197,9 @@ def main():
     var("8 昨日成交 ≥ 3 億（現行 > 5000 萬）", vmin=3e8)
     var("9 隔天開盤買（不在 T 日收盤買）", entry="open")
     var("10 第 10 天收盤賣（不等第 11 天開盤）", exit="close")
+    # 建議版：樣本內挑出的 5 檔＋放量Z≥2＋大盤濾網（看過單項結果才組合 → 事後組合，報告寫明）
+    FINAL = {**P, "zmin": 2, "gate": 1}
+    P = FINAL
     base = run(P)
     # 十輪攻防數字
     F = N.feats()
@@ -249,6 +258,7 @@ def main():
         print("0050 壞價（已剔除）", bad, flush=True)
         b50 = dict(zip(ds, v))
         bc["0050（還原含息）"] = b50
+        BENCH["0050（還原含息）"] = b50
     if b50:
         base.extra["curves"] = {"0050（還原含息）": b50}
     bstat = {k: {"all": W._stats(v), "IS": W._stats(v, None, SPEC.is_end), "OOS": W._stats(v, "2020-01-01")} for k, v in bc.items()}
@@ -265,7 +275,7 @@ def main():
         md.append(f"| {r['p']['N']} 檔・{SNAME[r['p']['score']]} | 樣本內 | {row(r['IS'])} |")
         md.append(f"| 〃 | 樣本外 | {row(r['OOS'])} |")
     md += ["", "## 對比：分散版（10／20 格）、0050 含息", "", hdr]
-    for nm, v in [("集中版（挑出的）", best)] + [(f"分散 {n} 格", div[n]) for n in div]:
+    for nm, v in [("建議版（5 檔＋放量Z≥2＋大盤濾網）", opt["組合A 放量Z≥2＋大盤濾網（5 檔）"]), ("集中版（樣本內挑出）", best)] + [(f"分散 {n} 格", div[n]) for n in div]:
         for s, sl in (("all", "全期"), ("IS", "樣本內"), ("OOS", "樣本外")):
             md.append(f"| {nm} | {sl} | {row(v[s])} |")
     for k, v in bstat.items():
@@ -273,7 +283,7 @@ def main():
             x = v[s]
             if x:
                 md.append(f"| {k} | {sl} | {f2(x['ann'], 1)}% | {f2(x['sharpe'])} | {f2(x['mdd'], 1)}% | — | — | — |")
-    md += ["", "## 10 個優化點（全部實測，從挑出的版本改一個條件）", "", hdr]
+    md += ["", "## 10 個優化點（全部實測，從樣本內挑出的 5 檔・昨日成交版改一個條件）", "", hdr]
     for k, v in opt.items():
         md.append(f"| {k} | 樣本內 | {row(v['IS'])} |")
         md.append(f"| 〃 | 樣本外 | {row(v['OOS'])} |")
@@ -290,6 +300,7 @@ def main():
     cases += [f"最差：{x['code']} {x['in']} 買、{x['out']} 賣（{x.get('why', '')}），{x['ret'] * 100:+.1f}%" for x in tr[:5]]
     texts = {"conclusion": "（待補）", "opt": [("見下方「10 個優化點」表（全部實測）", "")], "app": "（待補）", "cases": cases,
              "extra_md": "\n".join(x for x in md if x is not None)}
+    SPEC.params = dict(FINAL)
     N.main_for(SPEC, run, texts, N.data_check_px, "只有現在還掛牌的股票（沒有下市股資料）→ 有存活者偏差", walk=False)
 
 
