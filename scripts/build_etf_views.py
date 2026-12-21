@@ -19,6 +19,7 @@ DATA_DIR = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data")) / "etf"
 OUT_DIR = ROOT / "public" / "data" / "etf"
 ACTIVE_EVENTS = 20
 FLOW_DAYS = 5
+MATRIX_DAYS = 20
 
 
 def read_json(path: Path, default):
@@ -156,6 +157,43 @@ def build():
                     holders.setdefault(code, []).append([idx, 0, 0, 0, -ps])
             rows.sort(key=lambda r: -abs(r[5] or 0))
             changes.append([idx, rows])
+
+    # ── 每檔 ETF 近 MATRIX_DAYS 份持股的逐份異動（股票 × 日期矩陣，2026-12-21 使用者要求）──
+    mdir = OUT_DIR / "matrix"
+    mdir.mkdir(parents=True, exist_ok=True)
+    for f in mdir.glob("*.json"):
+        f.unlink()
+    for d in docs:
+        snaps = d["snapshots"]
+        pairs = list(zip(snaps, snaps[1:]))[-MATRIX_DAYS:][::-1]   # 新到舊
+        if not pairs:
+            continue
+        cur = {h[0]: h for h in snaps[-1]["h"]}
+        codes = list(cur)
+        for prev, curr in pairs:
+            for r in diff_rows(prev, curr):
+                if r[0] not in cur and r[0] not in codes:
+                    codes.append(r[0])
+        diffs = [{r[0]: r for r in diff_rows(prev, curr)} for prev, curr in pairs]
+        rows = []
+        for code in codes:
+            cells = []
+            for (prev, curr), dm in zip(pairs, diffs):
+                r = dm.get(code)
+                if not r:
+                    cells.append(None)
+                    continue
+                _, name, ps, cs, pw, cw = r
+                close = prices.close(code, curr["date"]) if is_tw(code) else None
+                cells.append([cs - ps, round_or_none((cs - ps) * close / 1e8 if close else None, 3),
+                              round_or_none((cs - ps) / ps * 100 if ps else None, 2)])
+            if not any(cells) and code not in cur:
+                continue
+            h = cur.get(code)
+            nm = stock_name(code, (h or [None, code])[1] if h else next((dm[code][1] for dm in diffs if code in dm), code))
+            rows.append([code, nm, h[2] if h else 0, h[3] if h else None, cells])
+        write_json(f"matrix/{d['code']}.json", {"code": d["code"], "name": d["name"], "kind": d["kind"],
+                                               "dates": [c["date"] for _, c in pairs], "prev": [p["date"] for p, _ in pairs], "rows": rows})
 
     close_map = {c: prices.close(c) for c in names if is_tw(c)}
     write_json("core.json", {
