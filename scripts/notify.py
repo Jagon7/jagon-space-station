@@ -687,16 +687,23 @@ def strategy_alert(dry: bool, force: bool = False) -> int:
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     s1, s2 = st["s1"], st["s2"]
     m = Msg(("【預覽】" if force else "") + "📈 十日波段策略", f"{md(nxt)} 進場名單・{md(asof)} 收盤資料", accent="#4f8cff", url=f"{SITE}/strategy/", button="開啟策略頁")
-    m.section("出量做多", f"{len(s1['picks'])} 檔")
-    if s1["picks"]:
-        m.cols("收盤", "近 5 日")
-    for p in s1["picks"][:12]:
-        m.stock(p["name"], p["code"], f"{p['close']:g}", f"{p['ret5']:+.1f}%", color=sign_tone(p["ret5"]),
-                sub=f"放量Z {p['zvol']:.1f}・{p['days']}/5 日放量・量穩Z {p['tz']:.2f}")
-    if len(s1["picks"]) > 12:
-        m.note(f"還有 {len(s1['picks']) - 12} 檔，見網站")
-    if not s1["picks"]:
-        m.line("沒有符合條件的股票", color=FLAT)
+    fo = st.get("focus") or {}
+    fp, fb = fo.get("picks") or [], fo.get("backup") or []
+    nhold = sum(1 for h in fo.get("holding") or [] if h.get("exitDate", "") > nxt)
+    m.section("十日波段・出量做多（集中版・小量試行）", f"{len(fp)} 檔・持有 {nhold}／{fo.get('n', 5)} 格")
+    m.line("✅ 進場條件：出量做多名單中放量Z ≥ 2、股價 ≥ 10；加權昨收在 60 日線上才買；依昨日成交金額大到小補滿 5 格（每格＝本金 ÷ 5），格子滿了不買；"
+           "收盤前半小時限價買，收盤鎖漲停買不到 → 換下一名；抱 10 個交易日，第 11 天開盤後半小時賣；不設停損", bold=True)
+    if fo.get("why"):
+        m.line(f"今天 0 檔：{fo['why']}", color=FLAT)
+    for p in fp:
+        m.plan(p["name"], p["code"], "做多 1 格（本金 ÷ 5）", f"{md(nxt)} 13:00～13:25", f"昨收 {p['close']:g} 附近（收盤漲停買不到就換下一名）",
+               (f"{md(p['exitDate'])} 09:00～09:30" if p.get("exitDate") else "第 11 天開盤後半小時"), "市價賣（出場前一天會提醒）", "不設停損",
+               why=f"昨日成交 {p['valueYi']:g} 億・放量Z {p['zvol']:.1f}・{p['days']}/5 日放量・近 5 日 {p['ret5']:+.1f}%", color="#2563EB")
+    if fb:
+        m.note("候補（前面收盤漲停買不到才依序遞補）：" + "、".join(f"{p['name']}{p['code']}（{p['valueYi']:g} 億）" for p in fb))
+    g = fo.get("gate") or {}
+    if g.get("twii") and g.get("ma60"):
+        m.note(f"加權昨收 {g['twii']:,.0f}・60 日線 {g['ma60']:,.0f}（{'線上' if g.get('ok') else '線下 → 不買'}）")
     m.section("輿情籌碼", f"{len(s2['picks'])} 檔")
     if s2["picks"]:
         m.cols("收盤", "籌碼Z")
@@ -705,7 +712,13 @@ def strategy_alert(dry: bool, force: bool = False) -> int:
         m.stock(p["name"], p["code"], f"{p['close']:g}", f"{p['chipZ']:.2f}", color="#D97706", sub=news)
     if not s2["picks"]:
         m.line("沒有符合條件的股票", color=FLAT)
-    ex = [h for s in (s1, s2) for h in s["holding"] if h.get("exitDate") == nxt and h.get("ret") is not None]
+    old1 = [h for h in s1["holding"] if h["date"] < "2026-12-22"]   # 改集中版前推過的舊出量做多，出場照樣提醒
+    seen = set()
+    ex = []
+    for h in [*(st.get("focus") or {}).get("holding", []), *old1, *s2["holding"]]:
+        if h.get("exitDate") == nxt and h.get("ret") is not None and (h["code"], h["date"]) not in seen:
+            seen.add((h["code"], h["date"]))
+            ex.append(h)
     if ex:
         m.section(f"⏰ {md(nxt)} 開盤出場", f"{len(ex)} 檔")
         m.cols("進場日", "目前報酬")
@@ -713,7 +726,7 @@ def strategy_alert(dry: bool, force: bool = False) -> int:
             m.stock(h["name"], h["code"], md(h["date"]), f"{h['ret']:+.1f}%", color=sign_tone(h["ret"]))
         if len(ex) > 15:
             m.note(f"還有 {len(ex) - 15} 檔，見網站")
-    m.note(f"進場：{md(nxt)} 收盤前半小時，收盤鎖漲停不進場；持有 10 個交易日後開盤出場。")
+    m.note(f"進場：{md(nxt)} 收盤前半小時，收盤鎖漲停不進場；持有 10 個交易日後開盤出場。出量做多 2026-12-21 起改集中版（使用者同意小量試行，docs/STRATEGY_SOP.md sw_volsurge_focus）：回測夏普 1.09、每筆 +1.39%、DD −37.1%")
     text = m.text()
     print(text)
     if force:

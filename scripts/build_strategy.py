@@ -10,6 +10,10 @@
    市場量穩Z＝時間量穩Z 在全市場（昨日成交金額 > 5000 萬）的標準化；兩者都 ≥ 1
    五日報酬 > 0、昨日成交金額 > 5000 萬、近 10 日沒有處置、T 日收盤不是漲停
    成交金額一律扣掉當天的鉅額交易（data/strategy/block.json）
+①' 出量做多集中版（sw_volsurge_focus，2026-12-21 使用者同意小量試行；docs/STRATEGY_SOP.md）→ strategy.json 的 focus
+   ① 的名單中只留放量Z ≥ 2、昨收 ≥ 10 元；加權指數昨收在 60 日線下 → 當天 0 檔
+   依昨日成交金額（扣鉅額）大到小補滿 5 格（每格＝本金 ÷ 5），同時最多持有 5 檔；格子滿了不買；T 日收盤漲停買不到換下一名
+   T 日收盤前半小時買、第 11 天開盤後半小時賣、不停損
 ② 輿情籌碼（公開資料代理版）
    籌碼好：近 20 日（T-21～T-2）「散戶賣超」強度高於全市場均值＋1 個標準差
            原策略用券商分點分類的散戶淨賣超；公開資料沒有分點分類，這裡用「三大法人淨買超 ＝ 散戶與其他人淨賣超」代理，
@@ -29,6 +33,7 @@ STOCK = re.compile(r"[1-9]\d{3}")
 TPE = timezone(timedelta(hours=8))
 COST = 0.00357  # 手續費＋證交稅 35.7bp
 HOLD = 10
+FOCUS_N, FOCUS_ZMIN, FOCUS_PMIN = 5, 2.0, 10.0   # 出量做多集中版：5 格、放量Z ≥ 2、股價 ≥ 10
 
 
 def _load(p: Path, default=None):
@@ -77,11 +82,12 @@ def add_trading_days(d: str, n: int, holidays: set) -> str:
 
 def build(data_dir: Path, public_dir: Path):
     files = sorted((data_dir / "daily").glob("20*.json"))
-    days = []
+    days, ixs = [], []
     for f in files:
         doc = _load(f, {})
         if doc.get("q"):
             days.append((doc.get("date", f.stem), doc["q"]))
+            ixs.append((doc.get("ix") or [None])[0])
     if len(days) < 90:
         print("策略：行情資料不足 90 天，略過")
         return
@@ -271,6 +277,67 @@ def build(data_dir: Path, public_dir: Path):
 
     s1_start = 85
     s1_hist, s1_hold, s1_stats = track(s1_at, s1_start)
+
+    # ---------------------------------------------------------------- ①' 出量做多集中版（5 格）
+    def gate_at(i):
+        """加權指數第 i-1 天（昨收）在 60 日線上 → (True/False/None, 昨收, 60 日線)"""
+        w = ixs[i - 60: i] if i >= 60 else []
+        if len(w) < 60 or any(x is None for x in w):
+            return None, ixs[i - 1] if i >= 1 else None, None
+        ma = _mean(w)
+        return w[-1] >= ma, w[-1], round(ma, 2)
+
+    def focus_cands(i):
+        return sorted([p for p in s1_at(i) if p["zvol"] >= FOCUS_ZMIN and p["close"] >= FOCUS_PMIN],
+                      key=lambda x: -(x["valueYi"] or 0))
+
+    fhist, fhold, slots = [], [], []   # slots：持有中的（進場索引, 代號）
+    for i in range(s1_start, n):
+        slots = [(k, c) for k, c in slots if k + HOLD > i]   # 第 k+HOLD 天開盤已賣，格子空出來
+        g, _, _ = gate_at(i)
+        if g is False:
+            continue
+        for p in focus_cands(i):
+            if len(slots) >= FOCUS_N:
+                break
+            c = p["code"]
+            if any(c == x for _, x in slots):
+                continue
+            e = close[c][i]
+            if not e or (close[c][i - 1] and e >= limit_up(close[c][i - 1]) - 1e-6 and (chg[c][i] or 0) > 0):
+                continue   # 收盤漲停買不到 → 換下一名
+            slots.append((i, c))
+            rec = {"date": dates[i], "code": c, "name": p["name"], "entry": e, "valueYi": p["valueYi"], "zvol": p["zvol"]}
+            j = i + HOLD
+            if j < n and opn[c][j]:
+                rec.update({"exitDate": dates[j], "exit": opn[c][j], "ret": round((opn[c][j] / e - 1 - COST) * 100, 2)})
+                fhist.append(rec)
+            else:
+                last = close[c][n - 1]
+                rec.update({"exitDate": add_trading_days(dates[i], HOLD, holidays), "last": last,
+                            "ret": round((last / e - 1) * 100, 2) if last else None, "day": n - 1 - i})
+                fhold.append(rec)
+    live = [(k, c) for k, c in slots if k + HOLD > n]   # T 開盤到期的會先賣，格子算空
+    g, twc, twma = gate_at(n)
+    cands = focus_cands(n)
+    held = {c for _, c in live}
+    cands = [p for p in cands if p["code"] not in held]
+    free = max(0, FOCUS_N - len(live))
+    why = None
+    if g is False:
+        why = f"加權指數昨收 {twc:,.0f} 在 60 日線 {twma:,.0f} 之下 → 今天不買"
+    elif not cands:
+        why = "出量做多名單裡沒有放量Z ≥ 2、股價 ≥ 10 元的股票"
+    elif not free:
+        why = f"5 格都滿了（持有 {len(live)} 檔）→ 不買新的"
+    picks = [] if why else [{**p, "exitDate": add_trading_days(date_of(n), HOLD, holidays)} for p in cands[:free]]
+    backup = [] if why else cands[free:free + 3]
+    frs = [h["ret"] for h in fhist]
+    focus = {"n": FOCUS_N, "zmin": FOCUS_ZMIN, "gate": {"ok": g, "twii": twc, "ma60": twma}, "free": free, "why": why,
+             "picks": picks, "backup": backup, "holding": sorted(fhold, key=lambda h: h["date"], reverse=True),
+             "history": sorted(fhist, key=lambda h: h["date"], reverse=True)[:200],
+             "stats": {"n": len(frs), "avg": round(_mean(frs), 2) if frs else None,
+                       "win": round(sum(1 for r in frs if r > 0) / len(frs) * 100, 1) if frs else None, "from": dates[s1_start]}}
     s2_start = max(22, (first_news or n) + 7)
     s2_hist, s2_hold, s2_stats = track(s2_at, s2_start) if s2_start < n else ([], [], {"n": 0})
     out = {
@@ -278,7 +345,9 @@ def build(data_dir: Path, public_dir: Path):
         "newsFrom": dates[first_news] if first_news is not None else None,
         "s1": {"picks": s1_at(n), "holding": s1_hold, "history": s1_hist[:200], "stats": s1_stats},
         "s2": {"picks": s2_at(n), "holding": s2_hold, "history": s2_hist[:200], "stats": s2_stats},
+        "focus": focus,
     }
     (public_dir / "strategy.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"波段策略：{dates[-1]} → {out['next']}，出量做多 {len(out['s1']['picks'])} 檔（持有 {len(s1_hold)}）、"
-          f"輿情籌碼 {len(out['s2']['picks'])} 檔（持有 {len(s2_hold)}）→ public/data/strategy.json")
+          f"輿情籌碼 {len(out['s2']['picks'])} 檔（持有 {len(s2_hold)}）、集中版 {len(focus['picks'])} 檔（持有 {len(fhold)}／{FOCUS_N}"
+          + (f"；{focus['why']}" if focus['why'] else "") + "）→ public/data/strategy.json")
