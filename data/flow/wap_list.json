@@ -1,5 +1,5 @@
 {
- "updatedAt": "2026-12-21T11:30+08:00",
+ "updatedAt": "2026-12-21T22:01+08:00",
  "note": "疑似投信連續賣（盤中參考名單，scripts/wap_live.py）：11:30 用 09:00～11:30 的 5 分鐘主動買賣失衡 t 值 ≤ −4.76、最多 5 檔。list[].trust＝投信當天買賣超（張）、trustPct＝÷ 當天成交張數 %、trustNext／trustNextPct＝下一個交易日；收盤後補（data/insti）。只當參考，不是交易訊號；順勢放空到收盤回測每筆 −0.4%（扣成本），不要追",
  "th": -4.76,
  "days": [
@@ -21,7 +21,10 @@
      "px": 54.1,
      "chg": -0.91,
      "trust": -212746,
-     "trustPct": -60.9
+     "trustPct": -60.9,
+     "trustNext": -127973,
+     "trustNextPct": -53.5,
+     "nextDate": "2026-12-21"
     },
     {
      "code": "2618",
@@ -34,7 +37,10 @@
      "px": 45.25,
      "chg": -0.76,
      "trust": -32353,
-     "trustPct": -57.2
+     "trustPct": -57.2,
+     "trustNext": -24333,
+     "trustNextPct": -31.2,
+     "nextDate": "2026-12-21"
     },
     {
      "code": "6223",
@@ -47,7 +53,10 @@
      "px": 3745.0,
      "chg": -9.97,
      "trust": -170,
-     "trustPct": -11.1
+     "trustPct": -11.1,
+     "trustNext": -204,
+     "trustNextPct": -8.9,
+     "nextDate": "2026-12-21"
     },
     {
      "code": "6213",
@@ -60,7 +69,10 @@
      "px": 472.0,
      "chg": -8.7,
      "trust": 5357,
-     "trustPct": 13.6
+     "trustPct": 13.6,
+     "trustNext": 2856,
+     "trustNextPct": 12.4,
+     "nextDate": "2026-12-21"
     },
     {
      "code": "6672",
@@ -73,7 +85,10 @@
      "px": 370.5,
      "chg": -1.72,
      "trust": 0,
-     "trustPct": 0.0
+     "trustPct": 0.0,
+     "trustNext": 0,
+     "trustNextPct": 0.0,
+     "nextDate": "2026-12-21"
     }
    ]
   },
@@ -93,7 +108,9 @@
      "buy": 48.95,
      "sell": 62.37,
      "px": 201.0,
-     "chg": 2.03
+     "chg": 2.03,
+     "trust": -28485,
+     "trustPct": -31.6
     },
     {
      "code": "2412",
@@ -104,7 +121,9 @@
      "buy": 3.73,
      "sell": 5.74,
      "px": 172.5,
-     "chg": 0.0
+     "chg": 0.0,
+     "trust": 432,
+     "trustPct": 3.3
     }
    ]
   }
