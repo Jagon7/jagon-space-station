@@ -726,7 +726,7 @@ def strategy_alert(dry: bool, force: bool = False) -> int:
             m.stock(h["name"], h["code"], md(h["date"]), f"{h['ret']:+.1f}%", color=sign_tone(h["ret"]))
         if len(ex) > 15:
             m.note(f"還有 {len(ex) - 15} 檔，見網站")
-    m.note(f"進場：{md(nxt)} 收盤前半小時，收盤鎖漲停不進場；持有 10 個交易日後開盤出場。出量做多 2026-12-22 起改 10 檔版（使用者 12-21 選定小量試行，docs/STRATEGY_SOP.md sw_volsurge_focus）：回測夏普 0.93、每筆 +1.21%、年化 +20.3%、DD −40.0%")
+    m.note(f"進場：{md(nxt)} 收盤前半小時，收盤鎖漲停不進場；持有 10 個交易日後開盤出場。出量做多 2026-12-22 起改 10 檔版（使用者 12-21 選定小量試行，docs/STRATEGY_SOP.md sw_volsurge_focus）：回測夏普 1.08、每筆 +1.18%、年化 +19.9%、DD −25.9%（registry live 欄、STRATEGY_SOP 結論的 10 檔版）")
     text = m.text()
     print(text)
     if force:
