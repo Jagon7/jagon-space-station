@@ -127,6 +127,51 @@ def _rally_day(th: float = 0.015) -> np.ndarray:
     return np.nan_to_num(twr >= th, nan=False).astype(bool)
 
 
+def _rev_yoy() -> dict:
+    """{營收月份: {代號: 年增率}}；revenue_hist（2011-01～2023-08）＋ data/fund/revenue（2023-09 起）（同 research_ideas_20261215.revenue_yoy）"""
+    if "YOY" in G:
+        return G["YOY"]
+    rev = {}
+    p = N.P.DATA / "research" / "revenue_hist.json"
+    if p.exists():
+        rev.update(json.loads(p.read_text(encoding="utf-8")))
+    for fp in sorted((N.P.DATA / "fund" / "revenue").glob("20*.json")):
+        doc = json.loads(fp.read_text(encoding="utf-8"))
+        rev[fp.stem] = {c: [v[3], v[4]] for c, v in doc.items() if isinstance(v, list) and len(v) > 4}
+    G["YOY"] = {m: {c: v[0] / v[1] - 1 for c, v in d.items() if v and v[0] and v[1] and v[1] > 0} for m, d in rev.items()}
+    return G["YOY"]
+
+
+def _ev_rev_collapse(th: float = -0.20) -> np.ndarray:
+    """營收月份 m 年增 ≤ th、前一個月年增 > 0（由正轉大幅衰退）。
+    事件日＝m+1 月 10 日（含）以後第一個交易日（法定公布截止日，收盤時全部公司都已公布；很多公司更早公布 → 偏晚、偏保守）"""
+    days, ci = G["days"], {c: j for j, c in enumerate(G["codes"])}
+    yoy = _rev_yoy()
+    E = np.zeros(G["C"].shape, bool)
+    for m in sorted(yoy):
+        y, mm = int(m[:4]), int(m[5:7])
+        py, pm = (y, mm - 1) if mm > 1 else (y - 1, 12)
+        ny, nm = (y, mm + 1) if mm < 12 else (y + 1, 1)
+        d0 = f"{ny}-{nm:02d}-10"
+        t = next((i for i, d in enumerate(days) if d >= d0), None)
+        if t is None or days[t][:7] != d0[:7]:
+            continue
+        prev = yoy.get(f"{py}-{pm:02d}", {})
+        for c, x in yoy[m].items():
+            j = ci.get(c)
+            if j is not None and x <= th and prev.get(c, -1) > 0:
+                E[t, j] = True
+    return E
+
+
+def _ev_margin_call() -> np.ndarray:
+    """融資斷頭：融資餘額 3 天減 ≥ 10%、還原價 3 天跌 ≥ 10%、3 天前融資 ≥ 500 張（融資餘額 t 晚上公布 → 最快 t+1 開盤）"""
+    M, A = margin_bal(), G["A"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        m3 = _shift(M, 3)
+        return (M / m3 - 1 <= -0.10) & (A / _shift(A, 3) - 1 <= -0.10) & (m3 >= 500)
+
+
 def _events() -> dict:
     F = N.feats()
     O, C, V, REF = G["O"], G["C"], G["V"], G["REF"]
@@ -160,6 +205,9 @@ def _events() -> dict:
             # 停損、追繳的人已經賣完、量縮到一半以下＝沒人再賣 → 之後會不會止跌；若仍續弱，就是資訊性下跌不是流動性
             "quiet_near_low": ("量縮貼近低點：量 ≤ 0.5 倍 20 日均量、收盤在 60 日新低 5% 內但今天沒創低（賣壓耗盡）",
                                lambda: (V <= 0.5 * F["v20p"]) & (G["A"] <= N.P.rmin(G["A"], 60) * 1.05) & (G["A"] > N.P.rmin(G["A"], 60) + 1e-9)),
+            # 2026-12-22：被迫賣（融資斷頭＝流動性，應該彈回）vs 有資訊的賣（營收由正轉大幅衰退＝重新定價，應該續弱）
+            "margin_call": ("融資斷頭：融資餘額 3 天減 ≥ 10%、股價 3 天跌 ≥ 10%、3 天前融資 ≥ 500 張", _ev_margin_call),
+            "rev_collapse": ("營收由正轉大幅衰退：單月年增 ≤ −20%、前一個月年增 > 0（公布截止日 10 日收盤後）", _ev_rev_collapse),
         }
 
 
