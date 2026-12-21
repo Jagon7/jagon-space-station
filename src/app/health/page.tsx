@@ -85,11 +85,16 @@ function buildRows() {
     ["announcements.json", "重大訊息"], ["sfb-cb.json", "CB 申報案件"],
   ];
   for (const [file, name] of daily) {
-    const d = read<{ date?: string; data?: unknown }>(file);
+    const d = read<{ date?: string; data?: unknown; blocked?: { reason?: string; since?: string; lastOk?: string; checkedAt?: string } | null }>(file);
     const items = d?.data;
     const count = Array.isArray(items) ? items.length : items && typeof items === "object" ? Object.keys(items).length : null;
     const l = lag(d?.date ?? null);
-    push({ level: byLag(l, 0, 1), item: "每日", name, date: d?.date ?? null, lag: l, count, note: lagNote(l, 0) });
+    // 來源被擋時（營運寫 blocked，例：CB 申報案件 2026-12-21 起保留舊資料）：維持「留意」，說明原因與最後成功／最近檢查時間
+    const b = d?.blocked;
+    const t = (x?: string) => (x ? x.slice(0, 16).replace("T", " ") : "不知道");
+    push(b
+      ? { level: "warn", item: "每日", name, date: d?.date ?? null, lag: l, count, note: `${b.reason ?? "來源被擋"}；最後成功 ${t(b.lastOk)}、最近檢查 ${t(b.checkedAt)}（保留舊資料）` }
+      : { level: byLag(l, 0, 1), item: "每日", name, date: d?.date ?? null, lag: l, count, note: lagNote(l, 0) });
   }
 
   // ── 每日全市場行情（氣氛評估／隔日追蹤／券差偵察） ──
