@@ -175,6 +175,10 @@ def main():
         opt[label] = {"IS": stats(r, SPEC.start, SPEC.is_end), "OOS": stats(r, "2020-01-01"), "all": stats(r)}
     for n in (3, 4, 5, 10, 20):
         var(f"1 檔數 {n}", N=n)
+    # 事後組合（看過上面單項結果才加，只當參考，不算樣本外）
+    var("組合A 放量Z≥2＋大盤濾網（5 檔）", zmin=2, gate=1)
+    var("組合B 放量Z≥2＋大盤濾網（3 檔）", zmin=2, gate=1, N=3)
+    var("組合C 放量Z≥2＋大盤濾網（10 檔）", zmin=2, gate=1, N=10)
     for s in SCORES:
         var(f"2 排序：{SNAME[s]}", score=s)
     for h in (5, 10, 20):
@@ -233,6 +237,18 @@ def main():
            "drop_top5_avg": float(np.mean(top5)) * 100 if top5 else None, "median": float(np.median(rets)) * 100 if rets else None}
     bc = W.bench_curves(SPEC.start)
     b50 = bc.get("0050（還原含息）")
+    if b50:   # Yahoo 0050 早年 adjclose 有錯價：單日 |報酬| > 11%（0050 不可能）視為壞價，當天報酬記 0
+        ds = sorted(b50)
+        v, bad = [1.0], []
+        for a0, a1 in zip(ds, ds[1:]):
+            r_ = b50[a1] / b50[a0] - 1
+            if abs(r_) > 0.11:
+                bad.append((a1, round(r_ * 100, 1)))
+                r_ = 0.0
+            v.append(v[-1] * (1 + r_))
+        print("0050 壞價（已剔除）", bad, flush=True)
+        b50 = dict(zip(ds, v))
+        bc["0050（還原含息）"] = b50
     if b50:
         base.extra["curves"] = {"0050（還原含息）": b50}
     bstat = {k: {"all": W._stats(v), "IS": W._stats(v, None, SPEC.is_end), "OOS": W._stats(v, "2020-01-01")} for k, v in bc.items()}
