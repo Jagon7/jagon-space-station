@@ -77,5 +77,13 @@
 "momo:signal:28",
 "signal:39",
 "trial:card"
+],
+"2026-12-21": [
+"exit:285",
+"momo:add:21:2",
+"momo:exit:89:2",
+"momo:signal:16",
+"signal:85",
+"trial:card"
 ]
 }
