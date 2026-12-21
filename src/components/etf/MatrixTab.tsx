@@ -2,12 +2,12 @@
 
 import { useMemo, useState } from "react";
 import type { CoreData } from "./data";
-import { fmtSignedLots, isTw, useEtfJson } from "./data";
+import { fmtLots, fmtSignedLots, isTw, useEtfJson } from "./data";
 import { Note } from "@/components/data-ui";
 
 // public/data/etf/matrix/<code>.json（build_etf_views.py）
-// rows：[股票, 名稱, 目前股數, 目前權重, 每份的 [股數增減, 金額(億), 對前一份股數 %] 或 null（沒變）]
-type Cell = [number, number | null, number | null] | null;
+// rows：[股票, 名稱, 目前股數, 目前權重, 每份的 [股數增減, 金額(億), 對前一份股數 %, 異動後剩餘股數] 或 null（沒變）]
+type Cell = [number, number | null, number | null, number?] | null;
 type MatrixData = { code: string; name: string; kind: string; dates: string[]; prev: string[]; rows: [string, string, number, number | null, Cell[]][] };
 
 const tone = (v: number) => (v > 0 ? "text-[#f05252]" : "text-[#22c55e]");
@@ -30,7 +30,7 @@ export default function MatrixTab({ core, etf, setEtf }: { core: CoreData; etf: 
   return (
     <div>
       <Note>
-        選一檔 ETF，看最近每一份持股和前一份比的增減：每格是 張數（海外股為股數）、金額（以當天收盤價估）、占前一份股數的 %。
+        選一檔 ETF，看最近每一份持股和前一份比的增減：每格是 張數（海外股為股數）、金額（以當天收盤價估）、占前一份股數的 %、異動後這檔 ETF 還剩多少張（「餘」）；股票欄下面是最新一份的持有張數與權重。
         紅色＝增加、綠色＝減少、「新增」＝前一份沒有。被動式 ETF 的股數變化包含申購贖回（整份持股同方向一起動），不一定是換股；各投信公告日不同，日期是持股資料日，跟前一份之間若隔好幾天，變化是那幾天合計。
       </Note>
       <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
@@ -66,7 +66,7 @@ export default function MatrixTab({ core, etf, setEtf }: { core: CoreData; etf: 
                 <tr key={c} className="border-b border-[#243247]/60 last:border-0">
                   <td className="sticky left-0 z-10 bg-[#0d1220] px-3 py-2">
                     <span className="font-mono text-[#8b97ab]">{c}</span> <span className="text-slate-200">{name}</span>
-                    <div className="text-[10px] text-[#7c8aa0]">{shares > 0 ? `權重 ${w ?? "—"}%` : "已剔除"}</div>
+                    <div className="text-[10px] text-[#7c8aa0]">{shares > 0 ? `${fmtLots(shares, c).replace(" ", "")}・權重 ${w ?? "—"}%` : "已剔除"}</div>
                   </td>
                   {cells.slice(0, view.n).map((x, i) => (
                     <td key={i} className="px-3 py-2 text-right font-mono leading-tight">
@@ -75,6 +75,7 @@ export default function MatrixTab({ core, etf, setEtf }: { core: CoreData; etf: 
                           <div className={`font-semibold ${tone(x[0])}`}>{fmtSignedLots(x[0], c).replace(" ", "")}</div>
                           <div className={`opacity-80 ${tone(x[0])}`}>{isTw(c) ? yi(x[1]) : "—"}</div>
                           <div className={`opacity-80 ${tone(x[0])}`}>{x[2] == null ? (x[0] > 0 ? "新增" : "") : pc(x[2])}</div>
+                          {x[3] != null && <div className="text-[#8b97ab]">{x[3] > 0 ? `餘 ${fmtLots(x[3], c).replace(" ", "")}` : "已出清"}</div>}
                         </>
                       ) : <span className="text-[#475569]">—</span>}
                     </td>
