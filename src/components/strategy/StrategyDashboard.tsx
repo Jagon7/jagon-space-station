@@ -10,8 +10,9 @@ type Pick1 = { code: string; name: string; mk: string; close: number; valueYi: n
 type Pick2 = { code: string; name: string; mk: string; close: number; valueYi: number | null; chip: number; chipZ: number; news: string[] };
 type Hold = { date: string; code: string; name: string; entry: number; exitDate: string; last?: number; exit?: number; ret: number | null; excess?: number; day?: number };
 type Side<P> = { picks: P[]; holding: Hold[]; history: Hold[]; stats: { n: number; avg: number | null; win: number | null; excess: number | null; from: string | null } };
-type Data = { asof: string; next: string; updatedAt: string; newsFrom: string | null; s1: Side<Pick1>; s2: Side<Pick2> };
-type Tab = "s1" | "s2";
+type Focus = Side<Pick1 & { exitDate: string }> & { n: number; zmin: number; gate: { ok: boolean | null; twii: number | null; ma60: number | null }; free: number; why: string | null; backup: Pick1[] };
+type Data = { asof: string; next: string; updatedAt: string; newsFrom: string | null; s1: Side<Pick1>; s2: Side<Pick2>; focus?: Focus };
+type Tab = "focus" | "s1" | "s2";
 type View = "picks" | "holding" | "history";
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
@@ -25,7 +26,7 @@ const Stock = ({ code, name, mk, star, onStar }: { code: string; name: string; m
   </span>
 );
 
-const TITLE: Record<Tab, string> = { s1: "出量做多（十日波段）", s2: "輿情籌碼（十日波段，優化版）" };
+const TITLE: Record<Tab, string> = { focus: "出量做多・集中版（小量試行）", s1: "出量做多完整名單（參考）", s2: "輿情籌碼（十日波段，優化版）" };
 
 const Card = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="rounded-xl border border-[#243247] bg-[#0d1220] p-5">
@@ -52,7 +53,7 @@ const Bullets = ({ items }: { items: readonly string[] }) => (
   </ul>
 );
 
-function Spec({ tab }: { tab: Tab }) {
+function Spec({ tab }: { tab: "s1" | "s2" }) {
   const s = SPECS[tab];
   const s2 = tab === "s2" ? SPECS.s2 : null;
   return (
@@ -98,10 +99,12 @@ function Spec({ tab }: { tab: Tab }) {
 export default function StrategyDashboard() {
   const { data, error } = useStaticJson<Data>("strategy.json");
   const wl = useWatchlist();
-  const [tab, setTab] = useState<Tab>("s1");
+  const [tab, setTab] = useState<Tab>("focus");
   const [view, setView] = useState<View>("picks");
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
-  const side = data[tab] as Side<Pick1 | Pick2>;
+  const fo = data.focus;
+  const t: Tab = tab === "focus" && !fo ? "s1" : tab;
+  const side = (t === "focus" ? fo : data[t]) as Side<Pick1 | Pick2>;
   const st = side.stats;
   const hold = side.holding;
   const exitTomorrow = hold.filter((h) => h.exitDate === data.next);
@@ -116,6 +119,7 @@ export default function StrategyDashboard() {
     { key: "days", label: "放量天數", align: "right", sort: (p) => p.days, render: (p) => <span className="font-mono text-slate-300">{p.days}/5</span> },
     { key: "tz", label: "量穩 Z（自身／市場）", align: "right", sort: (p) => p.mz, render: (p) => <span className="font-mono text-slate-300">{p.tz}／{p.mz}</span> },
     { key: "ret5", label: "近 5 日", align: "right", sort: (p) => p.ret5, render: (p) => <span className={`font-mono ${tone(p.ret5)}`}>{pct(p.ret5, 1)}</span> },
+    ...(t === "focus" ? [{ key: "exitDate", label: "預計出場", align: "right", render: (p) => <span className="font-mono text-slate-300">{(p as Pick1 & { exitDate?: string }).exitDate ? md((p as Pick1 & { exitDate: string }).exitDate) : "—"}</span> } as Column<Pick1>] : []),
   ];
   const c2: Column<Pick2>[] = [
     { key: "name", label: "股票", render: (p) => <Stock code={p.code} name={p.name} mk={p.mk} {...star(p.code)} /> },
@@ -139,42 +143,61 @@ export default function StrategyDashboard() {
   return (
     <div>
       <div className="flex gap-4 sm:gap-6 border-b border-[#243247] mb-5 overflow-x-auto">
-        {(["s1", "s2"] as const).map((k) => (
+        {((fo ? ["focus", "s1", "s2"] : ["s1", "s2"]) as Tab[]).map((k) => (
           <button key={k} onClick={() => setTab(k)}
-            className={`pb-3 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors ${tab === k ? "border-[#4f8cff] text-white" : "border-transparent text-[#8b97ab] hover:text-slate-300"}`}>
-            {TITLE[k]}<span className="ml-1.5 text-[11px] font-mono text-[#7c8aa0]">{data[k].picks.length}</span>
+            className={`pb-3 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors ${t === k ? "border-[#4f8cff] text-white" : "border-transparent text-[#8b97ab] hover:text-slate-300"}`}>
+            {TITLE[k]}<span className="ml-1.5 text-[11px] font-mono text-[#7c8aa0]">{(k === "focus" ? fo! : data[k]).picks.length}</span>
           </button>
         ))}
       </div>
       <div className="mb-6 rounded-xl border border-[#243247] bg-[#0d1220] p-5">
         <div className="text-sm text-white font-semibold mb-1">策略精神</div>
-        <p className="text-[13px] text-slate-300 leading-relaxed">{SPECS[tab].spirit}</p>
+        <p className="text-[13px] text-slate-300 leading-relaxed">{SPECS[t === "focus" ? "s1" : t].spirit}</p>
+        {t === "focus" && fo && (
+          <p className="mt-2 text-[13px] text-[#f59e0b] leading-relaxed">
+            集中版（2026-12-21 起推播，小量試行）：出量做多名單裡只取放量 Z ≥ {fo.zmin}、股價 ≥ 10 元，依昨日成交金額大到小補滿 {fo.n} 格，同時最多持有 {fo.n} 檔；格子滿了不買新的；加權指數昨收在 60 日線下當天不買；收盤漲停買不到換下一名；不停損。
+          </p>
+        )}
+        {t === "s1" && fo && <p className="mt-2 text-xs text-[#8b97ab]">完整名單只供參考，不推播；推播的是「集中版」。</p>}
         <p className="mt-3 text-xs text-[#8b97ab]">進出場：T 日收盤前進場，持有 10 個交易日後開盤出場。<a href="#spec" className="text-[#4f8cff] hover:underline">完整條件、回測與原始公式 ↓</a></p>
       </div>
+      {t === "focus" && fo && (
+        <div className={`mb-4 rounded-xl border p-4 text-sm ${fo.why ? "border-[#f59e0b]/50 bg-[#f59e0b]/[0.06]" : "border-[#243247] bg-[#0d1220]"}`}>
+          <div className="text-white font-semibold mb-1">
+            {md(data.next)}：{fo.why ? "0 檔" : `買 ${fo.picks.length} 檔`}・持有 {fo.n - fo.free}／{fo.n} 格
+          </div>
+          <div className="text-xs text-slate-300 leading-relaxed">
+            {fo.why && <>原因：{fo.why}<br /></>}
+            大盤濾網：加權昨收 {fo.gate.twii?.toLocaleString(undefined, { maximumFractionDigits: 0 }) ?? "不知道"}、60 日線 {fo.gate.ma60?.toLocaleString(undefined, { maximumFractionDigits: 0 }) ?? "不知道"}
+            （{fo.gate.ok == null ? "資料不足" : fo.gate.ok ? "在 60 日線上，可以買" : "在 60 日線下，不買"}）
+            {fo.backup.length > 0 && <><br />候補：{fo.backup.map((b) => `${b.name} ${b.code}`).join("、")}</>}
+          </div>
+        </div>
+      )}
       <KpiRow>
         <Kpi label={`${md(data.next)} 進場名單`} value={side.picks.length} unit="檔" sub={`依 ${md(data.asof)} 收盤資料`} color="text-[#4f8cff]" />
         <Kpi label="持有中（依策略回算）" value={hold.length} unit="檔" sub={holdAvg == null ? undefined : `平均 ${pct(holdAvg, 1)}`} />
         <Kpi label="明天到期出場" value={exitTomorrow.length} unit="檔" color="text-[#f59e0b]" />
         <Kpi label="本站回算績效（10 日）" value={st.avg == null ? "—" : pct(st.avg)} color={tone(st.avg)}
-          sub={st.n ? `${st.n} 筆・勝率 ${st.win}%・超額 ${pct(st.excess)}` : "資料累積中"} />
+          sub={st.n ? `${st.n} 筆・勝率 ${st.win}%${st.excess != null ? `・超額 ${pct(st.excess)}` : ""}` : "資料累積中"} />
       </KpiRow>
       <div className="flex items-center justify-between gap-3 mb-3">
         <Pills<View> value={view} onChange={setView} options={[{ value: "picks", label: `明日進場（${side.picks.length}）` }, { value: "holding", label: `持有中（${hold.length}）` }, { value: "history", label: `已出場（${side.history.length}）` }]} />
-        <span className="text-[11px] text-[#7c8aa0]">每天收盤資料到齊後更新並推播 LINE</span>
+        <span className="text-[11px] text-[#7c8aa0]">{t === "s1" && fo ? "只供參考，不推播" : "每天收盤資料到齊後更新並推播 Telegram"}</span>
       </div>
       {view === "picks" && (side.picks.length
-        ? (tab === "s1"
-          ? <SortTable<Pick1> rows={data.s1.picks} columns={c1} rowKey={(p) => p.code} initialSort={{ key: "zvol", desc: true }} />
+        ? (t !== "s2"
+          ? <SortTable<Pick1> rows={t === "focus" ? fo!.picks : data.s1.picks} columns={c1} rowKey={(p) => p.code} initialSort={t === "focus" ? { key: "valueYi", desc: true } : { key: "zvol", desc: true }} />
           : <SortTable<Pick2> rows={data.s2.picks} columns={c2} rowKey={(p) => p.code} initialSort={{ key: "chip", desc: true }} />)
-        : <Empty>{md(data.next)} 沒有符合條件的標的。</Empty>)}
+        : <Empty>{md(data.next)} 沒有符合條件的標的{t === "focus" && fo?.why ? `：${fo.why}` : "。"}</Empty>)}
       {view !== "picks" && ((view === "holding" ? hold : side.history).length
         ? <SortTable<Hold> rows={view === "holding" ? hold : side.history} columns={ch} rowKey={(h) => h.date + h.code} initialSort={{ key: view === "holding" ? "exitDate" : "date", desc: view !== "holding" }} />
-        : <Empty>{tab === "s2" && data.newsFrom ? `新聞資料從 ${md(data.newsFrom)} 開始累積，回算紀錄還不夠。` : "還沒有紀錄。"}</Empty>)}
+        : <Empty>{t === "s2" && data.newsFrom ? `新聞資料從 ${md(data.newsFrom)} 開始累積，回算紀錄還不夠。` : "還沒有紀錄。"}</Empty>)}
       <Note>
         「持有中／已出場」是依策略規則用本站歷史資料回算的模擬部位（進場價用當日收盤、出場價用第 10 個交易日後的開盤，報酬已扣手續費＋證交稅 0.357%；超額＝減去同期全市場等權平均），
         不是實際交易紀錄。本站行情資料從 2026/04 開始，回算期間短，數字僅供參考。
       </Note>
-      <Spec tab={tab} />
+      <Spec tab={t === "focus" ? "s1" : t} />
     </div>
   );
 }
