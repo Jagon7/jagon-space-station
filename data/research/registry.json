@@ -1430,11 +1430,7 @@
    "oosSharpe": 1.1818693087491128,
    "script": "scripts/research_volsurge_focus.py",
    "doc": "docs/research/sw_volsurge_focus.md",
-<<<<<<< Updated upstream
-   "live": "未上線",
-=======
    "live": "小量試行（2026-12-21 使用者同意：出量做多改 5 檔＋放量Z≥2＋加權昨收在 60 日線上才買；推播 #512）",
->>>>>>> Stashed changes
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
