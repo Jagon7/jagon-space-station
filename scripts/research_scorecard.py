@@ -498,6 +498,27 @@ def newhigh_trades():
     return out
 
 
+def volsurge_trades():
+    """十日波段・出量做多 試行版（2026-12-21 使用者選）：出量做多名單＋放量Z ≥ 2＋加權昨收在 60 日線上；
+    依昨日成交金額取前 10 格、T 日收盤買、第 11 天開盤賣、不停損；成本 0.471%（research_volsurge_focus.py 同一套）"""
+    import numpy as np
+    import research_volsurge_focus as VS
+    G = VS.G
+    p = {**VS.BASE, "score": "val1", "N": 10, "zmin": 2, "gate": 1}
+    res = VS.run(p)
+    di, A = G["di"], G["A"]
+    ci = {c: j for j, c in enumerate(G["codes"])}
+    out = []
+    for t in res.trades:
+        a, b, j = di.get(t["in"]), di.get(t["out"]), ci.get(t["code"])
+        if a is None or b is None or j is None:
+            continue
+        path = [(G["days"][k], float((A[k, j] / A[a, j] - 1) * 100)) for k in range(a + 1, b) if np.isfinite(A[k, j])]
+        path.append((G["days"][b], float(t["ret"] * 100)))
+        out.append({"code": t["code"], "path": path})
+    return out
+
+
 def _twii():
     return {r[0]: r[4] for r in json.loads((DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"] if r[4]}
 
@@ -750,6 +771,7 @@ def main():
         "newHigh": lambda: swing_report(newhigh_trades(), "新高法（隔天開盤買、拿 10 天）"),
         "bottom": lambda: (lambda r: swing_report(r[0], "抄底訊號（加權指數，拿 20 天）", days=r[1]))(bottom_trades()),
         "theme": lambda: swing_report(theme_trades(), "族群點火（買族群最強 3 檔，拿 120 天）"),
+        "volsurge": lambda: swing_report(volsurge_trades(), "十日波段・出量做多 試行版（10 檔＋放量Z≥2＋大盤濾網，T 收盤買、第 11 天開盤賣）"),
         "txRegime": tx_regime,
         "txS21": lambda: tx_col("S21", "台指期 2:1 當沖（09:15 型態挑 BO／MR 訊號）"),
         "txMomo": lambda: tx_col("MOMO", "台指期日內順勢（MOMO，09:00 起）"),
