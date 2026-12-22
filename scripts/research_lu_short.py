@@ -526,7 +526,7 @@ def study():
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         from bt import report as R
-        R._font() if hasattr(R, "_font") else None
+        R.plt_setup()
         X = [dt.date.fromisoformat(d) for d in days]
         tw = G["TW"][[G["di"][d] for d in days]]
         fig, ax = plt.subplots(3, 1, figsize=(10, 9), gridspec_kw={"height_ratios": [3, 1.3, 1.5]})
@@ -726,7 +726,7 @@ def study8u():
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         from bt import report as RP
-        RP._font() if hasattr(RP, "_font") else None
+        RP.plt_setup()
         X = [dt.date.fromisoformat(d) for d in days]
         twi = G["TW"][[G["di"][d] for d in days]]
         _, v0, e0 = _daily(tw, days)
@@ -802,7 +802,11 @@ def md8u(o):
     L += ["", "![權益曲線、回撤、逐年](img/lu_short_8u.png)", "",
           "- 逐筆明細：`data/research/reports/lu_short_8u_trades.csv`", "",
           "## 5. 破壞與重建", "", "（待補）", "", "## 6. 十輪交易實務攻防＋SOP", "", "（待補）", ""]
-    (ROOT / "docs" / "research" / "lu_short_8u.md").write_text("\n".join(L), encoding="utf-8")
+    fp = ROOT / "docs" / "research" / "lu_short_8u.md"
+    if fp.exists() and "（待補）" not in fp.read_text(encoding="utf-8"):
+        print("報告已補過文字，不覆蓋（只更新圖、明細、json）", flush=True)
+        return
+    fp.write_text("\n".join(L), encoding="utf-8")
 
 
 def md(o):
