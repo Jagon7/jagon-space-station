@@ -1465,6 +1465,17 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "lu_short_8u": {
+   "name": "漲停隔日黑K × 真實券差（證交所 BFIF8U）",
+   "kind": "daytrade",
+   "verdict": "不改上線（研究）",
+   "date": "2026-12-22",
+   "sharpe": 2.54,
+   "n": 917,
+   "script": "scripts/research_lu_short.py",
+   "doc": "docs/research/lu_short_8u.md",
+   "live": "不改（券差只當參考，不當濾網）"
   }
  }
 }
