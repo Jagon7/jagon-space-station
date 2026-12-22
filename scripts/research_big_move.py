@@ -92,8 +92,16 @@ def load():
     return tw, twma, rev, shares, dt
 
 
-def rev_feats(rev, code):
-    """{生效日（M+1 月 11 日）: (年增率%, 加速, 創 12 月新高)}"""
+G_RT: dict = {}
+
+
+def rev_feats(rev, code, tdays=None):
+    """{生效日: (年增率%, 加速, 創 12 月新高)}；生效日＝截止日（M+1 月 10 日含以後第一個交易日，遇假日順延）的下一個交易日
+    （這裡是當天收盤買，截止日當晚才公布的要隔天才算知道；2026-12-22 改，原本寫死 M+1 月 11 日）"""
+    import research_revtime as RT
+    if tdays is not None and "_DL" not in G_RT:
+        G_RT["_DL"] = RT.deadlines(tdays)
+        G_RT["days"] = sorted(tdays)
     ms = sorted(m for m in rev if code in rev[m] and rev[m][code] and rev[m][code][0])
     val = {m: rev[m][code][0] for m in ms}
     out = []
@@ -112,7 +120,8 @@ def rev_feats(rev, code):
         last12 = [val[x] for x in ms if prev < x < m]
         rec = len(last12) >= 10 and val[m] >= max(last12)
         ny, nm = (y, mo + 1) if mo < 12 else (y + 1, 1)
-        out.append((f"{ny}-{nm:02d}-11", yoy, yoy - st.mean(past) if past else None, rec))
+        eff = RT.effective_day(m, G_RT["days"], G_RT["_DL"]) if "_DL" in G_RT else f"{ny}-{nm:02d}-11"
+        out.append((eff, yoy, yoy - st.mean(past) if past else None, rec))
     return out
 
 
@@ -170,7 +179,7 @@ def main():
         rm120 = rolling_max(c, 120)
         fmax60[:n - 60] = rm60[60:]
         fmax120[:n - 120] = rm120[120:]
-        rf = rev_feats(rev, code)
+        rf = rev_feats(rev, code, tw)
         sh = shares.get(code)
         ri = 0
         cur_rev = None

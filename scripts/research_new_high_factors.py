@@ -230,13 +230,11 @@ def main():
         rev[fp.stem] = {c: [v[3], v[4]] for c, v in doc.items() if isinstance(v, list) and len(v) > 4}
     months = sorted(rev)
 
+    import research_revtime as RT   # 2026-12-22：截止日遇假日順延；買點當天收盤買 → 要過了截止日才算知道
+    _dl = RT.deadlines(nh.twii())
+
     def known(day):
-        y, m = int(day[:4]), int(day[5:7])
-        # day 的前一個月在 day 那個月 10 日後才公布
-        last = (y, m - 1) if int(day[8:10]) > 10 else (y, m - 2)
-        while last[1] < 1:
-            last = (last[0] - 1, last[1] + 12)
-        return f"{last[0]}-{last[1]:02d}"
+        return RT.latest_known(day, _dl, decide_close=False)
 
     if months:
         for t in trades:
