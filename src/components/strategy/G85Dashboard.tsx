@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useStaticJson } from "@/lib/static-json";
+import { scoreNote, usePreviewRank } from "./previewRank";
 import { useWatchlist } from "@/lib/watchlist";
 import { Empty, Kpi, KpiRow, Note, Pills, SortTable, type Column } from "@/components/data-ui";
 
@@ -85,6 +86,7 @@ function Bars({ title, rows, color = "#f59e0b" }: { title: string; rows: Share; 
 
 export default function G85Dashboard() {
   const { data, error } = useStaticJson<Data>("85g.json");
+  const prank = usePreviewRank("g85", data?.next);
   const wl = useWatchlist();
   const [view, setView] = useState<View>("cand");
   const [showHot, setShowHot] = useState(false);
@@ -111,7 +113,14 @@ export default function G85Dashboard() {
     { key: "valYi", label: "成交（億）", align: "right", sort: (r) => r.valYi, render: (r) => num(r.valYi) },
   ];
   const cCand: Column<Cand>[] = [
-    ...cHot,
+    ...cHot.slice(0, 2),
+    { key: "pscore", label: "分數", align: "right", sort: (r) => prank?.get(r.code)?.i ?? 1e6 + r.rank, render: (r) => {
+      const x = prank?.get(r.code);
+      if (!x) return num("—", "text-[#475569]");
+      return <span className={`font-mono whitespace-nowrap ${x.below ? "text-[#7c8aa0]" : x.score != null && x.score > 0 ? "text-[#f59e0b]" : "text-slate-300"}`} title={x.why}>
+        {x.score == null ? "不知道" : `${x.score > 0 ? "+" : ""}${x.score}`}{x.below ? "（低於門檻）" : ""}</span>;
+    } },
+    ...cHot.slice(2),
     { key: "band", label: `明天開在這區間＝開高 ${ru.gap[0]}～${ru.gap[1]}%`, align: "right", render: (r) => num(`${r.lo} ～ ${r.hi}`, "text-[#f59e0b]") },
   ];
   const cSig: Column<Sig>[] = [
@@ -186,7 +195,7 @@ export default function G85Dashboard() {
           <p className="text-xs text-[#8b97ab]">今天成交金額前 {ru.top} 名、今天漲停或近 5 日漲 ≥ {ru.run5}%{ru.extMax != null ? `、離 20 日線 < ${ru.extMax}%（漲太遠的不做）` : ""}的股票。明天開盤落在右邊的價格區間（開高 {ru.gap[0]}～{ru.gap[1]}%）就是打法 A 的標的：
             09:00～10:00 趁衝高分批賣、不追價；中午後在低檔分批買回；開盤後一路創高就停損。他一天通常只打 1～2 檔最熱、成交最大的。</p>
           <p className="text-xs text-[#f59e0b]">我們的推播規則（2026-12-19 起）：成交值前 30{ru.extMax != null ? `、離 20 日線 < ${ru.extMax}%` : ""}、隔天開平～開高 3% 才做，<b>09:01～09:05 市價放空</b>（不掛開盤單；放空前已碰到停損價昨收 +7.5% 就不做），收盤回補。研究比較各分鐘進場，09:01 最好（docs/research/dt_besttime.md）。</p>
-          {data.cand.length ? <SortTable<Cand> rows={data.cand} columns={cCand} rowKey={(r) => r.code} initialSort={{ key: "rank", desc: false }} />
+          {data.cand.length ? <><p className="text-[11px] text-[#7c8aa0]">{scoreNote(prank)}</p><SortTable<Cand> key={prank ? "p" : "r"} rows={data.cand} columns={cCand} rowKey={(r) => r.code} initialSort={{ key: prank ? "pscore" : "rank", desc: false }} /></>
             : <Empty>今天沒有符合條件的熱門強勢股，明天沒有 A 打法候選。</Empty>}
           <button onClick={() => setShowHot(!showHot)} className="text-xs text-[#4f8cff] hover:underline">{showHot ? "收起" : "展開"}今天成交金額前 {ru.top} 名（指數大跌開低時，打法 B 從這裡挑）</button>
           {showHot && <SortTable<Hot> rows={data.hot} columns={cHot} rowKey={(r) => r.code} initialSort={{ key: "rank", desc: false }} />}
