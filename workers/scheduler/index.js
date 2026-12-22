@@ -8,8 +8,12 @@ const ALL = [0, 1, 2, 3, 4, 5, 6];
 
 // [台灣時間 HH:MM（5 分鐘的倍數）, 星期, workflow 檔名, inputs]
 const PLAN = [
+  // 美股收盤（冬令 05:00、夏令 04:00）後連抓幾次：使用者要 07:30 前網站看得到前晚美股（2026-12-22）；GitHub 排隊曾 42 分鐘，最後一次正規觸發留 06:30
   ["04:15", TUE_SAT, "fetch-intel.yml"],
+  ["05:15", TUE_SAT, "fetch-intel.yml"],
   ["05:45", TUE_SAT, "fetch-intel.yml"],
+  ["06:15", TUE_SAT, "fetch-intel.yml"],
+  ["06:30", TUE_SAT, "fetch-intel.yml"],
   ["07:10", TUE_SAT, "fetch-intel.yml"],
   ["07:40", WD, "bottom-watch.yml", { mode: "morning" }],   // 抄底訊號 A（美股收盤後就確定）
   ["07:55", WD, "morning.yml"],          // 盤前快報，程式等到 08:00 才發
