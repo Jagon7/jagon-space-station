@@ -13,10 +13,10 @@
       "openPrice": 792.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 4209,
-      "instiTrust": -2204,
-      "instiDealer": -83,
-      "instiTotal": 1922,
+      "instiForeign": 1490,
+      "instiTrust": -2620,
+      "instiDealer": 160,
+      "instiTotal": -970,
       "reason": "營收成長"
     },
     {
@@ -31,10 +31,10 @@
       "openPrice": 849.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 1582,
-      "instiTrust": 145,
-      "instiDealer": -70,
-      "instiTotal": 1657,
+      "instiForeign": 132,
+      "instiTrust": 57,
+      "instiDealer": 182,
+      "instiTotal": 371,
       "reason": "C設計與網通題材"
     },
     {
@@ -49,10 +49,10 @@
       "openPrice": 90.1,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 4454,
+      "instiForeign": 1363,
       "instiTrust": 0,
-      "instiDealer": 520,
-      "instiTotal": 4974,
+      "instiDealer": 174,
+      "instiTotal": 1538,
       "reason": "PQC題材"
     },
     {
@@ -67,10 +67,10 @@
       "openPrice": 51.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 12007,
+      "instiForeign": 2904,
       "instiTrust": 0,
-      "instiDealer": 77,
-      "instiTotal": 12084,
+      "instiDealer": 142,
+      "instiTotal": 3047,
       "reason": "後量子密碼題材"
     },
     {
@@ -85,10 +85,10 @@
       "openPrice": 1640.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -262,
-      "instiTrust": 173,
-      "instiDealer": 23,
-      "instiTotal": -65,
+      "instiForeign": -199,
+      "instiTrust": 102,
+      "instiDealer": -10,
+      "instiTotal": -107,
       "reason": "接單／打入供應鏈"
     },
     {
@@ -103,10 +103,10 @@
       "openPrice": 113.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 109,
-      "instiTrust": 976,
-      "instiDealer": 200,
-      "instiTotal": 1285,
+      "instiForeign": 686,
+      "instiTrust": 0,
+      "instiDealer": 220,
+      "instiTotal": 907,
       "reason": "IC設計族群走強"
     },
     {
@@ -121,10 +121,10 @@
       "openPrice": 177.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 383,
-      "instiTrust": 1271,
-      "instiDealer": 107,
-      "instiTotal": 1761,
+      "instiForeign": 1290,
+      "instiTrust": 770,
+      "instiDealer": 10,
+      "instiTotal": 2071,
       "reason": "網通族群走強"
     },
     {
@@ -139,10 +139,10 @@
       "openPrice": 135.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -212,
-      "instiTrust": 3558,
-      "instiDealer": 71,
-      "instiTotal": 3417,
+      "instiForeign": 1258,
+      "instiTrust": 245,
+      "instiDealer": 15,
+      "instiTotal": 1519,
       "reason": "營收成長、PCB 題材"
     },
     {
@@ -157,10 +157,10 @@
       "openPrice": 57.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 1257,
-      "instiTrust": 0,
-      "instiDealer": 162,
-      "instiTotal": 1419,
+      "instiForeign": -524,
+      "instiTrust": 1,
+      "instiDealer": -76,
+      "instiTotal": -598,
       "reason": "機器人題材、軍工／無人機題材"
     },
     {
@@ -175,10 +175,10 @@
       "openPrice": 131.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 133,
+      "instiForeign": -1126,
       "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": 133,
+      "instiDealer": 3,
+      "instiTotal": -1123,
       "reason": "軍工／無人機題材"
     },
     {
@@ -193,10 +193,10 @@
       "openPrice": 122.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 193,
+      "instiForeign": 80,
       "instiTrust": 0,
-      "instiDealer": -14,
-      "instiTotal": 179,
+      "instiDealer": 14,
+      "instiTotal": 94,
       "reason": "資安題材"
     },
     {
@@ -265,10 +265,10 @@
       "openPrice": 44.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -537,
+      "instiForeign": 607,
       "instiTrust": 0,
-      "instiDealer": 71,
-      "instiTotal": -465,
+      "instiDealer": 10,
+      "instiTotal": 617,
       "reason": ""
     },
     {
@@ -301,10 +301,10 @@
       "openPrice": 111.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -94,
+      "instiForeign": -430,
       "instiTrust": 0,
-      "instiDealer": 41,
-      "instiTotal": -53,
+      "instiDealer": 12,
+      "instiTotal": -417,
       "reason": "機器人題材"
     },
     {
@@ -355,10 +355,10 @@
       "openPrice": 86.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -431,
+      "instiForeign": 130,
       "instiTrust": 0,
-      "instiDealer": 4,
-      "instiTotal": -426,
+      "instiDealer": 22,
+      "instiTotal": 153,
       "reason": "法人調升看法、接單／打入供應鏈"
     },
     {
@@ -409,10 +409,10 @@
       "openPrice": 53.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -379,
+      "instiForeign": 163,
       "instiTrust": 0,
-      "instiDealer": 10,
-      "instiTotal": -369,
+      "instiDealer": 0,
+      "instiTotal": 164,
       "reason": "通信網路族群同步漲停（4 檔）"
     },
     {
@@ -427,10 +427,10 @@
       "openPrice": 132.5,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -97,
+      "instiForeign": 53,
       "instiTrust": 0,
-      "instiDealer": 6,
-      "instiTotal": -90,
+      "instiDealer": 0,
+      "instiTotal": 53,
       "reason": "數位雲端族群同步漲停（2 檔）"
     },
     {
@@ -553,10 +553,10 @@
       "openPrice": 17.7,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 790,
+      "instiForeign": -370,
       "instiTrust": 0,
-      "instiDealer": -1,
-      "instiTotal": 789,
+      "instiDealer": 7,
+      "instiTotal": -363,
       "reason": "新藥／生技進展"
     },
     {
@@ -593,7 +593,7 @@
       "instiTrust": 0,
       "instiDealer": 0,
       "instiTotal": 220,
-      "reason": ""
+      "reason": "營收成長"
     },
     {
       "code": "4198",
@@ -697,10 +697,10 @@
       "openPrice": 36.2,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 55,
+      "instiForeign": -11,
       "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": 55,
+      "instiDealer": 1,
+      "instiTotal": -10,
       "reason": "機器人題材"
     },
     {
@@ -715,10 +715,10 @@
       "openPrice": 121.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -4,
+      "instiForeign": 7,
       "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": -4,
+      "instiDealer": 66,
+      "instiTotal": 73,
       "reason": "營收成長"
     },
     {
@@ -773,7 +773,7 @@
       "instiTrust": 0,
       "instiDealer": 0,
       "instiTotal": 26,
-      "reason": ""
+      "reason": "法說會題材"
     },
     {
       "code": "3259",
