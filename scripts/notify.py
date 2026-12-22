@@ -27,7 +27,7 @@
   --brief-alert：每日重要資訊快報（大廠合作、資本支出、政府政策、財測、目標價），每天 07:00 後發一次，只發 Telegram
   --intel-alert：新券商報告，已推過的記在 data/notify/intel-alerted.json（國際類股改由 --morning 盤前快報統一發）
   --buyback-alert：最新一日宣告庫藏股的公司（沒推過的才推，記在 data/notify/buyback-alerted.json）
-  --insider-month-alert：內部人／大股東月申報實際買賣（新月份出來時一則，買進、賣出各依金額前 10 名；記在 data/notify/insider-month-sent.json）
+  --insider-month-alert：內部人／大股東月申報實際買賣（新月份出來時一則，買進、賣出各依金額排序、淨額 ≥ 5,000 萬全列；記在 data/notify/insider-month-sent.json）
   --insider-alert：內部人大額異動快訊（≥1 億），每次資料更新後都跑，沒推過的才推（記錄在 data/notify/insider-alerted.json）
   --check：只檢查最近一個交易日的行情、法人、融資券是否都到齊，結果寫到 GITHUB_OUTPUT（ready、date）
 """
@@ -612,12 +612,12 @@ def insider_alert(dry: bool) -> int:
 
 
 INSIDER_MONTH_STATE = ROOT / "data" / "notify" / "insider-month-sent.json"
-INSIDER_MONTH_N = 10   # 買進、賣出各列前 10 家（手機一頁看得完）
+INSIDER_MONTH_MIN = 5e7   # 淨額 ≥ 5,000 萬全部列（2026-12-22 使用者：不要只推前幾名）
 
 
 def insider_month_alert(dry: bool) -> int:
     """內部人／大股東每月申報的集中市場實際買賣（每月 15 日前後公布上個月）：新月份出來時推一則，
-    淨買進、淨賣出各依金額由大到小列前 INSIDER_MONTH_N 家（2026-12-22 使用者要求）"""
+    淨買進、淨賣出各依金額由大到小，淨額 ≥ 5,000 萬的全部列出（2026-12-22 使用者要求）"""
     ins = load("insider/index.json", {}) or {}
     month, recent = ins.get("latest"), ins.get("recent", [])
     try:
@@ -639,13 +639,14 @@ def insider_month_alert(dry: bool) -> int:
     m = Msg(f"📋 內部人月申報買賣 {ym_}", f"集中市場・共 {len(rows)} 家・依淨額排序", accent="#f59e0b",
             url=f"{SITE}/insider/", button="開啟內部人頁")
     for title, lst, up, key in (("淨買進", buys, True, 2), ("淨賣出", sells, False, 3)):
-        m.section(f"{title} 前 {min(INSIDER_MONTH_N, len(lst))} 名", f"共 {len(lst)} 家")
+        big = [r for r in lst if abs(r[4]) >= INSIDER_MONTH_MIN]
+        m.section(f"{title} ≥ 5,000 萬：{len(big)} 家", f"全部 {len(lst)} 家")
         m.cols("張數・均價", "淨額")
-        for r in lst[:INSIDER_MONTH_N]:
+        for r in big:
             px_ = f"・均 {r[5]:.1f}" if r[5] else ""
             m.stock(r[1], r[0], f"{lots_(r[key])} 張{px_}", amt(abs(r[4])), up=up, sub=r[6])
-        if not lst:
-            m.note(f"這個月沒有{title}的公司")
+        if not big:
+            m.note(f"這個月沒有{title} ≥ 5,000 萬的公司")
     m.note("淨額＝（買進－賣出股數）× 當月申報均價，估計值；身分含董監事、經理人、持股 10% 以上大股東；完整名單見網站")
     print(m.text())
     if not dry:
