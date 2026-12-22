@@ -202,7 +202,7 @@
     {
       "code": "6263",
       "name": "普萊德",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 9.82,
       "volume": 2634,
       "tradeValue": 563718000.0,
@@ -220,7 +220,7 @@
     {
       "code": "4147",
       "name": "中裕",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.92,
       "volume": 5705,
       "tradeValue": 392369000.0,
@@ -238,7 +238,7 @@
     {
       "code": "6697",
       "name": "東捷資訊",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.96,
       "volume": 4454,
       "tradeValue": 356155700.0,
@@ -274,7 +274,7 @@
     {
       "code": "6907",
       "name": "雅特力-KY",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.83,
       "volume": 2288,
       "tradeValue": 281360500.0,
@@ -310,7 +310,7 @@
     {
       "code": "3558",
       "name": "神準",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 9.66,
       "volume": 1884,
       "tradeValue": 241560000.0,
@@ -328,7 +328,7 @@
     {
       "code": "4174",
       "name": "浩鼎",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.96,
       "volume": 1865,
       "tradeValue": 240146500.0,
@@ -364,7 +364,7 @@
     {
       "code": "8272",
       "name": "全景軟體",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.86,
       "volume": 1097,
       "tradeValue": 216684500.0,
@@ -436,7 +436,7 @@
     {
       "code": "6829",
       "name": "千附精密",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.94,
       "volume": 889,
       "tradeValue": 163337000.0,
@@ -454,7 +454,7 @@
     {
       "code": "5212",
       "name": "凌網",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 10.0,
       "volume": 1928,
       "tradeValue": 135468000.0,
@@ -472,7 +472,7 @@
     {
       "code": "6418",
       "name": "詠昇",
-      "sector": "電子零組件",
+      "sector": "其他",
       "change": 9.94,
       "volume": 2596,
       "tradeValue": 115193950.0,
@@ -490,7 +490,7 @@
     {
       "code": "7819",
       "name": "精誠金融",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.95,
       "volume": 2124,
       "tradeValue": 107665350.0,
@@ -508,7 +508,7 @@
     {
       "code": "6865",
       "name": "偉康科技",
-      "sector": "數位雲端",
+      "sector": "其他",
       "change": 9.87,
       "volume": 1683,
       "tradeValue": 101102900.0,
@@ -526,7 +526,7 @@
     {
       "code": "6588",
       "name": "東典光電",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 9.89,
       "volume": 1165,
       "tradeValue": 95626700.0,
@@ -562,7 +562,7 @@
     {
       "code": "7805",
       "name": "威聯通",
-      "sector": "數位雲端",
+      "sector": "其他",
       "change": 9.95,
       "volume": 151,
       "tradeValue": 64420000.0,
@@ -580,7 +580,7 @@
     {
       "code": "8089",
       "name": "康全電訊",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 9.92,
       "volume": 1993,
       "tradeValue": 51067950.0,
@@ -598,7 +598,7 @@
     {
       "code": "4198",
       "name": "欣大健康",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.61,
       "volume": 507,
       "tradeValue": 50613200.0,
@@ -616,7 +616,7 @@
     {
       "code": "7547",
       "name": "碩網",
-      "sector": "數位雲端",
+      "sector": "其他",
       "change": 9.87,
       "volume": 683,
       "tradeValue": 45315900.0,
@@ -634,7 +634,7 @@
     {
       "code": "5353",
       "name": "台林",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 9.89,
       "volume": 1040,
       "tradeValue": 29806150.0,
@@ -652,7 +652,7 @@
     {
       "code": "6898",
       "name": "程曦資訊",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 10.0,
       "volume": 377,
       "tradeValue": 27442100.0,
@@ -670,7 +670,7 @@
     {
       "code": "6569",
       "name": "醫揚",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.89,
       "volume": 258,
       "tradeValue": 20054400.0,
@@ -724,7 +724,7 @@
     {
       "code": "4741",
       "name": "泓瀚",
-      "sector": "化工",
+      "sector": "其他",
       "change": 9.88,
       "volume": 322,
       "tradeValue": 11523300.0,
@@ -742,7 +742,7 @@
     {
       "code": "4747",
       "name": "強生*",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.7,
       "volume": 627,
       "tradeValue": 10124750.0,
@@ -760,7 +760,7 @@
     {
       "code": "4726",
       "name": "永昕",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.93,
       "volume": 454,
       "tradeValue": 10119300.0,
@@ -778,7 +778,7 @@
     {
       "code": "3259",
       "name": "鑫創",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.6,
       "volume": 250,
       "tradeValue": 2512500.0,
@@ -796,7 +796,7 @@
     {
       "code": "8477",
       "name": "創業家",
-      "sector": "數位雲端",
+      "sector": "其他",
       "change": 9.89,
       "volume": 83,
       "tradeValue": 1245000.0,
@@ -814,7 +814,7 @@
     {
       "code": "5344",
       "name": "立衛",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.53,
       "volume": 94,
       "tradeValue": 1008850.0,
@@ -832,7 +832,7 @@
     {
       "code": "3664",
       "name": "安瑞-KY",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 10.0,
       "volume": 106,
       "tradeValue": 742400.0,
@@ -850,7 +850,7 @@
     {
       "code": "3115",
       "name": "富榮綱",
-      "sector": "電子零組件",
+      "sector": "其他",
       "change": 10.0,
       "volume": 57,
       "tradeValue": 407550.0,

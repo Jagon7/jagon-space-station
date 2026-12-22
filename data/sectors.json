@@ -2,32 +2,12 @@
   "date": "2026-12-22",
   "data": [
     {
-      "name": "通信網路",
-      "count": 10,
-      "momentum": "strong"
-    },
-    {
       "name": "半導體",
-      "count": 8,
-      "momentum": "strong"
+      "count": 4,
+      "momentum": "normal"
     },
     {
-      "name": "生技醫療",
-      "count": 7,
-      "momentum": "strong"
-    },
-    {
-      "name": "資訊服務",
-      "count": 6,
-      "momentum": "strong"
-    },
-    {
-      "name": "數位雲端",
-      "count": 6,
-      "momentum": "strong"
-    },
-    {
-      "name": "電子零組件",
+      "name": "通信網路",
       "count": 4,
       "momentum": "normal"
     },
@@ -37,7 +17,22 @@
       "momentum": "weak"
     },
     {
+      "name": "電子零組件",
+      "count": 2,
+      "momentum": "weak"
+    },
+    {
+      "name": "數位雲端",
+      "count": 2,
+      "momentum": "weak"
+    },
+    {
       "name": "光電",
+      "count": 1,
+      "momentum": "weak"
+    },
+    {
+      "name": "資訊服務",
       "count": 1,
       "momentum": "weak"
     },
@@ -48,6 +43,11 @@
     },
     {
       "name": "汽車",
+      "count": 1,
+      "momentum": "weak"
+    },
+    {
+      "name": "生技醫療",
       "count": 1,
       "momentum": "weak"
     }
