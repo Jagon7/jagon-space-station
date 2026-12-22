@@ -65,6 +65,29 @@ def show(txt):
             print("   ", r)
 
 
+def probe2():
+    """證交所 BFIF8U（應付現股當日沖銷券差借券費率，2014-05-05 起）＋櫃買 OpenAPI 找券差"""
+    for d in ("20261218", "20241011", "20140506"):
+        for path in ("rwd/zh/dayTrading/BFIF8U", "exchangeReport/BFIF8U", "rwd/zh/afterTrading/BFIF8U"):
+            print(f"== {path} {d}", flush=True)
+            show(get(f"https://www.twse.com.tw/{path}", {"date": d, "response": "json"}))
+            time.sleep(3)
+    txt = get("https://www.tpex.org.tw/openapi/swagger.json", {})
+    try:
+        sw = json.loads(txt or "{}")
+        for path, v in (sw.get("paths") or {}).items():
+            for m, op in v.items():
+                summ = f"{op.get('summary', '')} {op.get('description', '')}"
+                if any(k in summ for k in ("券差", "借券", "當日沖銷", "當沖")):
+                    print("  TPEX", path, summ[:120], flush=True)
+    except ValueError:
+        print("  swagger 解析失敗", (txt or "")[:200])
+    for path in ("www/zh-tw/intraday/sbl", "www/zh-tw/intraday/sblFee", "www/zh-tw/margin/sblFee", "www/zh-tw/intraday/shortage"):
+        print(f"== tpex {path}", flush=True)
+        show(get(f"https://www.tpex.org.tw/{path}", {"date": "2026/12/18", "response": "json"}))
+        time.sleep(2)
+
+
 def probe():
     for d in ("20261218", "20240611", "20220104"):
         for path in ("rwd/zh/marginTrading/TWT92U", "exchangeReport/TWT92U", "rwd/zh/marginTrading/TWT93U"):
@@ -523,6 +546,8 @@ if __name__ == "__main__":
     arg = dict(zip(sys.argv[2::2], sys.argv[3::2]))
     if mode == "probe":
         probe()
+    elif mode == "probe2":
+        probe2()
     elif mode == "fetch":
         fetch(float(arg.get("--minutes", 280)), arg.get("--start", "2022-01-03"))
     elif mode == "study":
