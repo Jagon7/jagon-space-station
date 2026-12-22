@@ -1,6 +1,6 @@
 # 所有策略的操作 SOP
 
-> `scripts/build_strategy_sop.py` 產生（2026-12-21）。數字讀 docs/research/<id>.md 與 registry.json；分數規則讀 strat_score.py；週復盤讀 data/research/weekly（2026-12-14～2026-12-18）。操作步驟是手寫的，規則改了要一起改。
+> `scripts/build_strategy_sop.py` 產生（2026-12-22）。數字讀 docs/research/<id>.md 與 registry.json；分數規則讀 strat_score.py；週復盤讀 data/research/weekly（2026-12-14～2026-12-18）。操作步驟是手寫的，規則改了要一起改。
 
 **結論**：上線或試行推播中 20 個、研究完成還沒上線 4 個、暫停／取消 3 個、不建議 11 個。可用且推播中的主力是當沖空 5 個＋除權息黑K；除息日個股期當沖空、恐慌開盤、連跌開低在試行；台指期以試行規則為主、夜盤降部位；動能輪動在紙上試行。
 
