@@ -572,7 +572,11 @@ def fetch_us(series: dict, tickers=None, rng: str = "1y"):
             # 盤中抓到的最後一筆不是收盤：交易時段還沒結束就不收
             meta = res["meta"]
             per = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
-            if rows and per and per.get("start", 0) <= time.time() < per.get("end", 0):
+            # 例外：期貨（=F）、美元指數是近 24 小時盤，Yahoo 的「交易時段」是整個美東日曆日，台灣早上一定落在時段內 →
+            # 以前會把前一晚的值整筆丟掉，早上只看得到前一個交易日（2026-12-22 發現）。台灣 04～10 點（美股已收、CME 已結算）保留最新價當前一晚的值
+            h_tpe = datetime.now(TPE).hour
+            keep24 = (sym.endswith("=F") or sym in ("DX-Y.NYB",)) and 4 <= h_tpe <= 10
+            if rows and per and per.get("start", 0) <= time.time() < per.get("end", 0) and not keep24:
                 rows = rows[:-1]
             if rows:
                 series[sym] = rows
