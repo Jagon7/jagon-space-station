@@ -14,7 +14,7 @@
   5 現象門檻（只看樣本內 ≤ IS_END）：樣本內 ≥ 30 筆、超額 |t| ≥ 3、樣本內前後兩半同方向、超額 ≥ 成本門檻
      （隔天跳空／開→收：0.5%；3 天以上：1.5%）；樣本外只列出來驗證，不拿來挑
   6 報告列出總共掃了幾格（多重比較），通過的格子依樣本內 t 排序
-資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）
+資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；處置 disposal_hist（2012 起，disp_* 事件用）
 輸出：data/research/phenomena/<事件>.json、docs/research/phenomena/<事件>.md
 用法：python scripts/research_phenomena.py <事件> [<事件> ...]｜all｜list
 """
@@ -172,6 +172,66 @@ def _ev_margin_call() -> np.ndarray:
         return (M / m3 - 1 <= -0.10) & (A / _shift(A, 3) - 1 <= -0.10) & (m3 >= 500)
 
 
+def _disposals() -> list:
+    """歷史處置（data/research/disposal_hist.json，scripts/research_disposal_hist.py 抓的）
+    → [(j, 處置前最後一個交易日, 第一個處置交易日, 最後一個處置交易日, 撮合分鐘, 公布日)]；迄日超過資料最後一天的不算"""
+    if "DISP" in G:
+        return G["DISP"]
+    import bisect
+    days, ci = G["days"], {c: j for j, c in enumerate(G["codes"])}
+    p = N.P.DATA / "research" / "disposal_hist.json"
+    out = []
+    for mk, c, ann, a, z, mins, cnt in json.loads(p.read_text(encoding="utf-8"))["rows"]:
+        j = ci.get(c)
+        i0, i1 = bisect.bisect_left(days, a), bisect.bisect_right(days, z) - 1
+        if j is None or i0 < 1 or i1 < i0 or z > days[-1]:
+            continue
+        out.append((j, i0 - 1, i0, i1, mins, ann or days[i0 - 1]))
+    G["DISP"] = out
+    return out
+
+
+def _disp_mark(kind: str) -> tuple:
+    """kind：enter＝處置前最後一個交易日（當晚公布，隔天開始處置）；pre3＝最後處置日往前 3 個交易日；release＝最後一個處置日（隔天恢復正常交易）
+    pre3／release 排除「當天收盤已經知道會接著處置」的（公布日 < 當天、期間蓋到出關後第一天）；當天晚上才公布再處置的留著（收盤時還不知道）
+    回傳 (事件, 處置開始到當天的還原報酬, 撮合分鐘)"""
+    if ("DM", kind) in G:
+        return G[("DM", kind)]
+    days, A = G["days"], G["A"]
+    E, R, M = np.zeros(A.shape, bool), np.full(A.shape, np.nan), np.full(A.shape, np.nan)
+    by = {}
+    for x in _disposals():
+        by.setdefault(x[0], []).append(x)
+    again = 0
+    for j, xs in by.items():
+        for _, ib, i0, i1, mins, ann in xs:
+            t = {"enter": ib, "pre3": i1 - 3, "release": i1}[kind]
+            if kind != "enter":
+                if t < i0:
+                    continue
+                cover = [y for y in xs if y[2] <= i1 + 1 <= y[3]]
+                if any(y[5] < days[t] for y in cover):
+                    continue
+                again += bool(cover)
+            E[t, j] = True
+            M[t, j] = np.nan if mins is None else mins
+            R[t, j] = (A[t, j] / A[ib, j] - 1) if kind != "enter" else (A[t, j] / A[t - 5, j] - 1 if t >= 5 else np.nan)
+    print(kind, "事件", int(E.sum()), "其中當天收盤後才公布再處置（留著）", again, flush=True)
+    G[("DM", kind)] = (E, R, M)
+    return G[("DM", kind)]
+
+
+def _extra_layers(name: str) -> dict:
+    """只有某些事件才有的分層（處置：撮合間隔、處置期間漲跌）"""
+    if not name.startswith("disp_"):
+        return {}
+    _, R, M = _disp_mark(name[5:])
+    g = "前 5 天" if name == "disp_enter" else "處置期間"
+    with np.errstate(invalid="ignore"):
+        return {g: {f"{g}漲": b(R > 0), f"{g}跌": b(R <= 0)},
+                "撮合間隔": {"≤ 10 分": b(M <= 10), "> 10 分": b(M > 10)}}
+
+
 def _events() -> dict:
     F = N.feats()
     O, C, V, REF = G["O"], G["C"], G["V"], G["REF"]
@@ -208,6 +268,11 @@ def _events() -> dict:
             # 2026-12-22：被迫賣（融資斷頭＝流動性，應該彈回）vs 有資訊的賣（營收由正轉大幅衰退＝重新定價，應該續弱）
             "margin_call": ("融資斷頭：融資餘額 3 天減 ≥ 10%、股價 3 天跌 ≥ 10%、3 天前融資 ≥ 500 張", _ev_margin_call),
             "rev_collapse": ("營收由正轉大幅衰退：單月年增 ≤ −20%、前一個月年增 > 0（公布截止日 10 日收盤後）", _ev_rev_collapse),
+            # 2026-12-23：處置股 —— 處置＝主管機關強制抽走流動性（分盤撮合、預收款券、不能當沖），出關＝流動性還回來
+            # 事前假設：進處置後短線客被迫離場 → 續弱；出關前 3 天有人先卡位、出關後當沖客回來 → 先強後弱（賣給回來追的人）
+            "disp_enter": ("進處置：處置前最後一個交易日（當晚公布、隔天開始分盤撮合）", lambda: _disp_mark("enter")[0]),
+            "disp_pre3": ("出關前 3 天：最後處置日往前 3 個交易日（3 天＝抱到最後處置日收盤，5 天以上＝抱過出關）", lambda: _disp_mark("pre3")[0]),
+            "disp_release": ("處置出關：最後一個處置日（隔天恢復正常交易）", lambda: _disp_mark("release")[0]),
         }
 
 
@@ -295,7 +360,7 @@ def scan(name: str) -> dict:
     E = b(ev_def[1]())
     U = N.liquid(False)
     E = E & U
-    LY = _layers()
+    LY = {**_layers(), **_extra_layers(name)}
     RET = _returns()
     days = np.array(G["days"])
     is_ = days <= IS_END
