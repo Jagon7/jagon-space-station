@@ -1,0 +1,446 @@
+#!/usr/bin/env python3
+"""
+量價階梯：漲幅與成交量逐日陸續放大的起漲股（sw_climb；2026-12-22 使用者以同亨 5490 為例提出；只研究，不改上線設定）
+
+定義（第 t 天收盤後才知道；看結果前寫死）：
+  階梯長度 L＝連續幾天「收漲而且量比前一天大」；基期＝階梯開始前 20 天平均量
+  訊號＝L ≥ k、今天量 ≥ m × 基期、還原收盤創 bo 日新高、階梯開始前 20 天漲幅 ≤ pre（還沒漲過，才叫起漲）、
+        今天成交 ≥ 5000 萬、收盤 ≥ 10 元、價格可信；只取條件第一次成立的那天
+子命令：
+  scan      ① 階梯每多走一天的期望值 ② 真飆股被抓到的比例與時間（召回）、訊號後變飆股／失敗的比例（精確），對照出量做多、60 日新高＋量 2 倍、首次漲停
+            ③ 樣本內（≤ 2019）選參數 ④ 產生盤中 1 分 K 清單 → data/research/climb/scan.json、intraday_need_climb.json
+  intraday  累積量超過昨天全天而且價格過高點的那一刻就買 vs 同一批股票收盤買、隔天開盤買 → data/research/climb/intraday.json
+  report    八步驗證、10 個優化點、十輪攻防數字 → docs/research/sw_climb.md
+用法：python scripts/research_climb.py scan｜intraday｜report（yahoo_adj 只有 Actions 有：research.yml job=study）
+"""
+from __future__ import annotations
+
+import gzip
+import itertools
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import research_newstrat_lib as N  # noqa: E402
+from bt import Result, Spec, costs  # noqa: E402
+from bt import validate as V  # noqa: E402
+
+G = N.G
+OUTD = N.P.DATA / "research" / "climb"
+NEED = N.P.DATA / "research" / "intraday_need_climb.json"
+IS_END = "2019-12-31"
+DAYS = np.array(G["days"])
+START = "2012-06-01"
+BASE = {"k": 2, "m": 3, "bo": 20, "pre": 0.2, "exit": "ma10", "stop": 0.0, "N": 10, "rank": "val", "gate": 0,
+        "entry": "open", "vmin": 5e7, "acc": 0, "r1max": 0.0}
+_C: dict = {}
+
+
+def b(x):
+    return np.nan_to_num(x, nan=False).astype(bool)
+
+
+def shift(x, k=1):
+    y = np.full(x.shape, np.nan)
+    y[k:] = x[:-k]
+    return y
+
+
+def feats():
+    """L 階梯長度、vr 今天量÷基期、pre 階梯開始前 20 天漲幅、run 階梯累積漲幅"""
+    if _C:
+        return _C
+    F = N.feats()
+    Vv, A = G["V"], G["A"]
+    v1 = shift(Vv)
+    with np.errstate(invalid="ignore"):
+        step = b((F["r1"] > 0) & (Vv > v1)) & ~G["BAD"]
+    T, S = A.shape
+    L = np.zeros((T, S), np.int32)
+    for t in range(1, T):
+        L[t] = np.where(step[t], L[t - 1] + 1, 0)
+    ti, ji = np.arange(T)[:, None], np.arange(S)[None, :]
+    s0 = ti - L                                       # 階梯開始前最後一天
+    ok = s0 >= 21
+    s0c = np.maximum(s0, 0)
+    base = np.where(ok, F["v20"][s0c, ji], np.nan)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        a0, a20 = A[s0c, ji], A[np.maximum(s0c - 20, 0), ji]
+        _C.update(L=L, base=base, vr=Vv / base, pre=np.where(ok, a0 / a20 - 1, np.nan), run=A / a0 - 1,
+                  acc=b(F["r1"] > shift(F["r1"])))
+    return _C
+
+
+def raw_signal(p):
+    """條件成立（還沒取第一天）"""
+    F, X = N.feats(), feats()
+    with np.errstate(invalid="ignore"):
+        s = (X["L"] >= p["k"]) & (X["vr"] >= p["m"]) & (G["VAL"] >= p["vmin"]) & (G["C"] >= 10) & ~G["BAD"]
+        if p["bo"]:
+            s &= G["A"] > F[{20: "hi20", 60: "hi60", 250: "hi250"}[p["bo"]]]
+        if p["pre"]:
+            s &= X["pre"] <= p["pre"]
+        if p["acc"]:
+            s &= X["acc"]                             # 今天漲幅也比昨天大（嚴格版「漲幅陸續放大」）
+        if p["r1max"]:
+            s &= F["r1"] <= p["r1max"]
+    return b(s)
+
+
+def signal(p):
+    s = raw_signal(p)
+    first = s.copy()
+    first[1:] &= ~s[:-1]
+    return first
+
+
+def score(name):
+    F, X = N.feats(), feats()
+    return np.nan_to_num({"val": G["VAL"], "vr": X["vr"], "run": X["run"], "small": -F["val20"]}[name], nan=-1e18)
+
+
+def market_gate():
+    """T-1 收盤的加權在 60 日線上（收盤進場時 T 收盤還沒定，一律用 T-1）"""
+    g = b(G["TW"] > N.feats()["tw_ma60"])
+    return np.r_[False, g[:-1]]
+
+
+def sim(p, cost_mult=1.0, seed=None, start=START, sig=None, px=None, slip=0.0):
+    """N 格等權複利。entry=open：t+1 開盤買（開盤漲停買不到）；close：t 收盤買（收漲停買不到）；px={(t,j): 盤中還原價} 時用該價
+    exit：'H10' 抱到第 10 天收盤；'ma10' 收盤跌破 10 日線 → 隔天開盤賣（最多抱 60 天）；stop：進場價 −x 盤中觸價，跳空用開盤價
+    跌停賣不掉就順延。slip：進出場各多付的滑價"""
+    O, Lw, C, A, K, BAD = G["O"], G["L"], G["C"], G["A"], G["K"], G["BAD"]
+    F = N.feats()
+    sig = signal(p) if sig is None else sig
+    sc = score(p["rank"])
+    gate = market_gate() if p["gate"] else None
+    cst = costs.cost("stock_swing", cost_mult) + 2 * slip
+    days = G["days"]
+    t0 = next(i for i, d in enumerate(days) if d >= start)
+    T = len(days)
+    rng = np.random.default_rng(seed) if seed is not None else None
+    ma = F[p["exit"]] if p["exit"].startswith("ma") else None
+    H = int(p["exit"][1:]) if p["exit"][0] == "H" else 60
+    cash, pos, eq, expo, trades, pend = 1.0, {}, {}, {}, [], []
+    miss = Counter()
+    U = N.liquid(False)
+
+    def buy(j, t, px_, tin):
+        nonlocal cash
+        tot = cash + sum(q["val"] for q in pos.values())
+        amt = min(cash, tot / p["N"])
+        if amt <= tot * 0.005:
+            return
+        cash -= amt
+        pos[j] = {"t": tin, "px": px_, "amt": amt, "val": amt * (1 - cst / 2), "last": px_, "out": None}
+
+    for t in range(t0, T):
+        for j in pend:                                 # 昨天收盤的訊號 → 今天開盤買
+            if len(pos) >= p["N"]:
+                miss["格子滿了"] += 1
+                continue
+            if j in pos or BAD[t, j]:
+                continue
+            if O[t, j] >= F["lu"][t, j] - 1e-9:
+                miss["開盤漲停買不到"] += 1
+                continue
+            buy(j, t, O[t, j] * K[t, j], t)
+        pend = []
+        for j in list(pos):
+            q = pos[j]
+            if BAD[t, j] or not np.isfinite(A[t, j]):
+                continue
+            oa, la, a = O[t, j] * K[t, j], Lw[t, j] * K[t, j], A[t, j]
+            ex = why = None
+            held = t - q["t"] + 1
+            late = p["entry"] != "open"               # 收盤或盤中買 → 進場當天不判斷停損與出場
+            if late and t == q["t"]:
+                pass
+            else:
+                if q["out"] and O[t, j] > F["ld"][t, j] + 1e-9:
+                    ex, why = oa, q["out"]
+                sp = q["px"] * (1 - p["stop"]) if p["stop"] else None
+                if ex is None and sp and la <= sp:
+                    if oa <= sp and t > q["t"]:
+                        ex, why = oa, "停損（跳空）"
+                    else:
+                        ex, why = sp, "停損"
+                    if C[t, j] <= F["ld"][t, j] + 1e-9 and ex <= F["ld"][t, j] * K[t, j]:
+                        ex, q["out"] = None, "停損（跌停順延）"
+                if ex is None and not q["out"]:
+                    if ma is not None and a < ma[t, j]:
+                        q["out"] = f"跌破 {p['exit'][2:]} 日線"
+                    elif held >= H:
+                        if ma is None and C[t, j] > F["ld"][t, j] + 1e-9:
+                            ex, why = a, f"持有 {H} 天"
+                        else:
+                            q["out"] = f"持有 {H} 天"
+            if ex is not None:
+                v = q["val"] * ex / q["last"] * (1 - cst / 2)
+                cash += v
+                trades.append({"in": days[q["t"]], "out": days[t], "ret": float(v / q["amt"] - 1), "hold": int(held), "code": G["codes"][j], "why": why})
+                del pos[j]
+            else:
+                q["val"] *= a / q["last"]
+                q["last"] = a
+        if gate is None or gate[t]:
+            js = np.flatnonzero(sig[t] & ~BAD[t])
+            if rng is not None and len(js):
+                js = rng.choice(np.flatnonzero(U[t]), size=len(js), replace=False)
+            else:
+                js = js[np.argsort(-sc[t, js], kind="stable")]
+            if p["entry"] == "open":
+                pend = [int(j) for j in js if j not in pos]
+            else:
+                for j in js:
+                    j = int(j)
+                    if j in pos:
+                        continue
+                    if len(pos) >= p["N"]:
+                        miss["格子滿了"] += 1
+                        continue
+                    if px is not None:
+                        e = px.get((t, j))
+                        if e is None:
+                            continue
+                        buy(j, t, e, t)
+                        q = pos.get(j)
+                        if q:
+                            q["val"] *= A[t, j] / e
+                            q["last"] = A[t, j]
+                        continue
+                    if C[t, j] >= F["lu"][t, j] - 1e-9:
+                        miss["收盤漲停買不到"] += 1
+                        continue
+                    buy(j, t, A[t, j], t)
+        nav = cash + sum(q["val"] for q in pos.values())
+        eq[days[t]] = nav
+        expo[days[t]] = 1 - cash / nav if nav > 0 else 0
+    op = [{"code": G["codes"][j], "in": days[q["t"]], "ret": float(q["val"] / q["amt"] - 1)} for j, q in pos.items()]
+    return Result(eq=eq, trades=trades, expo=expo, extra={"open": op, "miss": dict(miss)})
+
+
+def stats(r, a=None, z=None):
+    m = V.metrics(r, a, z) or {}
+    t = m.get("trades") or {}
+    return {"ann": V.annual(m), "sharpe": m.get("sharpe"), "mdd": m.get("mdd"), "n": t.get("n"), "avg": t.get("avg"), "med": t.get("med"),
+            "win": t.get("win"), "hold": t.get("holdAvg"), "expo": m.get("expo")}
+
+
+def tri(r):
+    return {"all": stats(r), "IS": stats(r, START, IS_END), "OOS": stats(r, "2020-01-01")}
+
+
+# ------------------------------------------------------------------ 事件統計
+def fwd():
+    """收盤買之後的報酬：1／5／10／20 天、隔天開盤買 10／20 天、未來 20 天收盤最高／最低"""
+    if "fwd" in G:
+        return G["fwd"]
+    A = G["A"]
+    T = len(A)
+    Oa = G["O"] * G["K"]
+    R = {}
+    with np.errstate(invalid="ignore", divide="ignore"):
+        for h in (1, 5, 10, 20):
+            x = np.full_like(A, np.nan)
+            x[:-h] = A[h:] / A[:-h] - 1
+            R[f"c{h}"] = x
+        for h in (10, 20):
+            x = np.full_like(A, np.nan)
+            x[:-h] = A[h:] / Oa[1:T - h + 1] - 1
+            R[f"o{h}"] = x
+        hi, lo = np.full_like(A, -np.inf), np.full_like(A, np.inf)
+        for h in range(1, 21):
+            hi[:-h] = np.fmax(hi[:-h], A[h:])
+            lo[:-h] = np.fmin(lo[:-h], A[h:])
+        hi[-20:] = lo[-20:] = np.nan
+        R["hi"], R["lo"] = np.where(np.isfinite(hi), hi, np.nan) / A - 1, np.where(np.isfinite(lo), lo, np.nan) / A - 1
+    G["fwd"] = R
+    return R
+
+
+def ev_stats(sig):
+    """事件後報酬（%），超額＝減同日股池平均、每天先平均再算 t；pump＝20 天內收盤最高 ≥ +30%；fail＝20 天內收盤最低 ≤ −10% 且最高 < +10%"""
+    R, F = fwd(), N.feats()
+    U = N.liquid(False)
+    nolock = ~b(G["C"] >= F["lu"])
+    out = {}
+    for nm, per in (("IS", (DAYS >= START) & (DAYS <= IS_END)), ("OOS", DAYS > IS_END)):
+        m = sig & per[:, None]
+        row = {"n": int(m.sum()), "收漲停": float((m & ~nolock).sum() / max(1, m.sum()) * 100)}
+        for k, x in R.items():
+            if k in ("hi", "lo"):
+                continue
+            q = m & np.isfinite(x) & (nolock if k[0] == "c" else True)
+            if q.sum() < 20:
+                continue
+            u = np.nanmean(np.where(U, x, np.nan), axis=1)
+            d = np.flatnonzero(q.any(1))
+            ex = np.array([x[t, q[t]].mean() - u[t] for t in d]) * 100
+            row[k] = {"raw": float(x[q].mean() * 100), "med": float(np.median(x[q]) * 100), "ex": float(ex.mean()),
+                      "t": float(ex.mean() / ex.std(ddof=1) * len(ex) ** 0.5), "n": int(q.sum())}
+        q = m & np.isfinite(R["hi"])
+        if q.sum():
+            row["pump"] = float((R["hi"][q] >= 0.3).mean() * 100)
+            row["fail"] = float(((R["lo"][q] <= -0.1) & (R["hi"][q] < 0.1)).mean() * 100)
+        out[nm] = row
+    return out
+
+
+def waves(th=0.6, win=40):
+    """真飆股：40 個交易日內收盤最高漲 ≥ 60%，起點＝波段最低收盤；起漲後高點那天 20 日均成交 ≥ 5000 萬"""
+    A, C, F = G["A"], G["C"], N.feats()
+    T = len(A)
+    i0 = next(i for i, d in enumerate(G["days"]) if d >= START)
+    W = []
+    for j in range(A.shape[1]):
+        a = A[:, j]
+        bad = np.isnan(a)
+        if bad.all():
+            continue
+        x = np.where(bad, -np.inf, a)
+        t = i0
+        while t < T - 5:
+            if bad[t] or C[t, j] < 10:
+                t += 1
+                continue
+            seg = x[t:t + win + 1]
+            pk = t + int(np.argmax(seg))
+            if x[pk] / a[t] - 1 >= th:
+                s = t + int(np.nanargmin(a[t:pk + 1]))
+                if F["val20"][pk, j] >= 5e7 and not G["BAD"][s:pk + 1, j].any():
+                    W.append((s, pk, j))
+                t = pk + 1
+            else:
+                t += 1
+    return W
+
+
+def recall(sig, W, bought=None):
+    """真飆股裡，起點到高點之間第一次出訊號：抓到幾 %、第幾天、已漲多少、離高點還有多少（收盤價算）"""
+    A = G["A"]
+    out = {}
+    for nm in ("IS", "OOS"):
+        w = [x for x in W if (G["days"][x[0]] <= IS_END) == (nm == "IS")]
+        rows = []
+        for s, pk, j in w:
+            u = np.flatnonzero(sig[s:pk, j])
+            if len(u):
+                u = s + int(u[0])
+                rows.append((u - s, A[u, j] / A[s, j] - 1, A[pk, j] / A[u, j] - 1))
+        r = np.array(rows) if rows else np.zeros((0, 3))
+        out[nm] = {"waves": len(w), "hit": len(rows), "pct": len(rows) / max(1, len(w)) * 100}
+        if len(r):
+            out[nm].update(day=float(np.median(r[:, 0])), gone=float(np.median(r[:, 1]) * 100), left=float(np.median(r[:, 2]) * 100))
+    return out
+
+
+def detectors(p):
+    F = N.feats()
+    lu = b(G["C"] >= F["lu"])
+    U = N.liquid(False)
+    d = {f"量價階梯（k={p['k']}）": signal(p)}
+    for k in (1, 2, 3, 4):
+        d[f"階梯 k={k}・量≥{p['m']}倍・{p['bo']}日高"] = signal({**p, "k": k})
+    with np.errstate(invalid="ignore"):
+        nh = b((G["A"] > F["hi60"]) & (G["V"] >= 2 * F["v20p"])) & U
+    nh1 = nh.copy()
+    nh1[1:] &= ~nh[:-1]
+    d["60 日新高＋量 2 倍（第一天）"] = nh1
+    lu1 = lu & U
+    lu1[1:] &= ~lu[:-1]
+    d["首次漲停"] = lu1
+    try:
+        import research_volsurge_focus as VF
+        s = VF.signal({"zmin": 2})
+        s1 = s.copy()
+        s1[1:] &= ~s[:-1]
+        d["出量做多試行（放量Z≥2，第一天）"] = s1
+    except Exception as e:  # noqa: BLE001
+        print("出量做多訊號算不出來", repr(e)[:200])
+    return d
+
+
+def case_table(code="5490", a="2026-11-01"):
+    X, F = feats(), N.feats()
+    if code not in G["codes"]:
+        return []
+    j = G["codes"].index(code)
+    return [[G["days"][t], round(float(G["C"][t, j]), 2), round(float(F["r1"][t, j] * 100), 2), int(np.nan_to_num(G["V"][t, j]) / 1000),
+             int(X["L"][t, j]), round(float(X["vr"][t, j]), 2), bool(G["A"][t, j] > F["hi20"][t, j]), bool(G["A"][t, j] > F["hi60"][t, j])]
+            for t in range(len(DAYS)) if DAYS[t] >= a and np.isfinite(G["C"][t, j])]
+
+
+def scan():
+    OUTD.mkdir(parents=True, exist_ok=True)
+    X = feats()
+    F = N.feats()
+    res = {"asOf": G["days"][-1], "case5490": case_table()}
+    lad = {}
+    for k in range(1, 7):                              # 階梯剛好第 k 天
+        with np.errstate(invalid="ignore"):
+            s = b((X["L"] == k) & (X["vr"] >= 3) & (G["A"] > F["hi20"]) & (X["pre"] <= 0.2) & (G["VAL"] >= 5e7) & (G["C"] >= 10)) & ~G["BAD"]
+        lad[k] = ev_stats(s)
+    res["ladder"] = lad
+    with np.errstate(invalid="ignore"):
+        res["pool"] = ev_stats(N.liquid(False))        # 股池基準
+    W = waves()
+    det = detectors(BASE)
+    res["detect"] = {k: {"ev": ev_stats(s), "recall": recall(s, W)} for k, s in det.items()}
+    print("飆股", len(W), flush=True)
+    rows = []
+    for k, m, bo, ex in itertools.product((2, 3), (2, 3, 5), (20, 60), ("H10", "H20", "ma10", "ma20")):
+        p = {**BASE, "k": k, "m": m, "bo": bo, "exit": ex}
+        r = sim(p)
+        rows.append({"p": p, **tri(r)})
+        print(k, m, bo, ex, {s: {q: round(rows[-1][s][q] or 0, 2) for q in ("ann", "sharpe", "mdd", "avg")} for s in ("IS", "OOS")}, flush=True)
+    res["grid"] = rows
+    best = max(rows, key=lambda x: x["IS"]["sharpe"] or -9)
+    res["best"] = best
+    P = best["p"]
+    opt = {}
+    for nm, ch in [("收盤買（不等隔天開盤）", {"entry": "close"}), ("大盤濾網", {"gate": 1}), ("停損 −8%", {"stop": 0.08}), ("停損 −12%", {"stop": 0.12}),
+                   ("5 檔", {"N": 5}), ("20 檔", {"N": 20}), ("排序：量增倍數", {"rank": "vr"}), ("排序：階梯漲幅", {"rank": "run"}), ("排序：小型優先", {"rank": "small"}),
+                   ("不限起漲前漲幅", {"pre": 0}), ("起漲前漲幅 ≤ 10%", {"pre": 0.1}), ("漲幅也要逐日變大", {"acc": 1}), ("成交 ≥ 1 億", {"vmin": 1e8}),
+                   ("成交 ≥ 3 億", {"vmin": 3e8}), ("訊號日漲幅 ≤ 7%", {"r1max": 0.07}), ("一年新高", {"bo": 250}), ("不要求新高", {"bo": 0}),
+                   ("收盤買＋大盤濾網", {"entry": "close", "gate": 1})]:
+        opt[nm] = {"ch": ch, **tri(sim({**P, **ch}))}
+        print(nm, {s: round(opt[nm][s]["sharpe"] or 0, 2) for s in ("all", "IS", "OOS")}, flush=True)
+    res["opt"] = opt
+    # 盤中清單：昨天已經是階梯第 1 天以上、今天全天量 > 昨天而且 ≥ 3 倍基期、盤中最高過 20 日高
+    # 盤中條件是「累積量已超過門檻」，累積量只會增加 → 全天量沒到門檻的盤中一定不會觸發，所以這份清單沒漏掉盤中的假訊號
+    with np.errstate(invalid="ignore"):
+        pc, thr, lv = need_mask()
+    t0 = next(i for i, d in enumerate(G["days"]) if d >= "2020-03-02")
+    need = [[G["days"][t], G["codes"][j], round(float(G["REF"][t, j]), 4)] for t, j in zip(*np.nonzero(pc)) if t >= t0]
+    need.sort(key=lambda x: x[0], reverse=True)
+    NEED.write_text(json.dumps(need, separators=(",", ":")), encoding="utf-8")
+    res["needN"] = len(need)
+    print("盤中清單", len(need), flush=True)
+    (OUTD / "scan.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+
+
+def need_mask(k=2, m=3, pre=0.2):
+    """盤中版的前提（只用昨天以前的資料）＋全天量、最高價有到門檻；回傳 (遮罩, 量門檻股數, 價格門檻＝還原 20 日高與參考價較高者)"""
+    X, F = feats(), N.feats()
+    L1 = np.vstack([np.zeros((1, X["L"].shape[1]), int), X["L"][:-1]])
+    T, S = L1.shape
+    s0 = np.maximum(np.arange(T)[:, None] - 1 - L1, 0)
+    ji = np.arange(S)[None, :]
+    base = F["v20"][s0, ji]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        p0 = G["A"][s0, ji] / G["A"][np.maximum(s0 - 20, 0), ji] - 1
+        thr = np.fmax(shift(G["V"]), m * base)
+        lv = np.fmax(F["hi20"] / G["K"], G["REF"])
+        # 昨天還沒成立過（取第一天）
+        prev = np.vstack([np.zeros((1, S), bool), raw_signal(BASE)[:-1]])
+        q = b((L1 >= k - 1) & (G["V"] > thr) & (G["H"] > lv) & (p0 <= pre) & (G["V"] * G["H"] >= 5e7) & (G["REF"] >= 10)) & ~G["BAD"] & ~prev
+    return q, thr, lv
+
+
+if __name__ == "__main__":
+    {"scan": scan}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
