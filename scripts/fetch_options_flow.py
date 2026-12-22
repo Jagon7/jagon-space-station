@@ -49,7 +49,7 @@ def num(x) -> float:
 def chain(sym: str) -> dict | None:
     for i in range(3):
         try:
-            r = requests.get(f"https://api.nasdaq.com/api/quote/{sym}/option-chain", headers=H, timeout=60,
+            r = requests.get(f"https://api.nasdaq.com/api/quote/{sym}/option-chain", headers=H, timeout=(10, 40),
                              params={"assetclass": "stocks", "limit": "6000", "fromdate": "all", "todate": "undefined", "excode": "oprac",
                                      "callput": "callput", "money": "all", "type": "all"})
             j = r.json()
@@ -123,10 +123,15 @@ def main():
     except (OSError, ValueError):
         hist = {}
     out = {}
+    miss = 0
     for s in syms:
         d = chain(s)
         if not d:
             print(f"{s}：抓不到")
+            miss += 1
+            if miss >= 2 and not out:   # 2026-12-18 起 api.nasdaq.com 對 Actions 不回應（讀取逾時）：連 2 檔都抓不到就放棄，不拖慢整批
+                print("api.nasdaq.com 連續抓不到，判定來源不回應，這次略過")
+                return
             continue
         o = parse(s, d)
         # 個股整體異常：買權／賣權總成交金額對近 20 天
