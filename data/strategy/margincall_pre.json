@@ -1,7 +1,7 @@
 {
- "asof": "2026-12-21",
- "next": "2026-12-22",
- "updatedAt": "2026-12-21T22:21+08:00",
+ "asof": "2026-12-22",
+ "next": "2026-12-23",
+ "updatedAt": "2026-12-22T20:57+08:00",
  "ready": true,
  "params": {
   "drop": 12.0,
@@ -18,7 +18,63 @@
   "perYear": 27,
   "doc": "docs/research/dt_margincall_pre.md"
  },
- "cand": [],
+ "cand": [
+  {
+   "code": "6223",
+   "name": "旺矽",
+   "close": 3295.0,
+   "drop3": -20.8,
+   "valueYi": 47.21,
+   "limit": 3160,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "2221",
+   "name": "大甲",
+   "close": 112.0,
+   "drop3": -18.2,
+   "valueYi": 5.85,
+   "limit": 107.5,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "6620",
+   "name": "漢達",
+   "close": 83.7,
+   "drop3": -16.1,
+   "valueYi": 1.72,
+   "limit": 80.3,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "6213",
+   "name": "聯茂",
+   "close": 435.5,
+   "drop3": -15.8,
+   "valueYi": 100.92,
+   "limit": 418.0,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "2383",
+   "name": "台光電",
+   "close": 3390.0,
+   "drop3": -15.5,
+   "valueYi": 206.55,
+   "limit": 3250,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  }
+ ],
  "skipped": [],
- "nAll": 0
+ "nAll": 12
 }
