@@ -117,6 +117,8 @@ def signal(p):
 
 def score(name):
     F, X = N.feats(), feats()
+    if name.startswith("rand"):                       # 同一天的訊號隨機挑（檢查成績是不是剛好挑對）
+        return np.random.default_rng(int(name[4:])).random(G["A"].shape)
     return np.nan_to_num({"val": G["VAL"], "vr": X["vr"], "run": X["run"], "small": -F["val20"]}[name], nan=-1e18)
 
 
@@ -626,6 +628,38 @@ SPEC = Spec(
     notes=["參數用樣本內挑，但第一輪已看過樣本外，不算乾淨的樣本外", "歷史處置股名單拿不到，處置期間分盤撮合的成交困難沒有反映"])
 
 
+def luck(P, n=20):
+    """訊號 1.4 萬個、10 格只買得到 1 成多：同樣訊號隨機挑 n 次的分布；加上「每個訊號都買」的平均（同一套出場、扣成本）"""
+    rs = [tri(sim({**P, "rank": f"rand{k}"})) for k in range(n)]
+    out = {}
+    for sg in ("all", "IS", "OOS"):
+        for k in ("sharpe", "ann", "mdd", "avg"):
+            x = [r[sg][k] for r in rs]
+            out[f"{sg}_{k}"] = [float(np.percentile(x, q)) for q in (0, 25, 50, 75, 100)]
+    F, A, Oa = N.feats(), G["A"], G["O"] * G["K"]
+    sig = signal(P)
+    cst = costs.cost("stock_swing")
+    T = len(A)
+    ma = F["ma20"]
+    t0 = next(i for i, d in enumerate(G["days"]) if d >= START)
+    rows = []
+    for t, j in zip(*np.nonzero(sig)):
+        if t < t0 or t + 1 >= T or G["BAD"][t + 1, j] or G["O"][t + 1, j] >= F["lu"][t + 1, j] - 1e-9:
+            continue
+        e = Oa[t + 1, j]
+        z = min(T - 1, t + 60)
+        c = np.flatnonzero(A[t + 1:z + 1, j] < ma[t + 1:z + 1, j])
+        u = t + 1 + int(c[0]) + 1 if len(c) else z
+        if u >= T or not np.isfinite(Oa[u, j]):
+            continue
+        rows.append((t, Oa[u, j] / e - 1 - cst))
+    r = np.array(rows)
+    for nm, m in (("IS", DAYS[r[:, 0].astype(int)] <= IS_END), ("OOS", DAYS[r[:, 0].astype(int)] > IS_END), ("2026-06起", DAYS[r[:, 0].astype(int)] >= "2026-06-01")):
+        x = r[m, 1] * 100
+        out[f"每個訊號都買_{nm}"] = {"n": len(x), "avg": float(x.mean()), "med": float(np.median(x)), "win": float((x > 0).mean() * 100)}
+    return out
+
+
 def run(p, cost_mult=1.0, seed=None):
     r = sim(p, cost_mult=cost_mult, seed=seed)
     r.extra["curves"] = dict(BENCH)
@@ -683,6 +717,8 @@ def report():
                    ("對照 不用階梯：當天量 ≥ 3 倍", {"trig": "spike"}), ("對照 不看量：只創一年新高", {"trig": "none"}), ("對照 階梯但只創 20 日高", {"bo": 20})]:
         opt[nm] = tri(sim({**P, **ch}))
     res["opt"] = opt
+    res["luck"] = luck(P)
+    print("運氣檢查", json.dumps(res["luck"], ensure_ascii=False), flush=True)
     res["slip"] = {f"{x * 100:.1f}%": tri(sim(P, slip=x)) for x in (0.001, 0.003, 0.005)}
     # 十輪攻防數字
     di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
@@ -764,4 +800,5 @@ def report():
 
 
 if __name__ == "__main__":
-    {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
+    {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report,
+     "luck": lambda: (OUTD / "luck.json").write_text(json.dumps(luck(FINAL), ensure_ascii=False), encoding="utf-8")}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
