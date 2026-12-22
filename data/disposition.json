@@ -2,26 +2,6 @@
   "date": "2026-12-22",
   "data": [
     {
-      "code": "8046",
-      "name": "南電",
-      "count": 1,
-      "condition": "連續三次",
-      "period": "115/12/16～115/12/22",
-      "endDate": "2026-12-22",
-      "announceDate": "115/12/15",
-      "market": "上市"
-    },
-    {
-      "code": "6274",
-      "name": "台燿",
-      "count": 2,
-      "condition": "連續3個營業日",
-      "period": "115/12/16~115/12/22",
-      "endDate": "2026-12-22",
-      "announceDate": "115/12/15",
-      "market": "上櫃"
-    },
-    {
       "code": "6423",
       "name": "億而得",
       "count": 5,
