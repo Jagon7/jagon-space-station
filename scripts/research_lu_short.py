@@ -88,6 +88,65 @@ def probe2():
         time.sleep(2)
 
 
+def _pct(x) -> float:
+    try:
+        return float(str(x).replace("%", "").replace(",", "").strip())
+    except ValueError:
+        return float("nan")
+
+
+def fetch8u(start: str = "2015-06"):
+    """證交所 BFIF8U 每月 → data/research/lu_short/bfif8u.json.gz
+    {券差日期: {代號: [借券股數合計, 加權平均費率%, 最高費率%, 筆數]}}；同一檔同一天有多個費率（多筆標借）"""
+    import gzip
+    out_p = LS / "bfif8u.json.gz"
+    out = json.loads(gzip.decompress(out_p.read_bytes())) if out_p.exists() else {}
+    y, m = int(start[:4]), int(start[5:7])
+    now = time.strftime("%Y-%m")
+    while f"{y}-{m:02d}" <= now:
+        key = f"{y}-{m:02d}"
+        have = [d for d in out if d.startswith(key)]
+        if have and key < now[:7] and key < "2026-12":
+            print(f"  {key} 已有 {len(have)} 天，跳過", flush=True)
+        else:
+            d = jget("https://www.twse.com.tw/rwd/zh/dayTrading/BFIF8U", {"date": f"{y}{m:02d}01", "response": "json"})
+            rows = (d or {}).get("data") or []
+            if d and m == 12 and y == 2026:
+                print("  hints:", d.get("hints"), "notes:", d.get("notes"), flush=True)
+            agg = {}
+            for r in rows:
+                try:
+                    ry, rm, rd = str(r[0]).strip().split("/")
+                    day = f"{int(ry) + 1911}-{int(rm):02d}-{int(rd):02d}"
+                except ValueError:
+                    continue
+                code = str(r[1]).strip()
+                sh, fee = num(r[3]), _pct(r[4])
+                a = agg.setdefault(day, {}).setdefault(code, [0, 0.0, 0.0, 0])
+                a[0] += sh
+                a[1] += sh * (fee if fee == fee else 0)
+                a[2] = max(a[2], fee if fee == fee else 0)
+                a[3] += 1
+            for day, dd in agg.items():
+                out[day] = {c: [v[0], round(v[1] / v[0], 3) if v[0] else 0, v[2], v[3]] for c, v in dd.items()}
+            print(f"  {key}: {len(rows)} 列、{len(agg)} 天、最後 {max(agg) if agg else '-'}", flush=True)
+            time.sleep(3)
+        m += 1
+        if m > 12:
+            y, m = y + 1, 1
+    LS.mkdir(parents=True, exist_ok=True)
+    out_p.write_bytes(gzip.compress(json.dumps(out, ensure_ascii=False, sort_keys=True).encode()))
+    print(f"寫入 {out_p}：{len(out)} 天，{min(out) if out else '-'}～{max(out) if out else '-'}", flush=True)
+    print("== 公布時間：", time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), "最新券差日期", max(out) if out else "-")
+    # 櫃買：OpenAPI 只有最新一天；歷史頁網址用猜的
+    show(get("https://www.tpex.org.tw/openapi/v1/tpex_intraday_fee", {}))
+    for path in ("www/zh-tw/intraday/fee", "www/zh-tw/intraday/lending", "www/zh-tw/intraday/sbl-fee",
+                 "www/zh-tw/intraday/borrow", "web/stock/trading/intraday_fee/intraday_fee_result.php"):
+        print(f"== tpex {path}", flush=True)
+        show(get(f"https://www.tpex.org.tw/{path}", {"date": "2026/12/18", "response": "json", "l": "zh-tw", "d": "115/12/18"}))
+        time.sleep(2)
+
+
 def probe():
     for d in ("20261218", "20240611", "20220104"):
         for path in ("rwd/zh/marginTrading/TWT92U", "exchangeReport/TWT92U", "rwd/zh/marginTrading/TWT93U"):
@@ -548,6 +607,8 @@ if __name__ == "__main__":
         probe()
     elif mode == "probe2":
         probe2()
+    elif mode == "fetch8u":
+        fetch8u(arg.get("--start", "2015-06"))
     elif mode == "fetch":
         fetch(float(arg.get("--minutes", 280)), arg.get("--start", "2022-01-03"))
     elif mode == "study":
