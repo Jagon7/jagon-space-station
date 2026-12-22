@@ -27,6 +27,7 @@
   --brief-alert：每日重要資訊快報（大廠合作、資本支出、政府政策、財測、目標價），每天 07:00 後發一次，只發 Telegram
   --intel-alert：新券商報告，已推過的記在 data/notify/intel-alerted.json（國際類股改由 --morning 盤前快報統一發）
   --buyback-alert：最新一日宣告庫藏股的公司（沒推過的才推，記在 data/notify/buyback-alerted.json）
+  --insider-month-alert：內部人／大股東月申報實際買賣（新月份出來時一則，買進、賣出各依金額前 10 名；記在 data/notify/insider-month-sent.json）
   --insider-alert：內部人大額異動快訊（≥1 億），每次資料更新後都跑，沒推過的才推（記錄在 data/notify/insider-alerted.json）
   --check：只檢查最近一個交易日的行情、法人、融資券是否都到齊，結果寫到 GITHUB_OUTPUT（ready、date）
 """
@@ -592,19 +593,8 @@ def insider_alert(dry: bool) -> int:
             m.stock(v["name"], code, d[5:].replace("-", "/"), yi_abs(v["amt"]), up=False, sub=f"{'、'.join(sorted(v['how']))}｜{who}")
         m.note("金額＝預定轉讓股數 × 最新收盤價；申報後 1 個月內可轉讓")
 
-    # 2) 每月內部人實際買賣（每月 15 日前後公布上個月），新月份出來時推一次
-    if month and month != state.get("month"):
-        big = [r for r in recent if r[4] is not None and abs(r[4]) >= ALERT_MIN]
-        buys = sorted([r for r in big if r[4] > 0], key=lambda r: -r[4])
-        sells = sorted([r for r in big if r[4] < 0], key=lambda r: r[4])
-        if big:
-            m.section(f"{int(month[5:])} 月實際買賣", f"買 {len(buys)}・賣 {len(sells)}")
-            for r in buys[:8]:
-                m.stock(r[1], r[0], "淨買", yi_abs(r[4]), up=True, sub=r[6])
-            for r in sells[:8]:
-                m.stock(r[1], r[0], "淨賣", yi_abs(-r[4]), up=False, sub=r[6])
-            if len(buys) > 8 or len(sells) > 8:
-                m.note("完整名單見網站")
+    # 2) 每月內部人實際買賣：2026-12-22 起改成獨立一則（insider_month_alert，買進、賣出各依金額排序），這裡不再附
+    if month:
         state["month"] = month
 
     if not m.empty():
@@ -618,6 +608,51 @@ def insider_alert(dry: bool) -> int:
         state["keys"] = sorted(k for k in seen | {key(t) for t in transfers} if k >= cutoff)
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
+    return 0
+
+
+INSIDER_MONTH_STATE = ROOT / "data" / "notify" / "insider-month-sent.json"
+INSIDER_MONTH_N = 10   # 買進、賣出各列前 10 家（手機一頁看得完）
+
+
+def insider_month_alert(dry: bool) -> int:
+    """內部人／大股東每月申報的集中市場實際買賣（每月 15 日前後公布上個月）：新月份出來時推一則，
+    淨買進、淨賣出各依金額由大到小列前 INSIDER_MONTH_N 家（2026-12-22 使用者要求）"""
+    ins = load("insider/index.json", {}) or {}
+    month, recent = ins.get("latest"), ins.get("recent", [])
+    try:
+        state = json.loads(INSIDER_MONTH_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    if not month or not recent:
+        print("沒有內部人月申報資料")
+        return 0
+    if month == state.get("month"):
+        print(f"{month} 內部人月申報已推過")
+        return 0
+    rows = [r for r in recent if r[4] is not None and r[4] != 0]
+    buys = sorted((r for r in rows if r[4] > 0), key=lambda r: -r[4])
+    sells = sorted((r for r in rows if r[4] < 0), key=lambda r: r[4])
+    amt = lambda v: f"{v / 1e8:.1f} 億" if v >= 1e8 else f"{v / 1e4:,.0f} 萬"  # noqa: E731
+    lots_ = lambda v: f"{v / 1000:,.0f}" if v >= 1000 else f"{v / 1000:.1f}"  # noqa: E731
+    ym_ = f"{month[:4]}/{int(month[5:])}"
+    m = Msg(f"📋 內部人月申報買賣 {ym_}", f"集中市場・共 {len(rows)} 家・依淨額排序", accent="#f59e0b",
+            url=f"{SITE}/insider/", button="開啟內部人頁")
+    for title, lst, up, key in (("淨買進", buys, True, 2), ("淨賣出", sells, False, 3)):
+        m.section(f"{title} 前 {min(INSIDER_MONTH_N, len(lst))} 名", f"共 {len(lst)} 家")
+        m.cols("張數・均價", "淨額")
+        for r in lst[:INSIDER_MONTH_N]:
+            px_ = f"・均 {r[5]:.1f}" if r[5] else ""
+            m.stock(r[1], r[0], f"{lots_(r[key])} 張{px_}", amt(abs(r[4])), up=up, sub=r[6])
+        if not lst:
+            m.note(f"這個月沒有{title}的公司")
+    m.note("淨額＝（買進－賣出股數）× 當月申報均價，估計值；身分含董監事、經理人、持股 10% 以上大股東；完整名單見網站")
+    print(m.text())
+    if not dry:
+        if not send(m):
+            print("\n（沒有設定任何推播管道，只印出內容）")
+        INSIDER_MONTH_STATE.parent.mkdir(parents=True, exist_ok=True)
+        INSIDER_MONTH_STATE.write_text(json.dumps({"month": month}, ensure_ascii=False), encoding="utf-8")
     return 0
 
 
@@ -3317,6 +3352,7 @@ def main():
     ap.add_argument("--flush", action="store_true", help="把 NOTIFY_BATCH 批次裡的通知合併成一次推送")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--insider-alert", action="store_true")
+    ap.add_argument("--insider-month-alert", action="store_true")
     ap.add_argument("--buyback-alert", action="store_true", help="最新一日宣告庫藏股的公司")
     ap.add_argument("--intel-alert", action="store_true")
     ap.add_argument("--brief-urgent", action="store_true", help="🚨 特別重要的新聞即時推（brief-urgent.yml 每 30 分鐘；加 --preview 發最近 24 小時前 3 則）")
@@ -3355,6 +3391,8 @@ def main():
         return check()
     if a.insider_alert:
         return insider_alert(a.dry_run)
+    if a.insider_month_alert:
+        return insider_month_alert(a.dry_run)
     if a.trust_flow_alert:
         return trust_flow_alert(a.dry_run, force=a.preview)
     if a.holders_lens_alert:
