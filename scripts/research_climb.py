@@ -442,5 +442,94 @@ def need_mask(k=2, m=3, pre=0.2):
     return q, thr, lv
 
 
+def intraday_px(delay=1, last=260):
+    """1 分 K：累積量 ≥ 門檻、價格過 20 日高、累積成交額 ≥ 5000 萬的第一分鐘 → 再等 delay 分鐘用那根的收盤價買（13:20 以後不算）
+    回傳 {(t, j): {"m": 觸發分鐘, "px": 買價（還原）, "lock": 買的時候已漲停}}、檢核數字"""
+    q, thr, lv = need_mask()
+    F = N.feats()
+    ci = {c: j for j, c in enumerate(G["codes"])}
+    out, chk = {}, Counter()
+    t0 = next(i for i, d in enumerate(G["days"]) if d >= "2020-03-02")
+    want = {(int(t), int(j)) for t, j in zip(*np.nonzero(q)) if t >= t0}
+    chk["清單"] = len(want)
+    for f in sorted((N.P.DATA / "research" / "intraday_1m").glob("*.json.gz")):
+        doc = json.loads(gzip.decompress(f.read_bytes()))
+        for key, v in doc.items():
+            d, c = key.split("|")
+            t, j = G["di"].get(d), ci.get(c)
+            if (t, j) not in want:
+                continue
+            if not v or not v[1]:
+                chk["沒有 1 分 K"] += 1
+                continue
+            B = np.array(v[1], float)
+            raw = lambda x: v[0] * (1 + x / 1e4)  # noqa: E731
+            sc = G["O"][t, j] / raw(B[0, 1])                    # 日線有配股還原時，對齊當天開盤
+            cv = np.cumsum(B[:, 5]) * 1000 / sc
+            ratio = cv[-1] / G["V"][t, j]
+            if not (0.5 <= ratio <= 1.2) or not (0.2 < sc < 5):
+                chk["量或價對不上日線"] += 1
+                continue
+            chk["可用"] += 1
+            cl = raw(B[:, 4]) * sc
+            hit = np.flatnonzero((cv >= thr[t, j]) & (cl > lv[t, j]) & (np.cumsum(B[:, 5] * 1000 * raw(B[:, 4])) >= 5e7) & (B[:, 0] <= last))
+            if not len(hit):
+                chk["盤中沒觸發"] += 1
+                continue
+            m = B[hit[0], 0]
+            k = min(int(np.searchsorted(B[:, 0], m + delay)), len(B) - 1)
+            out[(t, j)] = {"m": int(m), "px": float(cl[k] * G["K"][t, j]), "lock": bool(cl[k] >= F["lu"][t, j] - 1e-9)}
+    chk["1 分 K 還沒抓"] = chk["清單"] - chk["可用"] - chk["沒有 1 分 K"] - chk["量或價對不上日線"]
+    return out, dict(chk)
+
+
+def intraday():
+    OUTD.mkdir(parents=True, exist_ok=True)
+    A, Oa = G["A"], G["O"] * G["K"]
+    F = N.feats()
+    T = len(A)
+    fin = raw_signal(BASE)                                       # 收盤時條件也成立
+    res = {}
+    cst = costs.cost("stock_swing")
+    for delay in (0, 1, 5):
+        X, chk = intraday_px(delay)
+        res[f"檢核_{delay}"] = chk
+        rows = []
+        for (t, j), e in X.items():
+            if t + 10 >= T or e["lock"]:
+                continue
+            rows.append([e["m"], e["px"], A[t, j], Oa[t + 1, j], A[t + 10, j], fin[t, j], G["C"][t, j] >= F["lu"][t, j] - 1e-9, t, j])
+        r = np.array(rows, float)
+        if not len(r):
+            continue
+        m, p0, c, o1, x10, ok, lu = r[:, :7].T
+        ok, lu = ok > 0, lu > 0
+        f = lambda e, s: {"n": int((s & np.isfinite(x10 / e)).sum()), "avg": float(np.nanmean((x10 / e - 1 - cst)[s]) * 100),  # noqa: E731
+                          "med": float(np.nanmedian((x10 / e - 1 - cst)[s]) * 100), "win": float(np.mean((x10 / e - 1 - cst)[s] > 0) * 100)}
+        al = np.ones(len(r), bool)
+        res[f"延遲{delay}分"] = {
+            "觸發": len(X), "買的時候已漲停": sum(e["lock"] for e in X.values()), "觸發時間中位": float(np.median(m)), "10:00 前觸發%": float((m < 60).mean() * 100),
+            "收盤也成立%": float(ok.mean() * 100), "收漲停%": float(lu.mean() * 100),
+            "全部觸發：盤中買": f(p0, al), "收盤成立：盤中買": f(p0, ok), "收盤不成立：盤中買": f(p0, ~ok),
+            "收盤成立且沒漲停：盤中買": f(p0, ok & ~lu), "收盤成立且沒漲停：收盤買": f(c, ok & ~lu), "收盤成立：隔天開盤買": f(o1, ok),
+            "收漲停（收盤買不到）：盤中買": f(p0, lu),
+            "盤中買比收盤便宜%（收盤成立）": float(np.mean((c / p0 - 1)[ok]) * 100), "盤中買比收盤便宜%（全部）": float(np.mean(c / p0 - 1) * 100),
+            "逐時段": {nm: f(p0, (m >= a) & (m < z)) for nm, a, z in (("09:00-09:30", 0, 30), ("09:30-10:30", 30, 90), ("10:30-12:00", 90, 180), ("12:00-13:20", 180, 261))
+                    if ((m >= a) & (m < z)).sum() > 20}}
+    X, _ = intraday_px(1)
+    ok = {k: e for k, e in X.items() if not e["lock"]}
+    sg = np.zeros(A.shape, bool)
+    for k in ok:
+        sg[k] = True
+    for ex in ("H10", "H20", "ma10", "ma20"):
+        P = {**BASE, "exit": ex}
+        res[f"組合_{ex}"] = {
+            "盤中買": stats(sim({**P, "entry": "intraday"}, sig=sg, px={k: e["px"] for k, e in ok.items()}, start="2020-03-02")),
+            "收盤買": stats(sim({**P, "entry": "close"}, sig=sg & fin, start="2020-03-02")),
+            "隔天開盤買": stats(sim(P, sig=sg & fin, start="2020-03-02"))}
+    (OUTD / "intraday.json").write_text(json.dumps(res, ensure_ascii=False, default=float, indent=1), encoding="utf-8")
+    print(json.dumps(res, ensure_ascii=False, default=float, indent=1)[:9000])
+
+
 if __name__ == "__main__":
-    {"scan": scan}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
+    {"scan": scan, "intraday": intraday}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
