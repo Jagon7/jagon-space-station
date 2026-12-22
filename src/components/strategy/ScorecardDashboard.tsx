@@ -5,6 +5,7 @@ import { Download } from "lucide-react";
 import { useStaticJson } from "@/lib/static-json";
 import { Note } from "@/components/data-ui";
 import DailyIdeas from "@/components/strategy/DailyIdeas";
+import { byPreview, usePreviewRank } from "@/components/strategy/previewRank";
 
 type Sum = { n: number; avg: number; med: number; win: number; sharpe: number | null; mdd: number; perYearPct: number };
 type Row = {
@@ -131,6 +132,7 @@ function Detail({ r }: { r: Row }) {
 
 export default function ScorecardDashboard() {
   const { data, error } = useStaticJson<Data>("scorecard.json");
+  const prank = usePreviewRank("luLock", data?.luLock?.next);
   const [sel, setSel] = useState<string>("luLock");
   const detailRef = useRef<HTMLDivElement>(null);
   const pick = (k: string) => {   // 點策略 → 換內容並自動捲到下面的詳細資訊
@@ -154,9 +156,10 @@ export default function ScorecardDashboard() {
         <div className="text-[11px] text-[#8b97ab] mb-2">
           條件：主鎖佔買超 ≥ {((lu.params?.top1 ?? 0) * 100).toFixed(0)}%、隔天開高 {lu.params?.gapMin}～{lu.params?.gapMax}% 才空，09:01～09:05 市價空；停損昨收 +7.5%、13:25 前回補（09:01 Telegram 推今日標的）
         </div>
-        {lu.cand.length ? <div className="flex flex-wrap gap-2">{lu.cand.map((c) => (
+        {lu.cand.length ? <div className="flex flex-wrap gap-2">{byPreview(lu.cand, prank).map((c) => (
           <span key={c.code} className="rounded-md bg-[#141c2e] px-2.5 py-1 text-xs"><span className="text-slate-200">{c.name}</span><span className="ml-1 font-mono text-[#8b97ab]">{c.code}</span>
-            <span className="ml-2 font-mono text-[#f59e0b]">開 {c.openLo}～{c.openHi}</span><span className="ml-1.5 text-[#8b97ab]">{c.main} {(c.top1 * 100).toFixed(0)}%・集中分 {c.score}</span></span>))}</div>
+            <span className="ml-2 font-mono text-[#f59e0b]">開 {c.openLo}～{c.openHi}</span><span className="ml-1.5 text-[#8b97ab]">{c.main} {(c.top1 * 100).toFixed(0)}%・集中分 {c.score}</span>
+            {(() => { const x = prank?.get(c.code); return x ? <span className="ml-1.5 font-mono text-[#f59e0b]" title={x.why}>分數 {x.score == null ? "不知道" : `${x.score > 0 ? "+" : ""}${x.score}`}{x.below ? "（低於門檻）" : ""}</span> : null; })()}</span>))}</div>
           : <span className="text-xs text-[#7c8aa0]">沒有候選</span>}
       </section>
 

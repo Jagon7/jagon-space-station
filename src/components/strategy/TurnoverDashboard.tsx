@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useStaticJson } from "@/lib/static-json";
+import { byPreview, usePreviewRank } from "./previewRank";
 import { useWatchlist } from "@/lib/watchlist";
 import { Empty, Kpi, KpiRow, Note, Pills, SortTable, type Column } from "@/components/data-ui";
 
@@ -24,6 +25,7 @@ const num = (v: number | string, cls = "text-slate-300") => <span className={`fo
 
 export default function TurnoverDashboard() {
   const { data, error } = useStaticJson<Data>("turnover.json");
+  const prank = usePreviewRank("dtFade", data?.next);
   const wl = useWatchlist();
   const [view, setView] = useState<View>("today");
   const [day, setDay] = useState(0);
@@ -88,12 +90,13 @@ export default function TurnoverDashboard() {
         <section className="mb-4 rounded-xl border border-[#243247] bg-[#0d1220] p-4">
           <div className="text-sm text-white font-semibold mb-1">高當沖比＋開高走低：{md(data.next)} 觀察名單</div>
           <p className="text-xs text-[#8b97ab] mb-2">
-            成交 ≥ 1 億、當沖比 ≥ {data.dtMin ?? 60}%、今天收黑K（收盤 &lt; 開盤）但仍收漲，排除隔天處置與暫停先賣後買；依成交金額排序。今天收跌的高當沖黑K 回測扣成本後約打平，不列入。
+            成交 ≥ 1 億、當沖比 ≥ {data.dtMin ?? 60}%、今天收黑K（收盤 &lt; 開盤）但仍收漲，排除隔天處置與暫停先賣後買；依推播分數排序（同 Telegram），推播沒列的照成交金額排在後面。今天收跌的高當沖黑K 回測扣成本後約打平，不列入。
             {!data.dtReady && " 當沖資料約晚上 9 點後才公布，之前名單會是空的。"}
           </p>
           {data.dtAlert?.length
-            ? <div className="flex flex-wrap gap-2">{data.dtAlert.map((a) => (
+            ? <div className="flex flex-wrap gap-2">{byPreview(data.dtAlert, prank).map((a) => (
                 <span key={a.code} className="rounded-md bg-[#141c2e] px-2.5 py-1 text-xs"><span className="text-slate-200">{a.name}</span><span className="ml-1 font-mono text-[#8b97ab]">{a.code}</span>
+                  {(() => { const x = prank?.get(a.code); return x ? <span className={`ml-2 font-mono ${x.below ? "text-[#7c8aa0]" : "text-[#f59e0b]"}`} title={x.why}>分數 {x.score == null ? "不知道" : `${x.score > 0 ? "+" : ""}${x.score}`}{x.below ? "（低於門檻）" : ""}</span> : null; })()}
                   <span className="ml-2 font-mono text-[#f59e0b]">當沖 {a.dt?.toFixed(0)}%</span>
                   <span className={`ml-1.5 font-mono ${tone(a.ret)}`}>{pct(a.ret)}</span>
                   <span className="ml-1.5 font-mono text-[#8b97ab]">{a.valueYi.toFixed(0)} 億</span></span>))}</div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useStaticJson } from "@/lib/static-json";
+import { byPreview, ScoreCell, scoreNote, usePreviewRank } from "./previewRank";
 
 type Row = { code: string; name: string; sim: number | null; gap: number | null; limit: number | null; open: number | null; filled: boolean | null;
   p0915: number | null; tier: string | null; status: string | null; score: number | null; scoreParts: string[]; scoreStatus: string | null; ev: number | null };
@@ -126,6 +127,7 @@ function Journal() {
 
 export default function PanicReboundDashboard() {
   const { data, error } = useStaticJson<Data>("panic_rebound.json");
+  const rank = usePreviewRank("mcpre", data?.pre?.next);
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
   const pre = data.pre;
   return (
@@ -138,19 +140,21 @@ export default function PanicReboundDashboard() {
         </p>
         {pre.cand.length ? (
           <div className="overflow-x-auto">
+            <p className="mb-1 text-[11px] text-[#7c8aa0]">{scoreNote(rank)}</p>
             <table className="w-full text-xs [&_td]:px-2 [&_th]:px-2 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:first-child]:pl-0 [&_th:first-child]:pl-0">
               <thead className="text-[#7c8aa0]">
                 <tr className="border-b border-[#243247]">
-                  <th className="py-1.5 text-left font-normal">股票</th><th className="text-right font-normal">昨收</th>
+                  <th className="py-1.5 text-left font-normal">股票</th><th className="text-right font-normal">分數</th><th className="text-right font-normal">昨收</th>
                   <th className="text-right font-normal whitespace-nowrap">近 3 天</th><th className="text-right font-normal">限價</th>
                   <th className="text-right font-normal whitespace-nowrap">融資 3 日</th><th className="text-right font-normal whitespace-nowrap">成交（億）</th>
                 </tr>
               </thead>
               <tbody className="font-mono">
-                {pre.cand.map((c) => (
+                {byPreview(pre.cand, rank).map((c) => (
                   <tr key={c.code} className="border-b border-[#1a2336]">
                     <td className="py-1.5 font-sans whitespace-nowrap"><span className="text-slate-200">{c.name}</span><span className="ml-1.5 text-[#8b97ab]">{c.code}</span>
                       {c.tier === "A" && <span className="ml-1 text-[#d4a72c]">🅰</span>}</td>
+                    <ScoreCell code={c.code} rank={rank} />
                     <td className="text-right text-slate-300">{c.close}</td>
                     <td className="text-right text-[#22c55e]">{sg(c.drop3)}</td>
                     <td className="text-right text-slate-300">{c.limit}</td>

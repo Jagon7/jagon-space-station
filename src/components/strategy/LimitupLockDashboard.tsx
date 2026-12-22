@@ -1,6 +1,7 @@
 "use client";
 
 import { useStaticJson } from "@/lib/static-json";
+import { byPreview, ScoreCell, scoreNote, usePreviewRank } from "./previewRank";
 
 type Cand = { code: string; name: string; close: number; valueYi: number; limitNext: number; stop: number; openLo: number; openHi: number;
   main: string; top1: number; foreign: boolean; weak: boolean; top3: [string, number][]; nMajor: number; turn: number;
@@ -17,6 +18,7 @@ const pct = (v: number | null | undefined, n = 1) => (v == null ? "不知道" : 
 
 export default function LimitupLockDashboard() {
   const { data, error } = useStaticJson<Data>("limitup_lock.json");
+  const rank = usePreviewRank("luLock", data?.next);
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
   const p = data.params;
   const s = data.stats;
@@ -32,10 +34,12 @@ export default function LimitupLockDashboard() {
         </p>
         {data.cand.length ? (
           <div className="overflow-x-auto">
+            <p className="mb-1 text-[11px] text-[#7c8aa0]">{scoreNote(rank)}</p>
             <table className="w-full text-xs [&_td]:px-2 [&_th]:px-2 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:first-child]:pl-0 [&_th:first-child]:pl-0">
               <thead className="text-[#7c8aa0]">
                 <tr className="border-b border-[#243247]">
                   <th className="py-1.5 text-left font-normal">股票</th>
+                  <th className="text-right font-normal">分數</th>
                   <th className="text-right font-normal">昨收</th>
                   <th className="text-right font-normal whitespace-nowrap">開盤區間（才空）</th>
                   <th className="text-right font-normal">停損</th>
@@ -46,9 +50,10 @@ export default function LimitupLockDashboard() {
                 </tr>
               </thead>
               <tbody className="font-mono">
-                {data.cand.map((c) => (
+                {byPreview(data.cand, rank).map((c) => (
                   <tr key={c.code} className="border-b border-[#1a2336] align-top">
                     <td className="py-1.5 font-sans whitespace-nowrap"><span className="text-slate-200">{c.name}</span><span className="ml-1.5 text-[#8b97ab]">{c.code}</span></td>
+                    <ScoreCell code={c.code} rank={rank} />
                     <td className="text-right text-slate-300">{c.close}</td>
                     <td className="text-right text-slate-300 whitespace-nowrap">{c.openLo}～{c.openHi}</td>
                     <td className="text-right text-[#f05252]">{c.stop}</td>

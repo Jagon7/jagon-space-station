@@ -1,6 +1,7 @@
 "use client";
 
 import { useStaticJson } from "@/lib/static-json";
+import { byPreview, ScoreCell, scoreNote, usePreviewRank } from "./previewRank";
 
 type C = { code: string; name: string; mk: string; close: number; ret: number; valYi: number; group: string; leader: string; leaderName: string;
   nLU: number; breadth: number; corr: number; stop: number; noShort: boolean; disposed: boolean };
@@ -9,6 +10,7 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 export default function GroupWeakDashboard() {
   const { data, error } = useStaticJson<Data>("group_weak.json");
+  const rank = usePreviewRank("gWeak", data?.next);
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
   const ex = data.all.filter((c) => c.noShort || c.disposed);
   return (
@@ -20,18 +22,20 @@ export default function GroupWeakDashboard() {
         </p>
         {data.cand.length ? (
           <div className="overflow-x-auto">
+            <p className="mb-1 text-[11px] text-[#7c8aa0]">{scoreNote(rank)}</p>
             <table className="w-full text-xs">
               <thead className="text-[#7c8aa0]">
                 <tr className="border-b border-[#243247]">
-                  <th className="py-1.5 text-left font-normal">股票</th><th className="text-left font-normal">族群：強勢股漲停帶動</th>
+                  <th className="py-1.5 text-left font-normal">股票</th><th className="text-right font-normal">分數</th><th className="text-left font-normal">族群：強勢股漲停帶動</th>
                   <th className="text-right font-normal">昨收（掛單價）</th><th className="text-right font-normal">昨漲</th><th className="text-right font-normal">走勢相關</th>
                   <th className="text-right font-normal">停損</th><th className="text-right font-normal">成交（億）</th>
                 </tr>
               </thead>
               <tbody className="font-mono">
-                {data.cand.map((c) => (
+                {byPreview(data.cand, rank).map((c) => (
                   <tr key={c.code} className="border-b border-[#1a2336]">
                     <td className="py-1.5 font-sans whitespace-nowrap"><span className="text-slate-200">{c.name}</span><span className="ml-1.5 text-[#8b97ab]">{c.code}</span></td>
+                    <ScoreCell code={c.code} rank={rank} />
                     <td className="font-sans text-slate-300 whitespace-nowrap">{c.group}：{c.leaderName}{c.nLU > 1 && <span className="text-[#8b97ab]">（族群 {c.nLU} 檔漲停）</span>}</td>
                     <td className="text-right text-slate-200">{c.close}</td>
                     <td className="text-right text-[#f05252]">+{c.ret.toFixed(1)}%</td>
