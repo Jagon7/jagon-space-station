@@ -8,7 +8,8 @@
         今天成交 ≥ 5000 萬、收盤 ≥ 10 元、價格可信；只取條件第一次成立的那天
 子命令：
   scan      ① 階梯每多走一天的期望值 ② 真飆股被抓到的比例與時間（召回）、訊號後變飆股／失敗的比例（精確），對照出量做多、60 日新高＋量 2 倍、首次漲停
-            ③ 樣本內（≤ 2019）選參數 ④ 產生盤中 1 分 K 清單 → data/research/climb/scan.json、intraday_need_climb.json
+            ③ 樣本內（≤ 2019）選參數 → data/research/climb/scan.json
+  scan2     拆開量價階梯與突破位置（消融）、樣本內挑最終版、產生盤中 1 分 K 清單
   intraday  累積量超過昨天全天而且價格過高點的那一刻就買 vs 同一批股票收盤買、隔天開盤買 → data/research/climb/intraday.json
   report    八步驗證、10 個優化點、十輪攻防數字 → docs/research/sw_climb.md
 用法：python scripts/research_climb.py scan｜intraday｜report（yahoo_adj 只有 Actions 有：research.yml job=study）
@@ -37,6 +38,7 @@ DAYS = np.array(G["days"])
 START = "2012-06-01"
 BASE = {"k": 2, "m": 3, "bo": 20, "pre": 0.2, "exit": "ma10", "stop": 0.0, "N": 10, "rank": "val", "gate": 0,
         "entry": "open", "vmin": 5e7, "acc": 0, "r1max": 0.0}
+FINAL = {**BASE, "bo": 250, "exit": "ma20"}      # 第二輪（scan2）樣本內選出後改這裡
 _C: dict = {}
 
 
@@ -78,10 +80,23 @@ def feats():
 def raw_signal(p):
     """條件成立（還沒取第一天）"""
     F, X = N.feats(), feats()
+    trig = p.get("trig", "ladder")
+    for n in (120,):
+        if f"hi{n}" not in F:
+            F[f"hi{n}"] = N.P.rmax(G["A"], n)
     with np.errstate(invalid="ignore"):
-        s = (X["L"] >= p["k"]) & (X["vr"] >= p["m"]) & (G["VAL"] >= p["vmin"]) & (G["C"] >= 10) & ~G["BAD"]
+        if trig == "ladder":                          # 連續 k 天價漲量增、量 ≥ m 倍基期
+            s = (X["L"] >= p["k"]) & (X["vr"] >= p["m"])
+        elif trig == "spike":                         # 只看當天：收漲、量 ≥ m 倍前 20 日均量
+            s = (F["r1"] > 0) & (G["V"] >= p["m"] * F["v20p"])
+        elif trig == "ramp":                          # 5 日均量 ≥ m 倍「再往前 20 日均量」、5 天漲：允許中間有一天量縮
+            v5 = N.P.rmean(G["V"], 5)
+            s = (v5 >= p["m"] * shift(F["v20"], 5)) & (F["r5"] > 0) & (F["r1"] > 0)
+        else:                                         # none：只看新高，不看量
+            s = F["r1"] > 0
+        s = s & (G["VAL"] >= p["vmin"]) & (G["C"] >= 10) & ~G["BAD"]
         if p["bo"]:
-            s &= G["A"] > F[{20: "hi20", 60: "hi60", 250: "hi250"}[p["bo"]]]
+            s &= G["A"] > F[f"hi{p['bo']}"]
         if p["pre"]:
             s &= X["pre"] <= p["pre"]
         if p["acc"]:
@@ -411,34 +426,33 @@ def scan():
         opt[nm] = {"ch": ch, **tri(sim({**P, **ch}))}
         print(nm, {s: round(opt[nm][s]["sharpe"] or 0, 2) for s in ("all", "IS", "OOS")}, flush=True)
     res["opt"] = opt
-    # 盤中清單：昨天已經是階梯第 1 天以上、今天全天量 > 昨天而且 ≥ 3 倍基期、盤中最高過 20 日高
-    # 盤中條件是「累積量已超過門檻」，累積量只會增加 → 全天量沒到門檻的盤中一定不會觸發，所以這份清單沒漏掉盤中的假訊號
-    with np.errstate(invalid="ignore"):
-        pc, thr, lv = need_mask()
-    t0 = next(i for i, d in enumerate(G["days"]) if d >= "2020-03-02")
-    need = [[G["days"][t], G["codes"][j], round(float(G["REF"][t, j]), 4)] for t, j in zip(*np.nonzero(pc)) if t >= t0]
-    need.sort(key=lambda x: x[0], reverse=True)
-    NEED.write_text(json.dumps(need, separators=(",", ":")), encoding="utf-8")
-    res["needN"] = len(need)
-    print("盤中清單", len(need), flush=True)
     (OUTD / "scan.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
 
-def need_mask(k=2, m=3, pre=0.2):
-    """盤中版的前提（只用昨天以前的資料）＋全天量、最高價有到門檻；回傳 (遮罩, 量門檻股數, 價格門檻＝還原 20 日高與參考價較高者)"""
+def need_mask(p=None):
+    """盤中版的前提（只用昨天以前的資料）＋全天量、最高價有到門檻；回傳 (遮罩, 量門檻股數, 價格門檻＝還原 bo 日高與參考價較高者)
+    累積量只會增加 → 全天量沒到門檻的，盤中一定不會觸發，所以盤中的假訊號（觸發後收盤不成立）都在清單裡"""
+    p = p or FINAL
     X, F = feats(), N.feats()
-    L1 = np.vstack([np.zeros((1, X["L"].shape[1]), int), X["L"][:-1]])
-    T, S = L1.shape
-    s0 = np.maximum(np.arange(T)[:, None] - 1 - L1, 0)
-    ji = np.arange(S)[None, :]
-    base = F["v20"][s0, ji]
+    raw = raw_signal(p)
+    T, S = raw.shape
+    prev = np.vstack([np.zeros((1, S), bool), raw[:-1]])
     with np.errstate(invalid="ignore", divide="ignore"):
-        p0 = G["A"][s0, ji] / G["A"][np.maximum(s0 - 20, 0), ji] - 1
-        thr = np.fmax(shift(G["V"]), m * base)
-        lv = np.fmax(F["hi20"] / G["K"], G["REF"])
-        # 昨天還沒成立過（取第一天）
-        prev = np.vstack([np.zeros((1, S), bool), raw_signal(BASE)[:-1]])
-        q = b((L1 >= k - 1) & (G["V"] > thr) & (G["H"] > lv) & (p0 <= pre) & (G["V"] * G["H"] >= 5e7) & (G["REF"] >= 10)) & ~G["BAD"] & ~prev
+        lv = np.fmax(F[f"hi{p['bo']}"] / G["K"], G["REF"]) if p["bo"] else G["REF"]
+        if p.get("trig", "ladder") == "ladder":
+            L1 = np.vstack([np.zeros((1, S), int), X["L"][:-1]])
+            s0 = np.maximum(np.arange(T)[:, None] - 1 - L1, 0)
+            ji = np.arange(S)[None, :]
+            thr = np.fmax(shift(G["V"]), p["m"] * F["v20"][s0, ji])
+            pre = G["A"][s0, ji] / G["A"][np.maximum(s0 - 20, 0), ji] - 1
+            ok = L1 >= p["k"] - 1
+        else:
+            thr = (p["m"] if p.get("trig") == "spike" else 0) * F["v20p"]
+            pre = X["pre"]
+            ok = np.ones((T, S), bool)
+        if p["pre"]:
+            ok = ok & (pre <= p["pre"])
+        q = b(ok & (G["V"] > thr) & (G["H"] > lv) & (G["V"] * G["H"] >= p["vmin"]) & (G["REF"] >= 10)) & ~G["BAD"] & ~prev
     return q, thr, lv
 
 
@@ -488,7 +502,7 @@ def intraday():
     A, Oa = G["A"], G["O"] * G["K"]
     F = N.feats()
     T = len(A)
-    fin = raw_signal(BASE)                                       # 收盤時條件也成立
+    fin = raw_signal(FINAL)                                       # 收盤時條件也成立
     res = {}
     cst = costs.cost("stock_swing")
     for delay in (0, 1, 5):
@@ -521,8 +535,8 @@ def intraday():
     sg = np.zeros(A.shape, bool)
     for k in ok:
         sg[k] = True
-    for ex in ("H10", "H20", "ma10", "ma20"):
-        P = {**BASE, "exit": ex}
+    for ex in ("H20", "ma20", "ma60"):
+        P = {**FINAL, "exit": ex}
         res[f"組合_{ex}"] = {
             "盤中買": stats(sim({**P, "entry": "intraday"}, sig=sg, px={k: e["px"] for k, e in ok.items()}, start="2020-03-02")),
             "收盤買": stats(sim({**P, "entry": "close"}, sig=sg & fin, start="2020-03-02")),
@@ -531,5 +545,66 @@ def intraday():
     print(json.dumps(res, ensure_ascii=False, default=float, indent=1)[:9000])
 
 
+def scan2():
+    """第二輪：拆開「量價階梯」和「突破位置」，看報酬是誰帶來的；樣本內挑最終版 → scan2.json、盤中清單"""
+    X, F = feats(), N.feats()
+    raw_signal(BASE)
+    res = {"asOf": G["days"][-1]}
+    # A 事件層：同樣是新高，有沒有階梯差多少
+    ev = {}
+    for bo in (20, 60, 120, 250):
+        for nm, ch in (("只看新高（不看量）", {"trig": "none"}), ("當天量≥3倍", {"trig": "spike"}), ("階梯2天＋量≥3倍", {"trig": "ladder"}),
+                       ("5日均量≥2倍", {"trig": "ramp", "m": 2})):
+            s = signal({**BASE, "bo": bo, "pre": 0, **ch})
+            ev[f"{bo}日高・{nm}"] = ev_stats(s)
+    nh = raw_signal({**BASE, "trig": "none", "bo": 250, "pre": 0})
+    nh1 = signal({**BASE, "trig": "none", "bo": 250, "pre": 0})
+    fresh = ~b(shift(np.nan_to_num(N.P.rmean(nh.astype(float), 60), nan=0.0)) > 0)      # 前 60 天沒創過一年新高
+    ev["250日高・60 天內第一次"] = ev_stats(nh1 & fresh)
+    ev["250日高・60 天內不是第一次"] = ev_stats(nh1 & ~fresh)
+    ev["250日高・階梯＋60 天內第一次"] = ev_stats(signal({**BASE, "bo": 250, "pre": 0}) & fresh)
+    ev["階梯但沒過一年高"] = ev_stats(signal({**BASE, "bo": 20, "pre": 0}) & ~b(G["A"] > F["hi250"]))
+    res["ev"] = ev
+    W = waves()
+    res["recall250"] = {nm: recall(signal({**BASE, "bo": 250, "pre": 0, **ch}), W) for nm, ch in
+                        (("階梯", {}), ("當天量≥3倍", {"trig": "spike"}), ("只看新高", {"trig": "none"}))}
+    j = G["codes"].index("5490") if "5490" in G["codes"] else None
+    if j is not None:
+        res["case250"] = [[d, bool(G["A"][t, j] > F["hi250"][t, j]), bool(G["A"][t, j] > F["hi120"][t, j]), float(F["hi250"][t, j])]
+                          for t, d in enumerate(G["days"]) if d >= "2026-11-30"]
+    rows = []
+    for (trig, m), bo, ex, pre in itertools.product((("ladder", 2), ("ladder", 3), ("ladder", 5), ("spike", 2), ("spike", 3), ("ramp", 2), ("none", 0)),
+                                                    (60, 120, 250), ("H20", "ma20", "ma60"), (0, 0.2)):
+        p = {**BASE, "trig": trig, "m": m, "bo": bo, "exit": ex, "pre": pre}
+        r = sim(p)
+        rows.append({"p": p, **tri(r)})
+    res["grid"] = rows
+    best = max(rows, key=lambda x: x["IS"]["sharpe"] or -9)
+    bl = max((x for x in rows if x["p"]["trig"] == "ladder"), key=lambda x: x["IS"]["sharpe"] or -9)
+    res["best"], res["bestLadder"] = best, bl
+    # 隨機對照：同樣訊號日與檔數、同樣出場，隨機挑「同樣創一年新高」的股票（拆出階梯本身的貢獻）
+    P = bl["p"]
+    pool = raw_signal({**P, "trig": "none"})
+    out = []
+    sg = signal(P)
+    for sd in range(10):
+        rng = np.random.default_rng(sd)
+        z = np.zeros_like(sg)
+        for t in np.flatnonzero(sg.any(1)):
+            c = np.flatnonzero(pool[t])
+            if len(c):
+                z[t, rng.choice(c, size=min(len(c), int(sg[t].sum())), replace=False)] = True
+        out.append(tri(sim(P, sig=z)))
+    res["randSameHigh"] = out
+    # 盤中清單：階梯版（使用者要的型態），新到舊
+    q, _, _ = need_mask(P)
+    t0 = next(i for i, d in enumerate(G["days"]) if d >= "2020-03-02")
+    need = sorted(([G["days"][t], G["codes"][k], round(float(G["REF"][t, k]), 4)] for t, k in zip(*np.nonzero(q)) if t >= t0), key=lambda x: x[0], reverse=True)
+    NEED.write_text(json.dumps(need, separators=(",", ":")), encoding="utf-8")
+    res["needN"] = len(need)
+    (OUTD / "scan2.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+    print(len(need), best["p"], bl["p"], flush=True)
+
+
 if __name__ == "__main__":
-    {"scan": scan, "intraday": intraday}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
+    {"scan": scan, "intraday": intraday, "scan2": scan2}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
