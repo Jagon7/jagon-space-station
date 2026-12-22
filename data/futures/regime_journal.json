@@ -691,5 +691,27 @@
 "lo": 39056,
 "right": true
 }
+},
+"2026-12-22": {
+"branch": "D",
+"plan": "MR",
+"orh": 39745.0,
+"orl": 39276.0,
+"open": 39713.0,
+"prevClose": 39873,
+"p915": 39458.0,
+"atr": 1212.6,
+"orATR": 0.387,
+"gapATR": -0.132,
+"filled": false,
+"params": {
+"narrow": 0.3,
+"cGap": 0.1,
+"dPlan": "MR",
+"overrides": []
+},
+"basis": "價差 +264 點，比昨天平均 -0.12% → 偏逆",
+"override": null,
+"feat": null
 }
 }
