@@ -54,6 +54,9 @@ def show(txt):
     except ValueError:
         print("  非 JSON：", txt[:500].replace("\n", " "))
         return
+    if isinstance(d, list):
+        print(f"  list {len(d)} 筆；第一筆：", d[0] if d else None)
+        return
     print("  keys:", list(d)[:12], "stat:", d.get("stat"), "date:", d.get("date"))
     for t in (d.get("tables") or [d]):
         if not isinstance(t, dict):
@@ -551,6 +554,257 @@ def study():
     print(json.dumps({k: out[k] for k in ("n_all", "n_cand", "base", "base_daily", "bars")}, ensure_ascii=False), flush=True)
 
 
+# ================================================================== 真實券差（證交所 BFIF8U，2026-12-22）
+IS8 = "2021-12-31"   # 全上市漲停樣本：2015-06～2021 樣本內、2022 起樣本外（事前定好）
+
+
+def _b8u():
+    return json.loads(gzip.decompress((LS / "bfif8u.json.gz").read_bytes()))
+
+
+def _mkt():
+    """yahoo_adj 的 mkt：0 上市、1 上櫃（BFIF8U 只有上市）"""
+    out = {}
+    for f in (ROOT / "data" / "research" / "yahoo_adj").glob("*.json"):
+        try:
+            j = json.loads(f.read_text(encoding="utf-8"))
+            out[j["code"]] = j.get("mkt")
+        except (ValueError, KeyError):
+            pass
+    return out
+
+
+def _sp8(rs, cut=IS8):
+    return {"all": _st(rs), "IS": _st([r for r in rs if r["d"] <= cut]), "OOS": _st([r for r in rs if r["d"] > cut])}
+
+
+def rows8u(b8, mk):
+    """上市、T 日收盤漲停（股池：20 日均成交 ≥ 5000 萬、收盤 ≥ 10）→ T+1 開盤放空、停損昨收 +7.5%、收盤出"""
+    import numpy as np
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import research_newstrat_lib as N
+    G, F = N.G, N.feats()
+    U = N.liquid(False)
+    O, H, C, V, REF, BAD = G["O"], G["H"], G["C"], G["V"], G["REF"], G["BAD"]
+    days, codes = G["days"], G["codes"]
+    rows = []
+    t0 = next(i for i, d in enumerate(days) if d >= "2015-06-01")
+    for t in range(t0, len(days) - 1):
+        d = days[t]
+        if d > max(b8):
+            break
+        q8 = b8.get(d, {})
+        prev8 = b8.get(days[t - 1], {})
+        js = np.flatnonzero((C[t] >= F["lu"][t] - 1e-9) & U[t])
+        for j in js:
+            c = codes[j]
+            if mk.get(c) != 0 or BAD[t + 1, j] or not (O[t + 1, j] > 0) or not V[t, j] > 0:
+                continue
+            o1, h1, c1, ref1, lu1 = O[t + 1, j], H[t + 1, j], C[t + 1, j], REF[t + 1, j], F["lu"][t + 1, j]
+            gap = (o1 / ref1 - 1) * 100
+            sp = ref1 * (1 + STOP / 100)
+            hit = h1 >= sp
+            ex = max(o1, sp) if hit else c1
+            vol20 = np.nanmean(V[max(0, t - 19):t + 1, j])
+            x = q8.get(c)
+            rows.append({"d": d, "n1": days[t + 1], "c": c, "gap": round(gap, 2), "black": bool(c1 < o1), "o2c": round((c1 / o1 - 1) * 100, 2),
+                         "hi": round((h1 / o1 - 1) * 100, 2), "c2c": round((c1 / C[t, j] - 1) * 100, 2), "hit": bool(hit),
+                         "lockc": bool(c1 >= lu1 - 1e-9), "pnl": round((o1 - ex) / o1 * 100 - COST, 3),
+                         "has": x is not None, "q": round(x[0] / V[t, j] * 100, 3) if x else 0.0, "fee": x[1] if x else 0.0,
+                         "feemax": x[2] if x else 0.0, "prev": c in prev8, "flat": bool(O[t, j] >= F["lu"][t, j] - 1e-9),
+                         "vr": round(float(V[t, j] / vol20), 2) if vol20 > 0 else None})
+    return rows
+
+
+def study8u():
+    import numpy as np
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import research_newstrat_lib as N
+    G = N.G
+    b8, mk = _b8u(), _mkt()
+    print(f"BFIF8U {len(b8)} 天（{min(b8)}～{max(b8)}）；上市 {sum(1 for v in mk.values() if v == 0)} 檔", flush=True)
+    # TPEx：OpenAPI 只有最新一天；試幾個歷史頁網址
+    show(get("https://www.tpex.org.tw/openapi/v1/tpex_intraday_fee", {}))
+    for path in ("www/zh-tw/intraday/lendingFee", "www/zh-tw/intraday/feeRate", "www/zh-tw/intraday/dayTradingFee"):
+        print("== tpex", path, flush=True)
+        show(get(f"https://www.tpex.org.tw/{path}", {"date": "2026/12/18", "response": "json"}))
+    out = {"b8": {"days": len(b8), "from": min(b8), "to": max(b8)}}
+    # ① 全上市漲停（2015-06 起）：有券差 vs 沒有、券差佔量分組
+    R = rows8u(b8, mk)
+    hs = [r for r in R if r["has"]]
+    print(f"上市收盤漲停 {len(R)} 筆，有券差 {len(hs)} 筆", flush=True)
+    out["broad"] = {"n": len(R), "n_has": len(hs), "has": _sp8(hs), "none": _sp8([r for r in R if not r["has"]])}
+    for key in ("q", "fee"):
+        ins = sorted(r[key] for r in hs if r["d"] <= IS8)
+        cuts = sorted(set(float(np.percentile(ins, x)) for x in (20, 40, 60, 80))) if len(ins) >= 50 else []
+        edges = [-1e18] + cuts + [1e18]
+        q = []
+        for lo, hi in zip(edges, edges[1:]):
+            g = [r for r in hs if lo < r[key] <= hi]
+            q.append({"lab": (f"≤ {hi:.3g}" if lo == -1e18 else f"> {lo:.3g}" if hi == 1e18 else f"{lo:.3g}～{hi:.3g}"), **_sp8(g)})
+        out["broad"][f"q_{key}"] = q
+        out["broad"][f"rho_{key}"] = {k: _spear(hs, key, k) for k in ("gap", "o2c", "c2c", "pnl")}
+    # 控制：成交量比（T 日量 ÷ 20 日均量）三分、一字鎖 vs 非一字
+    ctrl = {}
+    vrs = sorted(r["vr"] for r in R if r["vr"] is not None and r["d"] <= IS8)
+    c1, c2 = (float(np.percentile(vrs, 33)), float(np.percentile(vrs, 67))) if vrs else (0, 0)
+    for lab, f in ((f"量比 ≤ {c1:.2f}", lambda r: r["vr"] is not None and r["vr"] <= c1),
+                   (f"量比 {c1:.2f}～{c2:.2f}", lambda r: r["vr"] is not None and c1 < r["vr"] <= c2),
+                   (f"量比 > {c2:.2f}", lambda r: r["vr"] is not None and r["vr"] > c2),
+                   ("一字鎖（開盤就漲停）", lambda r: r["flat"]), ("非一字", lambda r: not r["flat"])):
+        g = [r for r in R if f(r)]
+        ctrl[lab] = {"has": _st([r for r in g if r["has"]]), "none": _st([r for r in g if not r["has"]])}
+    out["broad"]["ctrl"] = ctrl
+    # 開高 2～5%（現行進場條件）的全上市漲停
+    g25 = [r for r in R if 2 <= r["gap"] <= 5]
+    out["broad"]["g25"] = {"has": _sp8([r for r in g25 if r["has"]]), "none": _sp8([r for r in g25 if not r["has"]])}
+    # ② 現行候選（主鎖 ≥ 60%、非外資、開高 2～5%；2022 起；只看上市才有券差）
+    rows = build_rows()
+    have = [r for r in rows if "short" in r]
+    cand = [r for r in have if r["top1"] >= 0.6 and not r["foreign"] and 2 <= r["gap"] <= 5]
+    for r in cand:
+        x = b8.get(r["d"], {}).get(r["c"])
+        r["twse"] = mk.get(r["c"]) == 0
+        r["has8"] = x is not None
+        r["q"] = x[0] / (r["vol"] * 1000) * 100 if x and r["vol"] else 0.0
+        r["fee"] = x[1] if x else 0.0
+        r["feemax"] = x[2] if x else 0.0
+        di = G["di"].get(r["d"])
+        r["prev8"] = bool(di) and r["c"] in b8.get(G["days"][di - 1], {})
+    tw = [r for r in cand if r["twse"]]
+    days = [d for d in G["days"] if "2022-01-04" <= d <= max(b8)]
+    out["cand"] = {"n": len(cand), "n_twse": len(tw), "n_has": sum(r["has8"] for r in tw)}
+
+    def opt(label, rs):
+        dd, _, _ = _daily(rs, days)
+        out.setdefault("opt", {})[label] = {**_split(rs), "daily": dd}
+    opt("0a 現行候選（上市＋上櫃）", cand)
+    opt("0b 現行候選・只看上市（有券差資料）", tw)
+    opt("1 上市：排除有券差", [r for r in tw if not r["has8"]])
+    opt("2 上市：只做有券差", [r for r in tw if r["has8"]])
+    for th in (0.3, 1.0):
+        opt(f"3 上市：排除券差 ≥ 當天量 {th:g}%", [r for r in tw if r["q"] < th])
+    for th in (3, 5):
+        opt(f"4 上市：排除券差加權費率 ≥ {th}%", [r for r in tw if r["fee"] < th])
+    opt("5 上市：排除最高費率 ≥ 7%（上限）", [r for r in tw if r["feemax"] < 7])
+    opt("6 上市：排除前一天也有券差（連續）", [r for r in tw if not r["prev8"]])
+    opt("7 上市：有券差＋融券賣出佔量 ≥ 1% 排除（雙重軋空）", [r for r in tw if not (r["has8"] and r["ms"] >= 1)])
+    for stp in (6.5, 8.5):
+        alt = []
+        for r in tw:
+            rr = dict(r)
+            if r["has8"]:
+                ref1 = 1 / (1 + r["gap"] / 100)
+                spx = ref1 * (1 + stp / 100)
+                h1, c1 = 1 + r["hi"] / 100, 1 + r["o2c"] / 100
+                ex = max(1.0, spx) if h1 >= spx else c1
+                rr["pnl"] = round((1 - ex) * 100 - COST, 3)
+                rr["hit"] = h1 >= spx
+            alt.append(rr)
+        opt(f"8 上市：有券差的改停損昨收 +{stp:g}%", alt)
+    opt("9 上市：有券差的只做開高 2～3%", [r for r in tw if not r["has8"] or r["gap"] <= 3])
+    # 10 不看分點：全上市漲停、開高 2～5%，只做券差佔量前 20%（券差當獨立訊號）
+    ins = sorted(r["q"] for r in hs if r["d"] <= IS8)
+    q80 = float(np.percentile(ins, 80)) if ins else 0
+    sel = [r for r in g25 if r["has"] and r["q"] > q80 and r["d"] >= "2022-01-01"]
+    opt(f"10 不看分點：上市漲停開高 2～5%、券差佔量 > {q80:.2g}%（2022 起）", sel)
+    opt("10b 不看分點：上市漲停開高 2～5%、全部（2022 起）", [r for r in g25 if r["d"] >= "2022-01-01"])
+    # 存檔、明細、圖
+    rep = ROOT / "data" / "research" / "reports"
+    rep.mkdir(parents=True, exist_ok=True)
+    import csv
+    with (rep / "lu_short_8u_trades.csv").open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["漲停日", "放空日", "代號", "上市", "主鎖佔買超", "開高%", "收黑K", "開→收%", "碰停損", "收盤鎖漲停", "損益%（扣成本）",
+                    "有券差", "券差佔量%", "券差費率%", "最高費率%", "前一天也有券差", "融券賣出佔量%"])
+        for r in cand:
+            w.writerow([r["d"], r["n1"], r["c"], int(r["twse"]), r["top1"], r["gap"], int(r["black"]), r["o2c"], int(r["hit"]), int(r["lockc"]),
+                        r["pnl"], int(r["has8"]), round(r["q"], 3), r["fee"], r["feemax"], int(r["prev8"]), r["ms"]])
+    try:
+        import datetime as dt
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from bt import report as RP
+        RP._font() if hasattr(RP, "_font") else None
+        X = [dt.date.fromisoformat(d) for d in days]
+        twi = G["TW"][[G["di"][d] for d in days]]
+        _, v0, e0 = _daily(tw, days)
+        _, v1, e1 = _daily([r for r in tw if not r["has8"]], days)
+        _, v2, e2 = _daily(cand, days)
+        fig, ax = plt.subplots(3, 1, figsize=(10, 9), gridspec_kw={"height_ratios": [3, 1.3, 1.5]})
+        ax[0].plot(X, e2, color="#1f6feb", lw=1.6, label="現行候選（上市＋上櫃，每天等權）")
+        ax[0].plot(X, e0, color="#8250df", lw=1.2, label="現行候選・只看上市")
+        ax[0].plot(X, e1, color="#bf8700", lw=1.2, label="只看上市・排除有券差")
+        ax[0].plot(X, twi / twi[0], color="#8b949e", lw=1.2, label="加權指數（不含息）")
+        ax[0].set_yscale("log"); ax[0].legend(loc="upper left", fontsize=8); ax[0].set_title("漲停隔日黑K × 真實券差（證交所 BFIF8U）：權益曲線")
+        pk = np.maximum.accumulate(e2)
+        ax[1].fill_between(X, (e2 / pk - 1) * 100, 0, color="#d1242f", alpha=.4); ax[1].set_title("回撤（現行候選）")
+        yr = {}
+        for d, x in zip(days, v2):
+            yr.setdefault(d[:4], []).append(x)
+        ys = sorted(yr)
+        vals = [(np.prod([1 + x for x in yr[y]]) - 1) * 100 for y in ys]
+        ax[2].bar(ys, vals, color=["#1a7f37" if v >= 0 else "#d1242f" for v in vals]); ax[2].set_title("逐年報酬（現行候選）")
+        for i, v in enumerate(vals):
+            ax[2].text(i, v, f"{v:+.0f}%", ha="center", va="bottom" if v >= 0 else "top", fontsize=8)
+        fig.tight_layout()
+        fig.savefig(ROOT / "docs" / "research" / "img" / "lu_short_8u.png", dpi=110)
+        out["yearly"] = dict(zip(ys, [round(v, 1) for v in vals]))
+    except Exception as e:  # noqa: BLE001
+        print("畫圖失敗", repr(e), flush=True)
+    (ROOT / "data" / "research" / "lu_short_8u.json").write_text(json.dumps(out, ensure_ascii=False, default=float), encoding="utf-8")
+    md8u(out)
+    print(json.dumps({k: out[k] for k in ("b8", "cand")}, ensure_ascii=False), flush=True)
+    print(json.dumps(out["broad"]["has"], ensure_ascii=False), json.dumps(out["broad"]["none"], ensure_ascii=False), flush=True)
+
+
+def md8u(o):
+    f2 = lambda x, n=2: "—" if x is None else f"{x:+.{n}f}"  # noqa: E731
+    st = lambda s: f"{s.get('n', 0)} | {f2(s.get('gap'))}% | {f2(s.get('black'), 0)}% | {f2(s.get('blackBody'))}% | {f2(s.get('o2c'))}% | {f2(s.get('c2c') if 'c2c' in s else None)} | {f2(s.get('hit'), 0)}% | {f2(s.get('avg'))}% | {f2(s.get('win'), 0)}%"  # noqa: E731
+    hdr = "| 組 | 段 | 筆數 | 隔天開高 | 收黑K 比例 | 黑K 實體（開→收） | 開→收 | — | 碰停損 | 開盤空損益（扣成本） | 勝率 |\n|---|---|---|---|---|---|---|---|---|---|---|"
+    b = o["broad"]
+    L = ["# 漲停隔日黑K × 真實券差（證交所 BFIF8U）（lu_short_8u）", "",
+         "> `scripts/research_lu_short.py study8u`・資料 data/research/lu_short/bfif8u.json.gz・產生日 " + date.today().isoformat(), "",
+         "## 1. 結論", "", "（待補）", "",
+         "## 2. 資料：證交所「應付現股當日沖銷券差借券費率」（BFIF8U）", "",
+         f"- 欄位：券差日期、證券代號、名稱、投資人借券股數、投資人借券費率；同一檔同一天可能有好幾個費率（分批借），本研究加總股數、費率用股數加權",
+         f"- 期間：{o['b8']['from']}～{o['b8']['to']}（{o['b8']['days']} 天；網站只給 2015-05-29 起）；只有上市，上櫃要另外找",
+         "- 「券差日期」＝當沖那一天（收盤鎖漲停的股票，同一天出現在名單的比例 36%，盤中碰漲停 13%、沒碰 12%）",
+         "- 公布時間：2026-12-22 台灣 08:55 抓到的最新券差日期是 12-21（前一個交易日）→ 隔天開盤前就拿得到；確切幾點公布不知道", "",
+         "## 3. 假設檢驗：全上市收盤漲停（2015-06 起；樣本內 ≤ 2021、樣本外 2022 起）", "", hdr]
+    for lab, k in (("有券差", "has"), ("沒券差", "none")):
+        for s, sl in (("all", "全期"), ("IS", "樣本內"), ("OOS", "樣本外")):
+            L.append(f"| {lab} | {sl} | {st(b[k][s])} |")
+    L += ["", f"- 全上市收盤漲停 {b['n']} 筆，有券差 {b['n_has']} 筆", ""]
+    for key, nm in (("q", "券差股數 ÷ 漲停日成交量（%）"), ("fee", "券差借券費率（%，股數加權）")):
+        L += [f"### 有券差的依「{nm}」分五組（切點用樣本內）", "", hdr]
+        for g in b[f"q_{key}"]:
+            L.append(f"| {g['lab']} | 全期 | {st(g['all'])} |")
+            L.append(f"| 〃 | 樣本外 | {st(g['OOS'])} |")
+        rh = b[f"rho_{key}"]
+        L += ["", f"- Spearman 相關：對隔天開高 {rh['gap']}、開→收 {rh['o2c']}、收→收 {rh['c2c']}、空單損益 {rh['pnl']}", ""]
+    L += ["### 控制變數（同一組裡比有券差 vs 沒券差，全期）", "", hdr]
+    for lab, v in b["ctrl"].items():
+        L.append(f"| {lab}・有券差 | 全期 | {st(v['has'])} |")
+        L.append(f"| {lab}・沒券差 | 全期 | {st(v['none'])} |")
+    L += ["", "### 現行進場條件（隔天開高 2～5%）下", "", hdr]
+    for lab, k in (("有券差", "has"), ("沒券差", "none")):
+        for s, sl in (("all", "全期"), ("IS", "樣本內"), ("OOS", "樣本外")):
+            L.append(f"| {lab} | {sl} | {st(b['g25'][k][s])} |")
+    c = o["cand"]
+    L += ["", "## 4. 現行候選（主鎖 ≥ 60%、非外資、開高 2～5%；2022 起）：10 個優化點全部實測", "",
+          f"- 候選 {c['n']} 筆，其中上市 {c['n_twse']} 筆、有券差 {c['n_has']} 筆（上櫃沒有券差資料）", "",
+          "| 版本 | 筆數 | 每筆（扣成本） | 勝率 | 碰停損 | 樣本內每筆 | 樣本外每筆 | 每日等權夏普 | 年化 | DD |", "|---|---|---|---|---|---|---|---|---|---|"]
+    for k, v in o["opt"].items():
+        a, i, x, d = v["all"], v["IS"], v["OOS"], v["daily"]
+        L.append(f"| {k} | {a.get('n', 0)} | {f2(a.get('avg'))}% | {f2(a.get('win'), 0)}% | {f2(a.get('hit'), 0)}% | {f2(i.get('avg'))}% | {f2(x.get('avg'))}% | {f2(d.get('sharpe'))} | {f2(d.get('ann'), 1)}% | {f2(d.get('mdd'), 1)}% |")
+    L += ["", "![權益曲線、回撤、逐年](img/lu_short_8u.png)", "",
+          "- 逐筆明細：`data/research/reports/lu_short_8u_trades.csv`", "",
+          "## 5. 破壞與重建", "", "（待補）", "", "## 6. 十輪交易實務攻防＋SOP", "", "（待補）", ""]
+    (ROOT / "docs" / "research" / "lu_short_8u.md").write_text("\n".join(L), encoding="utf-8")
+
+
 def md(o):
     f = lambda x, n=2: "—" if x is None else f"{x:+.{n}f}"  # noqa: E731
     L = ["# 漲停隔日黑K × 券差／借券研究（lu_short）", "", "> 程式 `scripts/research_lu_short.py study`；資料 2022 起（上市 TWT93U／TWT92U、上櫃 sbl、富邦分點、還原日線、5 分 K）", "",
@@ -611,5 +865,7 @@ if __name__ == "__main__":
         fetch8u(arg.get("--start", "2015-06"))
     elif mode == "fetch":
         fetch(float(arg.get("--minutes", 280)), arg.get("--start", "2022-01-03"))
+    elif mode == "study8u":
+        study8u()
     elif mode == "study":
         study()
