@@ -38,7 +38,9 @@ DAYS = np.array(G["days"])
 START = "2012-06-01"
 BASE = {"k": 2, "m": 3, "bo": 20, "pre": 0.2, "exit": "ma10", "stop": 0.0, "N": 10, "rank": "val", "gate": 0,
         "entry": "open", "vmin": 5e7, "acc": 0, "r1max": 0.0}
-FINAL = {**BASE, "bo": 250, "exit": "ma20"}      # 第二輪（scan2）樣本內選出後改這裡
+# 第二輪（scan2）126 組裡，使用者要的「量價階梯」型態樣本內夏普最高的一組（1.21；全部最高是 5 日均量 ≥ 2 倍＋60 日線出場 1.36，
+# 但它拿掉「起漲前漲幅 ≤ 20%」後樣本外從 1.30 掉到 0.66，不穩，不採用）
+FINAL = {**BASE, "trig": "ladder", "k": 2, "m": 3, "bo": 250, "pre": 0, "exit": "ma20"}
 _C: dict = {}
 
 
@@ -606,5 +608,160 @@ def scan2():
     print(len(need), best["p"], bl["p"], flush=True)
 
 
+BENCH: dict = {}
+SPEC = Spec(
+    id="sw_climb", name="量價階梯＋一年新高（起漲波段）", kind="swing",
+    idea="飆股起漲時股價和成交量會一天比一天大。連續 2 天以上「收漲而且量比前一天大」、今天量 ≥ 起漲前均量的 3 倍、收盤創一年新高 → 隔天開盤買，"
+         "抱到收盤跌破 20 日線，隔天開盤賣。",
+    economics="一年新高代表過去一年買的人幾乎都賺錢，上面沒有等著解套的賣壓；量連續放大代表新資金分好幾天進場、還沒買完（推測）。虧錢給你的是漲一點就賣的持有人和逆勢放空的人。"
+              "沒被套利掉：勝率不到四成、單筆波動大、多半是中小型股，大資金放不進去（推測）。會失效：大盤轉空、突破後隔天就反轉、訊號太擁擠。",
+    hypothesis="量價連續放大而且突破一年高點的股票，之後 20 天以上報酬高於同時期其他股票",
+    universe="普通股、訊號日成交 ≥ 5000 萬、收盤 ≥ 10 元",
+    entry="t 收盤：連 2 天以上收漲且量遞增、量 ≥ 3 倍階梯開始前 20 日均量、還原收盤創 250 日新高（條件第一次成立那天）→ t+1 開盤買（開盤漲停買不到）；同一天太多檔時成交金額大的優先",
+    exit="收盤跌破 20 日線 → 隔天開盤賣；最多抱 60 天；跌停順延", stop="不另設固定停損，跌破 20 日線就是停損（−8%、−12% 固定停損有實測）",
+    sizing="10 格等權、複利；格子滿了不買", execution="訊號收盤後才算，隔天開盤成交；沒有偷看",
+    data=["data/research/yahoo_adj（還原日線 2011 起）", "data/research/intraday_1m（永豐 1 分 K 2020-03 起，盤中買進比較）"],
+    start=START, is_end=IS_END, params=dict(FINAL), grid={"k": [2, 3], "m": [2, 3, 5], "exit": ["ma10", "ma20", "ma60"]},
+    cost="stock_swing", capital_note="10 格等權（每格＝本金 ÷ 10）", script="scripts/research_climb.py", oos_clean=False,
+    notes=["參數用樣本內挑，但第一輪已看過樣本外，不算乾淨的樣本外", "歷史處置股名單拿不到，處置期間分盤撮合的成交困難沒有反映"])
+
+
+def run(p, cost_mult=1.0, seed=None):
+    r = sim(p, cost_mult=cost_mult, seed=seed)
+    r.extra["curves"] = dict(BENCH)
+    return r
+
+
+def _corr(a, c):
+    x, y = a.rets(), c.rets() if hasattr(c, "rets") else c
+    ds = sorted(set(x) & set(y))
+    return float(np.corrcoef([x[d] for d in ds], [y[d] for d in ds])[0, 1]), ds, x, y
+
+
+def _blend(parts):
+    """每天等權再平衡的混合（{名稱: {日期: 日報酬}} → 統計）"""
+    ds = sorted(set.intersection(*[set(x) for x in parts]))
+    eq, v = {}, 1.0
+    for d in ds:
+        v *= 1 + sum(x[d] for x in parts) / len(parts)
+        eq[d] = v
+    return tri(Result(eq=eq, trades=[]))
+
+
+def bench():
+    import research_winner as W
+    bc = W.bench_curves(START)
+    out = {}
+    for k, c in bc.items():
+        ds, v, r = sorted(c), [1.0], None
+        for a0, a1 in zip(ds, ds[1:]):
+            r = c[a1] / c[a0] - 1
+            v.append(v[-1] * (1 + (0.0 if abs(r) > 0.11 else r)))        # 0050 單日不可能超過 11%，壞價當天記 0
+        out[k] = dict(zip(ds, v))
+    return out
+
+
+def report():
+    P = dict(FINAL)
+    F, X = N.feats(), feats()
+    bc = bench()
+    res = {"asOf": G["days"][-1], "bench": {k: tri(Result(eq=v, trades=[])) for k, v in bc.items()}}
+    for k, v in bc.items():
+        if "0050" in k:
+            BENCH[k] = v
+    base = sim(P)
+    res["base"] = tri(base)
+    res["open"], res["miss"] = base.extra["open"], base.extra["miss"]
+    # 10 個優化點（全部實測，從最終版只改一項）
+    opt = {}
+    for nm, ch in [("1 收盤買（不等隔天開盤）", {"entry": "close"}), ("2 大盤濾網：加權昨收在 60 日線上才買", {"gate": 1}),
+                   ("3 固定停損 −8%", {"stop": 0.08}), ("3 固定停損 −12%", {"stop": 0.12}), ("4 檔數 5", {"N": 5}), ("4 檔數 20", {"N": 20}),
+                   ("5 排序：量增倍數", {"rank": "vr"}), ("5 排序：階梯累積漲幅", {"rank": "run"}), ("5 排序：小型優先", {"rank": "small"}),
+                   ("6 起漲前 20 天漲幅 ≤ 20%", {"pre": 0.2}), ("7 漲幅也要比前一天大（漲幅、量都放大）", {"acc": 1}),
+                   ("8 成交 ≥ 1 億", {"vmin": 1e8}), ("8 成交 ≥ 3 億", {"vmin": 3e8}), ("9 訊號日漲幅 ≤ 7%（不追漲停）", {"r1max": 0.07}),
+                   ("10 出場：跌破 10 日線", {"exit": "ma10"}), ("10 出場：跌破 60 日線", {"exit": "ma60"}), ("10 出場：固定 20 天", {"exit": "H20"}),
+                   ("對照 不用階梯：當天量 ≥ 3 倍", {"trig": "spike"}), ("對照 不看量：只創一年新高", {"trig": "none"}), ("對照 階梯但只創 20 日高", {"bo": 20})]:
+        opt[nm] = tri(sim({**P, **ch}))
+    res["opt"] = opt
+    res["slip"] = {f"{x * 100:.1f}%": tri(sim(P, slip=x)) for x in (0.001, 0.003, 0.005)}
+    # 十輪攻防數字
+    di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
+    tr = base.trades
+    v20 = np.array([F["val20"][di[x["in"]] - 1, ci[x["code"]]] for x in tr])
+    vd = np.array([G["VAL"][di[x["in"]], ci[x["code"]]] for x in tr])
+    rt = np.array([x["ret"] for x in tr])
+    so = np.sort(rt)
+    gon = market_gate()
+    up = np.array([gon[di[x["in"]]] for x in tr])
+    try:
+        mj = json.loads((N.P.DATA / "industry" / "moneydj.json").read_text(encoding="utf-8"))
+        ind = {}
+        for v in mj["industries"].values():
+            for lk, leaf in (v.get("leaves") or {}).items():
+                for c in leaf.get("codes", []):
+                    ind.setdefault(c, leaf.get("name", lk))
+    except (OSError, ValueError, KeyError):
+        ind = {}
+    held: dict = {}
+    for x in tr:
+        for t in range(di[x["in"]], di[x["out"]] + 1):
+            held.setdefault(t, []).append(ind.get(x["code"], x["code"]))
+    conc = [max(Counter(v).values()) / len(v) for v in held.values() if len(v) >= 5]
+    q = lambda x: [float(np.nanpercentile(x, k)) for k in (10, 50, 90)]  # noqa: E731
+    gap = np.array([G["O"][di[x["in"]], ci[x["code"]]] / G["REF"][di[x["in"]], ci[x["code"]]] - 1 for x in tr])
+    res["debate"] = {"val20億_p10_50_90": [x / 1e8 for x in q(v20)], "進場日成交億": [x / 1e8 for x in q(vd)], "why": dict(Counter(x["why"] for x in tr)),
+                     "進場跳空%": [x * 100 for x in q(gap)], "進場跳空≥5%": [int((gap >= 0.05).sum()), float(rt[gap >= 0.05].mean() * 100)],
+                     "跳空<5%": [int((gap < 0.05).sum()), float(rt[gap < 0.05].mean() * 100)],
+                     "conc_mean": float(np.mean(conc)), "conc_max": float(np.max(conc)), "median": float(np.median(rt) * 100),
+                     "去掉最好5%": float(so[: int(len(so) * 0.95)].mean() * 100), "最好5%占總獲利": float(so[int(len(so) * 0.95):].sum() / rt.sum() * 100),
+                     "大盤60日線上": [int(up.sum()), float(rt[up].mean() * 100)], "線下": [int((~up).sum()), float(rt[~up].mean() * 100)],
+                     "≥+30%": float((rt >= 0.3).mean() * 100), "≤−10%": float((rt <= -0.1).mean() * 100), "≤−20%": float((rt <= -0.2).mean() * 100),
+                     "近一年": stats(base, "2026-01-01"), "2026-06起": stats(base, "2026-06-01"),
+                     "訊號數": int(signal(P)[di[next(d for d in G["days"] if d >= START)]:].sum())}
+    res["ev"] = ev_stats(signal(P))
+    # 和現行策略比
+    cmp = {}
+    try:
+        import research_volsurge_focus as VF
+        a = VF.run({**VF.BASE, "N": 10, "score": "val1", "zmin": 2, "gate": 1})
+        cmp["出量做多試行"] = a
+    except Exception as e:  # noqa: BLE001
+        print("出量做多跑不起來", repr(e)[:200])
+    try:
+        import research_nh_focus as NF
+        cmp["大型低當沖比新高試行"] = NF.run({**NF.BASE, "N": 10})
+    except Exception as e:  # noqa: BLE001
+        print("低當沖比新高跑不起來", repr(e)[:200])
+    res["cmp"] = {}
+    for nm, a in cmp.items():
+        c, ds, x, y = _corr(base, a)
+        res["cmp"][nm] = {"own": tri(a), "corr": c, "同日同檔%": N.overlap(base, a) * 100, "各半混合": _blend([x, y])}
+        if nm == "出量做多試行":
+            BENCH[nm] = a.eq
+    for k, v in bc.items():
+        if "0050" in k:
+            y = Result(eq=v).rets()
+            res["cmp"][k] = {"corr": _corr(base, y)[0], "各半混合": _blend([base.rets(), y])}
+    res["case5490"] = [x for x in tr if x["code"] == "5490"]
+    tp = N.P.DATA / "research" / "climb" / "texts.json"
+    T = json.loads(tp.read_text(encoding="utf-8")) if tp.exists() else {}
+    s2 = sorted(tr, key=lambda x: x["ret"])
+    cases = [f"最好：{x['code']} {x['in']} 買、{x['out']} 賣（{x['why']}），{x['ret'] * 100:+.1f}%" for x in s2[-5:][::-1]]
+    cases += [f"最差：{x['code']} {x['in']} 買、{x['out']} 賣（{x['why']}），{x['ret'] * 100:+.1f}%" for x in s2[:5]]
+    cases += [f"同亨 5490：{x['in']} 買、{x['out']} 賣（{x['why']}），{x['ret'] * 100:+.1f}%" for x in res["case5490"][-5:]]
+    f2 = lambda x, n=2: "—" if x is None else f"{x:+.{n}f}"  # noqa: E731
+    L = ["## 實測明細", "", "| 版本 | 段 | 年化 | 夏普 | DD | 筆數 | 每筆 | 勝率 |", "|---|---|---|---|---|---|---|---|"]
+    for nm, v in [("最終版", res["base"]), *opt.items(), *[(f"每邊滑價 {k}", v) for k, v in res["slip"].items()], *[(f"現行：{k}", v["own"]) for k, v in res["cmp"].items() if "own" in v],
+                  *[(f"和{k}各半", v["各半混合"]) for k, v in res["cmp"].items()], *res["bench"].items()]:
+        for sg, sl in (("all", "全期"), ("IS", "樣本內"), ("OOS", "樣本外")):
+            z = v[sg]
+            L.append(f"| {nm} | {sl} | {f2(z['ann'], 1)}% | {f2(z['sharpe'])} | {f2(z['mdd'], 1)}% | {z['n'] or '—'} | {f2(z['avg'])}% | {f2(z['win'], 0)}% |")
+    texts = {"conclusion": T.get("conclusion", "（待補）"), "opt": [tuple(x) for x in T.get("opt", [["見「實測明細」表", ""]])], "app": T.get("app", "（待補）"), "cases": cases,
+             "extra_md": T.get("extra_md", "") + "\n\n" + "\n".join(L)}
+    OUTD.mkdir(parents=True, exist_ok=True)
+    (OUTD / "final.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+    N.main_for(SPEC, run, texts, N.data_check_px, "只有現在還掛牌的股票（沒有下市股資料）→ 有存活者偏差，做多會偏樂觀", walk=True, live_check="沒有實盤紀錄")
+
+
 if __name__ == "__main__":
-    {"scan": scan, "intraday": intraday, "scan2": scan2}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
+    {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
