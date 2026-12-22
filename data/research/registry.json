@@ -1441,6 +1441,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_revturn_timing": {
+   "name": "月營收年增由負轉正（延後 1 天保守版：10 日後第二個交易日開盤買）",
+   "kind": "swing",
+   "verdict": "不建議",
+   "date": "2026-12-22",
+   "sharpe": 0.3981071954383958,
+   "ann": 5.760994970229927,
+   "mdd": -38.27140463118383,
+   "n": 1134,
+   "oosSharpe": 0.4933100265575965,
+   "script": "scripts/research_sw2_timing.py",
+   "doc": "docs/research/sw_revturn_timing.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
