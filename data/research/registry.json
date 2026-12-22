@@ -1500,6 +1500,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_dispexit": {
+   "name": "處置股出關前 3 天做多（抱到最後處置日收盤）",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-22",
+   "sharpe": 1.6967017665922477,
+   "ann": 49.314027917175586,
+   "mdd": -51.66191975953143,
+   "n": 1604,
+   "oosSharpe": 1.9914500384119944,
+   "script": "scripts/research_ideas_20261223.py",
+   "doc": "docs/research/sw_dispexit.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
