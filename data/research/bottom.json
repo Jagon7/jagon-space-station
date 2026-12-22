@@ -1,6 +1,6 @@
 {
  "from": "2005-04-07",
- "to": "2026-12-21",
+ "to": "2026-12-22",
  "split": "2018-01-01",
  "signals": {
   "BASE": {
@@ -1519,23 +1519,23 @@
   }
  },
  "now": {
-  "date": "2026-12-21",
-  "close": 39520.69,
-  "dd": -20.91,
-  "rsi": 49.63,
-  "z20": 0.25,
-  "bias20": 1.06,
-  "streak": 0,
+  "date": "2026-12-22",
+  "close": 38667.49,
+  "dd": -22.62,
+  "rsi": 46.43,
+  "z20": -0.22,
+  "bias20": -0.94,
+  "streak": 1,
   "volx": null,
-  "upDay": true,
+  "upDay": false,
   "keyRev": false,
   "aboveMa5": true,
-  "lowerTail": 0.14,
-  "vix": 17.39,
-  "vixOff": 33.7,
-  "credit20": -0.76,
-  "spx1": 1.46,
-  "soxDD": -20.54,
+  "lowerTail": 0.12,
+  "vix": 17.0,
+  "vixOff": 35.19,
+  "credit20": 0.47,
+  "spx1": 0.66,
+  "soxDD": -22.92,
   "margin": null,
   "fedCut30": false
  }
