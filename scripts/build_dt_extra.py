@@ -184,14 +184,21 @@ def build_climb(data_dir: Path, out: Path):
         return None
 
     mm = m or {}
-    watch = [{"code": r.get("code"), "name": r.get("name"), "close": pick(r, "close", "price"), "hi250": pick(r, "hi250", "high250", "hi"),
-              "volX": pick(r, "volX", "volRatio"), "steps": pick(r, "steps", "days"), "valueYi": pick(r, "valueYi", "value"),
-              "chasePx": pick(r, "chasePx", "chase"), "note": pick(r, "note", "why")} for r in rows(pick(mm, "watch", "watchlist"))]
-    intra = [{"code": r.get("code"), "name": r.get("name"), "time": pick(r, "time", "at"), "px": pick(r, "px", "price"), "ret": pick(r, "ret", "chg"),
-              "kind": pick(r, "kind", "type"), "locked": r.get("locked"), "note": pick(r, "note", "why")} for r in rows(pick(mm, "intraday", "triggers", "alerts"))]
-    cand = [{"code": r.get("code"), "name": r.get("name"), "close": pick(r, "close", "price"), "ret": pick(r, "ret", "chg"), "volX": pick(r, "volX", "volRatio"),
-             "steps": pick(r, "steps", "days"), "valueYi": pick(r, "valueYi", "value"), "kind": pick(r, "kind", "type"), "buy": r.get("buy"),
-             "note": pick(r, "note", "why")} for r in rows(pick(mm, "cand", "picks", "signals", "today"))]
+    def _f(x):
+        return x if isinstance(x, (int, float)) else None
+
+    watch = []
+    for r in rows(pick(mm, "watch", "watchlist")):
+        ref, vt = _f(pick(r, "ref", "close")), _f(r.get("volThr"))
+        watch.append({"code": r.get("code"), "name": r.get("name"), "close": pick(r, "close", "price"), "ref": ref, "pxThr": pick(r, "pxThr", "hi250"),
+                      "dist": r.get("dist"), "volThrLots": None if vt is None else int(vt // 1000), "limitUp": r.get("limitUp"),
+                      "chasePx": pick(r, "chasePx") or (None if ref is None else round(ref * 1.085, 2)),
+                      "volX": pick(r, "volX", "volRatio"), "steps": pick(r, "steps", "days"), "valueYi": pick(r, "valueYi", "value"), "note": pick(r, "note", "why")})
+    intra = [{"code": r.get("code"), "name": r.get("name"), "time": pick(r, "time", "at"), "px": pick(r, "px", "price"), "action": r.get("action"),
+              "kind": pick(r, "kind", "type"), "late": r.get("late"), "note": pick(r, "note", "why")} for r in rows(pick(mm, "intraday", "events"))]
+    intra.sort(key=lambda r: str(r.get("time") or ""))
+    cand = [{"code": r.get("code"), "name": r.get("name"), "px": pick(r, "px", "close", "price"), "amountYi": None if _f(r.get("amount")) is None else round(r["amount"] / 1e8, 2),
+             "buy": r.get("buy"), "note": pick(r, "why", "note")} for r in rows(pick(mm, "cand", "confirm"))]
     pos = []
     for r in rows(pick(mm, "pos", "holdings", "positions")):
         entry, last = pick(r, "entry", "entryPrice", "price"), pick(r, "last", "close", "px")
@@ -200,7 +207,7 @@ def build_climb(data_dir: Path, out: Path):
             ret = round((last / entry - 1) * 100, 2)
         pos.append({"code": r.get("code"), "name": r.get("name"), "entryDate": pick(r, "entryDate", "date", "in"), "entry": entry,
                     "kind": pick(r, "kind", "type"), "last": last, "ret": ret, "ma20": pick(r, "ma20", "stop"),
-                    "exitTomorrow": pick(r, "exitTomorrow", "exit", "sell"), "day": pick(r, "day", "held", "holdDays")})
+                    "exitTomorrow": pick(r, "exitTomorrow", "sell"), "exitOn": r.get("exitOn"), "exitWhy": r.get("exitWhy"), "day": pick(r, "day", "held", "holdDays")})
     trades = [{"code": r.get("code"), "name": r.get("name"), "entryDate": pick(r, "entryDate", "in"), "entry": pick(r, "entry", "entryPrice"),
                "exitDate": pick(r, "exitDate", "out"), "exit": pick(r, "exit", "exitPrice"), "ret": pick(r, "ret", "pnl"), "kind": pick(r, "kind", "type"),
                "why": pick(r, "why", "reason")} for r in rows(mm.get("trades"))][-60:]
@@ -229,7 +236,7 @@ def build_climb(data_dir: Path, out: Path):
               "daysMax": days[-1], "byYear": [[y, len(v), _r(sum(v) / len(v))] for y, v in sorted(yrs.items())]}
     items = (reg.get("items") or {})
     doc = {"ready": m is not None, "asof": pick(mm, "asof", "date", "lastRun"), "next": mm.get("next"), "updatedAt": mm.get("updatedAt"),
-           "params": mm.get("params"), "watch": watch, "intraday": intra, "cand": cand, "pos": pos, "trades": trades,
+           "params": mm.get("params"), "watchN": mm.get("watchN", len(watch)), "free": mm.get("free"), "nav": (mm.get("nav") or [])[-250:], "watch": watch, "intraday": intra, "cand": cand, "pos": pos, "trades": trades,
            "bt": ({**(_reg(reg, "sw_climb_hybrid") or {}), **{k: _r(items["sw_climb_hybrid"].get(k), 2) for k in ("sharpeMedian", "annMedian", "mddMedian", "mddWorst", "annTo2025", "sharpeTo2025")},
                   "from": items["sw_climb_hybrid"].get("from")} if "sw_climb_hybrid" in items else None), "btTrades": st, "btRecent": bt_tr[-30:][::-1]}
     _dump(out / "climb.json", doc)
