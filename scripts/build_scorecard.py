@@ -17,7 +17,7 @@ from pathlib import Path
 
 from build_strategy import TPE, _load
 
-ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "volsurge", "dtFade", "txMomo", "txRebound", "bottom"]
+ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "climb", "volsurge", "dtFade", "txMomo", "txRebound", "bottom"]
 DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria"}
 # 營運 2026-12-19 改的當沖放空時間（PR 449，依研究 docs/research/dt_besttime.md）；strategy_notes 的「怎麼應用」是研究寫的，可能還沒跟上
 ENTRY = {
@@ -34,7 +34,7 @@ for _k in ("g85", "luLock", "gWeak"):
 
 
 # strategy_notes.json 還沒收錄的策略，先用 registry 的名稱、判定、上線狀態（結論、停損等等標「不知道」）
-REG_ID = {"euphoria": "dt_euphoria", "volsurge": "sw_volsurge_focus"}
+REG_ID = {"euphoria": "dt_euphoria", "volsurge": "sw_volsurge_focus", "climb": "sw_climb_hybrid"}
 
 
 def alerts(data_dir: Path) -> dict:
