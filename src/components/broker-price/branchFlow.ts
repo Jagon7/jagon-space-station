@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useStaticJson } from "@/lib/static-json";
 
-type Hist = { days: string[]; branches: Record<string, [string, number, number, number][]> };
+type Hist = { days: string[]; stocks: Record<string, Record<string, [string, number, number, number][]>> };
 type Api = { rows: [string, number, number, number][]; from: string; to: string; fetchedAt: string } | { error: string };
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -43,7 +43,7 @@ export function useBranchFlow(code: string, branchCode: string | null, branchNam
   const api = useApi(code, branchCode ?? "", upto);
   const useLocal = !!branchCode && api.failed;
   const idx = useStaticJson<{ branches: string[] }>(useLocal ? "broker_hist/_index.json" : null).data;
-  const local = useStaticJson<Hist>(useLocal && /^[0-9A-Z]{4,6}$/.test(code) ? `broker_hist/${code}.json` : null);
+  const local = useStaticJson<Hist>(useLocal && /^[0-9A-Z]{4,6}$/.test(code) ? `broker_hist/${code.slice(0, 2)}.json` : null);
   const label = `${branchName}（${branchCode}）`;
   if (!branchCode) return { flow: null, msg: null };
   if (api.data && !("error" in api.data)) {
@@ -56,7 +56,7 @@ export function useBranchFlow(code: string, branchCode: string | null, branchNam
   const key = idx.branches.find((k) => norm(k) === norm(branchName));
   if (!key) return { flow: null, msg: `${label}：${why}；站內只有 ${idx.branches.join("、")} 的歷史，這個分點不知道。` };
   if (!local.data) return { flow: null, msg: local.error ? `${key} 站內沒有買賣 ${code} 進前 50 名的紀錄。` : "載入中…" };
-  const rows = new Map((local.data.branches[key] ?? []).map((r) => [r[0], r[1] - r[2]]));
+  const rows = new Map((local.data.stocks[code]?.[key] ?? []).map((r) => [r[0], r[1] - r[2]]));
   const days = local.data.days.filter((d) => !upto || d <= upto);
   return { flow: { label, from: days[0] ?? "", mode: "local", byDate: new Map(days.map((d) => [d, rows.get(d) ?? null])),
     note: `${why}，改用站內重點分點資料：每天只記買超、賣超前 50 檔，沒進前 50 的日子不知道、累計當 0 算。` }, msg: null };

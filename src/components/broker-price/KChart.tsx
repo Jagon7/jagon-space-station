@@ -9,7 +9,9 @@ const N = 120;
 
 /** 日 K（站內每日收盤資料，最近 120 天）＋5／20 日線＋成交量；下方同一個日期軸畫所選分點的每日淨買賣超柱與累計線 */
 export default function KChart({ code, date, flow, flowMsg }: { code: string; date: string; flow?: Flow | null; flowMsg?: string | null }) {
-  const { data, error } = useStaticJson<Bar[]>(`ohlc/${code}.json`);
+  const { data: g, error: gErr } = useStaticJson<Record<string, Bar[]>>(`ohlc/${code.slice(0, 2)}.json`);
+  const data = g ? g[code] ?? null : null;
+  const error = gErr || (!!g && !g[code]);
   if (error) return <div className="px-3 py-6 text-center text-xs text-[#7c8aa0]">站內沒有 {code} 的日 K（不知道）</div>;
   if (!data) return <div className="px-3 py-6 text-center text-xs text-[#7c8aa0]">日 K 載入中…</div>;
   const end = data.findIndex((b) => b[0] > date);
@@ -105,6 +107,6 @@ export default function KChart({ code, date, flow, flowMsg }: { code: string; da
 }
 
 export function useDayBar(code: string | null, date: string): Bar | null {
-  const { data } = useStaticJson<Bar[]>(code && /^[0-9A-Z]{4,6}$/.test(code) ? `ohlc/${code}.json` : null);
-  return data?.find((b) => b[0] === date) ?? null;
+  const { data } = useStaticJson<Record<string, Bar[]>>(code && /^[0-9A-Z]{4,6}$/.test(code) ? `ohlc/${code.slice(0, 2)}.json` : null);
+  return (code && data?.[code]?.find((b) => b[0] === date)) || null;
 }
