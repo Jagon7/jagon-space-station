@@ -116,7 +116,7 @@ class NewHighWatch:
                    f"{md(sell)} 09:00 開盤（訊號日 +{SELL_N} 個交易日）", "開盤市價（前一晚會推）", "不設停損",
                    why=f"前高 {r['prior']:g}・4 日均 {r['avg4']:g}・開盤 {r['open']:g}")
         if not buys:
-            m.line("0 檔：" + ("今天沒有觀察名單" if not self.w else "13:15 都不符合"), bold=True)
+            m.line("0 檔：" + ("前一晚沒有合格的觀察名單（要族群龍頭放量突破一年新高、突破日加權在季線上、營收沒明顯減速）" if not self.w else "13:15 都不符合"), bold=True)
         for r in rows:
             if not r["ok"]:
                 m.line(f"不買 {r['name']} {r['code']}：{r['why']}（收盤才符合也不補）", color="#64748B")
