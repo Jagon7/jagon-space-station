@@ -503,5 +503,134 @@ def scan():
     print("選定", ch, json.dumps(res["marg"], ensure_ascii=False), flush=True)
 
 
+# ------------------------------------------------------------------ 第二輪：哪一種跌深反彈才續漲（分層只看樣本內挑，樣本外只驗證）
+def revenue():
+    """(T, S) 最新已知月營收年增率 %（截止日之後才算知道，當天收盤成交用 decide_close=False）"""
+    import research_big_move as BM
+    import research_revtime as RT
+    rev = BM.load()[2]
+    dl = RT.deadlines(G["days"])
+    out, tab = np.full((T, S), np.nan), {}
+    for t, d in enumerate(G["days"]):
+        m = RT.latest_known(d, dl, decide_close=False)
+        if m not in tab:
+            r = np.full(S, np.nan)
+            for c, v in (rev.get(m) or {}).items():
+                if c in CI and v and len(v) > 1 and v[0] and v[1] and v[1] > 0:
+                    r[CI[c]] = (v[0] / v[1] - 1) * 100
+            tab[m] = r
+        out[t] = tab[m]
+    return out
+
+
+def layers():
+    """{層: {格: (T, S) 布林}}；除了「今天漲幅、量比」外都用昨天以前或今天收盤價"""
+    if "lay" in _C:
+        return _C["lay"]
+    F, X, A = N.feats(), feats(), G["A"]
+    ma250 = P_.rmean(A, 250, 200)
+    lo250 = P_.rmin(A, 250, 200)
+    _, br, gx, gd = gfeat("peer")
+    br, gx, gd = sh(br), sh(gx), sh(gd)
+    tw = G["TW"]
+    twdd = tw / np.array([np.nanmax(tw[max(0, i - 249):i + 1]) for i in range(T)]) - 1
+    twdd = np.r_[np.nan, twdd[:-1]][:, None] * np.ones((1, S))
+    g60 = gate_mask()[:, None] & np.ones((T, S), bool)
+    rv = revenue()
+    dl = X["dlow"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        reb, r250 = A / X["lo20"] - 1, A / sh(A, 250) - 1
+        bull = X["hi250_y"] / lo250 - 1                             # 一年最高 ÷ 一年最低：之前是不是大漲過的熱門股
+        rel = X["r10"] - gx - X["mk10"][:, None]                    # 自己 10 天漲幅 − 同類 10 天漲幅
+        rk = np.full((T, S), np.nan)
+        for t in range(T):
+            q = np.isfinite(gx[t]) & X["liq"][t]
+            if q.sum() > 50:
+                rk[t, q] = np.argsort(np.argsort(gx[t, q])) / q.sum()
+        # 低點到現在幾天
+        since = np.full((T, S), np.nan)
+        lo = np.where(np.isfinite(A), A, np.inf)
+        W = np.stack([np.vstack([np.full((k, S), np.inf), lo[:-k]]) if k else lo for k in range(21)])
+        since = np.argmin(W, 0).astype(float)
+        del W
+        vr = G["V"] / F["v20p"]
+        L = {
+            "跌深程度": {"25～35%": (dl <= -.25) & (dl > -.35), "35～50%": (dl <= -.35) & (dl > -.5), "≥50%": dl <= -.5},
+            "離低點已漲": {"<10%": reb < .1, "10～20%": (reb >= .1) & (reb < .2), "20～35%": (reb >= .2) & (reb < .35), "≥35%": reb >= .35},
+            "低點到現在": {"≤5 天": since <= 5, "6～12 天": (since > 5) & (since <= 12), "≥13 天": since > 12},
+            "一年報酬": {"<0": r250 < 0, "0～50%": (r250 >= 0) & (r250 < .5), "≥50%": r250 >= .5},
+            "年線": {"年線上": A > ma250, "年線下": A <= ma250},
+            "之前大漲過": {"一年高低差<1倍": bull < 1, "1～2 倍": (bull >= 1) & (bull < 2), "≥2 倍": bull >= 2},
+            "類股轉強比例": {"<30%": br < .3, "30～60%": (br >= .3) & (br < .6), "60～80%": (br >= .6) & (br < .8), "≥80%": br >= .8},
+            "類股超額10天": {"<0": gx < 0, "0～5%": (gx >= 0) & (gx < .05), "5～10%": (gx >= .05) & (gx < .1), "≥10%": gx >= .1},
+            "類股排名": {"前 5%": rk >= .95, "前 5～20%": (rk >= .8) & (rk < .95), "其他": rk < .8},
+            "類股也跌深": {"同類離高中位≤-20%": gd <= -.2, "同類>-20%": gd > -.2},
+            "和同類比": {"落後同類": rel < 0, "領先 0～10%": (rel >= 0) & (rel < .1), "領先≥10%": rel >= .1},
+            "成交值": {"≥10億": F["val20"] >= 1e9, "3～10億": (F["val20"] >= 3e8) & (F["val20"] < 1e9), "<3億": F["val20"] < 3e8},
+            "大盤": {"60日線上": g60, "60日線下": ~g60},
+            "大盤離一年高": {"≤-10%": twdd <= -.1, "-3～-10%": (twdd > -.1) & (twdd <= -.03), ">-3%": twdd > -.03},
+            "今天漲幅": {"跌": F["r1"] <= 0, "0～5%": (F["r1"] > 0) & (F["r1"] < .05), "≥5%": F["r1"] >= .05},
+            "今天量比": {"<1": vr < 1, "1～2": (vr >= 1) & (vr < 2), "≥2": vr >= 2},
+            "營收年增": {"<0": rv < 0, "0～20%": (rv >= 0) & (rv < 20), "20～50%": (rv >= 20) & (rv < 50), "≥50%": rv >= 50},
+        }
+    _C["lay"] = {g: {k: b(v) for k, v in c.items()} for g, c in L.items()}
+    return _C["lay"]
+
+
+def daily_ex(h="c20"):
+    """每檔每天的超額報酬（減同日股池平均），收漲停買不到的不算"""
+    x = fwd()[h]
+    U = N.liquid(False)
+    ok = ~b(G["C"] >= N.feats()["lu"]) & np.isfinite(x)
+    with np.errstate(invalid="ignore"):
+        return np.where(ok, x - np.nanmean(np.where(U, x, np.nan), 1)[:, None], np.nan) * 100
+
+
+def cell(E, m):
+    """樣本內前後半、全段、樣本外的平均超額與 t（同一個月先平均）"""
+    out = {}
+    for nm, a, z in (("IS1", START, "2016-03-31"), ("IS2", "2016-04-01", IS_END), ("IS", START, IS_END), ("OOS", "2020-01-01", "9999")):
+        t0, t1 = np.searchsorted(DAYS, a), np.searchsorted(DAYS, z, "right")
+        q = m[t0:t1] & np.isfinite(E[t0:t1])
+        ti, ji = np.nonzero(q)
+        if len(ti) < 30:
+            out[nm] = [len(ti), None, None]
+            continue
+        v, mo = E[t0:t1][ti, ji], np.array([x[:7] for x in DAYS[t0:t1]])[ti]
+        _, k = np.unique(mo, return_inverse=True)
+        mm = np.bincount(k, v) / np.bincount(k)
+        out[nm] = [len(ti), float(v.mean()), float(mm.mean() / mm.std(ddof=1) * len(mm) ** .5) if len(mm) > 5 else None]
+    return out
+
+
+def layer():
+    p = {**BASE, "dd": 0.25, "m": 0, "up": 0.1}
+    E = daily_ex()
+    L = layers()
+    D = deep(p)
+    gc = gcond({**p, "br": 0.6, "gx": 0.03})[0]
+    sets = {"跌深＋自己轉強": first(D & own(p)), "跌深＋類股剛轉強（不管自己）": first(D & gc), "跌深＋類股＋自己": first(D & gc & own(p)), "跌深全部": D}
+    res = {"asOf": G["days"][-1], "n": {k: int(v.sum()) for k, v in sets.items()}}
+    cells = [(g, k) for g in L for k in L[g]]
+    nt = 0
+    for nm, s in sets.items():
+        one = {f"{g}：{k}": cell(E, s & L[g][k]) for g, k in cells}
+        nt += len(one)
+        two = {}
+        for i, (g, k) in enumerate(cells):
+            a = s & L[g][k]
+            for g2, k2 in cells[i + 1:]:
+                if g2 != g:
+                    c = cell(E, a & L[g2][k2])
+                    nt += 1
+                    z = [c["IS1"][1], c["IS2"][1]]
+                    if c["IS"][0] >= 100 and None not in z and min(z) > 0 and (c["IS"][2] or 0) >= 1.5 and c["IS"][1] >= 1:
+                        two[f"{g}：{k}＋{g2}：{k2}"] = c
+        res[nm] = {"全部": cell(E, s), "單層": one, "兩層（樣本內前後半都正、t≥1.5、超額≥1%）": two}
+        print(nm, len(two), flush=True)
+    res["掃了幾格"] = nt
+    (OUTD / "layer.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+
+
 if __name__ == "__main__":
-    {"scan": scan}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
+    {"scan": scan, "layer": layer}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
