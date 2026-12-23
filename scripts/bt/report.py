@@ -208,7 +208,7 @@ def charts(out: dict) -> tuple[str, str]:
     is_end = _dt.date.fromisoformat(sp["is_end"])
     for a in ax[:2]:
         a.axvline(is_end, color="#d29922", ls="--", lw=1)
-    ax[0].text(is_end, ax[0].get_ylim()[0], " 樣本外 →", color="#d29922", va="bottom", fontsize=9)
+    ax[0].text(is_end, ax[0].get_ylim()[0], sp.get("split_label", " 樣本外 →"), color="#d29922", va="bottom", fontsize=9)
     ax[1].fill_between(X, dd, 0, color="#cf222e", alpha=0.4)
     ax[1].set_title(f"回撤（最大 {min(dd):.1f}%）")
     ax[1].set_ylabel("%")
