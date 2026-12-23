@@ -1569,6 +1569,20 @@
    "script": "scripts/research_climb.py",
    "doc": "docs/research/sw_climb_live.md",
    "live": "上線（2026-12-23 使用者決定，13:15 確認版；推播交給營運）"
+  },
+  "entry_timing": {
+   "name": "做多波段買賣時點比較（收盤買、早盤賣；數字是創新高動能只改早盤賣）",
+   "kind": "swing",
+   "verdict": "建議改早盤賣，等使用者決定",
+   "date": "2026-12-23",
+   "sharpe": 1.1512735082088528,
+   "ann": 21.703485804890697,
+   "mdd": -27.959206256683512,
+   "n": 1415,
+   "oosSharpe": 1.2755481604994323,
+   "script": "scripts/research_entry_timing.py",
+   "doc": "docs/research/entry_timing.md",
+   "live": "未上線（研究；各策略上線設定沒改）"
   }
  }
 }
