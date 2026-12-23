@@ -613,7 +613,7 @@ def theme_trades(top: int | None = 3):
                 path = [(days[i + k], (idx[i + k] / idx[i] - 1) * 100) for k in range(1, n + 1)]
             if n == 120:
                 path[-1] = (path[-1][0], path[-1][1] - 0.47)
-            out.append({"code": g, "path": [(days[i], 0.0)] + path})
+            out.append({"code": g, "path": [(days[i], 0.0)] + path, "picks": pick if top else None})
     return out
 
 
