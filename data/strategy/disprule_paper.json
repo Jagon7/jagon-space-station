@@ -1,0 +1,54 @@
+{
+ "rule": {
+  "lead": 3,
+  "valMin": 50000000.0,
+  "pxMin": 10.0,
+  "slots": 5,
+  "cost": 0.00471,
+  "regime": "處置起日 ≥ 2026-08-10、約每 2 分鐘撮合",
+  "source": "scripts/research_disprule.py（sw_disprule）"
+ },
+ "days": [
+  {
+   "date": "2026-12-23",
+   "n": 1,
+   "codes": [
+    "7717"
+   ],
+   "free": 5,
+   "why": "",
+   "at": "2026-12-23T20:51+08:00",
+   "missed": false
+  }
+ ],
+ "trades": [
+  {
+   "code": "7717",
+   "name": "萊德光電-KY",
+   "market": "上櫃",
+   "start": "2026-12-18",
+   "end": "2026-12-29",
+   "announced": "2026-12-17",
+   "inDisp": -8.72,
+   "close": 712.0,
+   "val20": 1305239824,
+   "reAnnounced": false,
+   "signalDate": "2026-12-23",
+   "signalAt": "2026-12-23T20:51+08:00",
+   "entryDate": "2026-12-24",
+   "status": "待進場",
+   "slot": true,
+   "missed": false,
+   "note": ""
+  }
+ ],
+ "summary": {
+  "closed": 0,
+  "target": 30,
+  "avgNet": null,
+  "win": null,
+  "open": 1,
+  "asOf": "2026-12-23"
+ },
+ "updatedAt": "2026-12-23T20:51+08:00"
+}
