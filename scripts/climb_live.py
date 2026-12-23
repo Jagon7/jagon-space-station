@@ -34,6 +34,7 @@ DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 STATE = DATA / "strategy" / "climb_live.json"
 TODAY_FILE = DATA / "strategy" / "climb_today.json"
 TPE = timezone(timedelta(hours=8))
+VOL_ADJ = 1.014
 K_STEPS, VOL_X, BO, VMIN, PMIN, SLOTS, CHASE, MAXH, MA = 2, 3.0, 250, 5e7, 10.0, 10, 0.085, 60, 20
 LIMIT_TOL = 0.005
 CST = costs.cost("stock_swing")
@@ -107,7 +108,7 @@ def watch_at(days: list, ti: int, adj: dict, why: dict | None = None) -> list[di
         if s0 < 19 or len(win) < 15:
             why[c] = f"階梯前 20 日量不足（s0={s0}、{len(win)} 天）"
             continue
-        v20 = sum(win) / len(win)
+        v20 = sum(win) / 20                # 沒成交的日子當 0、仍除以 20（和研究的 Yahoo 口徑一樣，研究 12-23 指定）
         s = adj.get(c)
         if s and s[-1][0] > d:              # 核對過去的日子：只用到那天
             s = [x for x in s if x[0] <= d]
@@ -128,7 +129,7 @@ def watch_at(days: list, ti: int, adj: dict, why: dict | None = None) -> list[di
         if pthr >= lu:
             why[c] = f"新高門檻 {pthr:.2f} ≥ 漲停 {lu}"
             continue
-        vthr = max(vol, VOL_X * v20)
+        vthr = max(vol, VOL_X * v20) / VOL_ADJ   # 證交所量比 Yahoo 略大 → 除以 1.014 對齊回測（研究 12-23，sw_climb_live.md 第 6 節）
         out.append({"code": c, "name": v[0], "close": cl, "ref": cl, "pxThr": round(pthr, 2), "volThr": int(vthr), "limitUp": lu,
                     "hi250": round(hi_inc * f, 2), "dist": round((pthr / cl - 1) * 100, 2), "volX": round(vol / v20, 2), "steps": L,
                     "base20": int(v20), "valueYi": round(val / 1e8, 2)})
@@ -149,7 +150,7 @@ def ma20_exit(s: list, entry_date: str) -> tuple[bool, float | None, int]:
 def check(days: list, adj: dict) -> int:
     ref = (_load(DATA / "research" / "climb" / "live_check.json", {}) or {}).get("近15天對照") or {}
     di = {d: i for i, (d, _) in enumerate(days)}
-    bad = 0
+    bad, ratios = 0, []
     for d, ans in sorted(ref.items()):
         i = di.get(d)
         if i is None or i < 1:
@@ -162,12 +163,18 @@ def check(days: list, adj: dict) -> int:
         diff = []
         for c in sorted(set(want) & set(mine)):
             r, w = want[c], mine[c]
+            if r[3] * r[1] * 1000 >= 5e7:
+                ratios.append(w["volThr"] / 1000 / max(r[3], 1))
             if abs(w["pxThr"] - r[2]) > max(0.011, r[2] * 0.002) or abs(w["volThr"] // 1000 - r[3]) > max(1, r[3] * 0.02):
                 diff.append(f"{c}（價 {w['pxThr']} vs {r[2]}、量 {w['volThr'] // 1000} vs {r[3]} 張）")
         bad += len(miss) + len(extra) + len(diff)
         print(f"{d}：研究 {len(want)} 檔、我 {len(mine)} 檔；少 {len(miss)}；多 {len(extra)} {extra[:12]}；門檻不同 {len(diff)} {diff[:6]}")
         for c in miss:
             print(f"   少 {c}：{why.get(c, '不在當天行情')}；研究 {want[c]}")
+    if ratios:
+        ratios.sort()
+        print(f"量門檻 營運÷研究（門檻金額 ≥ 5,000 萬，{len(ratios)} 筆）：中位 {ratios[len(ratios) // 2]:.3f}、"
+              f"一成 {ratios[len(ratios) // 10]:.3f}、九成 {ratios[len(ratios) * 9 // 10]:.3f}")
     return bad
 
 
