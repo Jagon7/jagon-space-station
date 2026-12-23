@@ -1,7 +1,7 @@
 {
- "asof": "2026-12-22",
- "next": "2026-12-23",
- "updatedAt": "2026-12-22T22:21+08:00",
+ "asof": "2026-12-23",
+ "next": "2026-12-24",
+ "updatedAt": "2026-12-23T20:56+08:00",
  "ready": true,
  "params": {
   "drop": 12.0,
@@ -20,61 +20,61 @@
  },
  "cand": [
   {
+   "code": "6949",
+   "name": "沛爾*-創",
+   "close": 36.6,
+   "drop3": -22.4,
+   "valueYi": 2.4,
+   "limit": 35.1,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "4577",
+   "name": "達航科技",
+   "close": 83.5,
+   "drop3": -21.2,
+   "valueYi": 0.99,
+   "limit": 80.1,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
    "code": "6223",
    "name": "旺矽",
-   "close": 3295.0,
-   "drop3": -20.8,
-   "valueYi": 47.21,
-   "limit": 3160,
-   "marginChg3": 31.2,
+   "close": 2970.0,
+   "drop3": -20.7,
+   "valueYi": 46.47,
+   "limit": 2850,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   },
   {
-   "code": "2221",
-   "name": "大甲",
-   "close": 112.0,
-   "drop3": -18.2,
-   "valueYi": 5.85,
-   "limit": 107.5,
-   "marginChg3": -9.5,
+   "code": "4526",
+   "name": "東台",
+   "close": 32.2,
+   "drop3": -19.8,
+   "valueYi": 3.76,
+   "limit": 30.9,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   },
   {
-   "code": "6620",
-   "name": "漢達",
-   "close": 83.7,
-   "drop3": -16.1,
-   "valueYi": 1.72,
-   "limit": 80.3,
-   "marginChg3": -8.2,
-   "tier": "B",
-   "disp": false
-  },
-  {
-   "code": "6213",
-   "name": "聯茂",
-   "close": 435.5,
-   "drop3": -15.8,
-   "valueYi": 100.92,
-   "limit": 418.0,
-   "marginChg3": 23.5,
-   "tier": "B",
-   "disp": false
-  },
-  {
-   "code": "2383",
-   "name": "台光電",
-   "close": 3390.0,
-   "drop3": -15.5,
-   "valueYi": 206.55,
-   "limit": 3250,
-   "marginChg3": -11.6,
+   "code": "4533",
+   "name": "協易機",
+   "close": 27.45,
+   "drop3": -19.3,
+   "valueYi": 2.5,
+   "limit": 26.35,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   }
  ],
  "skipped": [],
- "nAll": 12
+ "nAll": 45
 }
