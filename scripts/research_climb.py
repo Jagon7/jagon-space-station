@@ -785,8 +785,11 @@ def hybrid():
     (OUTD / "hybrid.json").write_text(json.dumps(res, ensure_ascii=False, default=float, indent=1), encoding="utf-8")
 
 
-def live_entries(X, x=0.085, m=260):
-    """上線版進場：觸發後漲幅到 x 且還沒鎖漲停 → 下一分鐘追；其他的在 m 分鐘（260＝13:20）時條件仍成立、還沒漲停 → 掛收盤價買。
+LIVE_M = 255    # 上線的收盤前確認時點（13:15）；13:20 成績差不多，選早 5 分鐘是為了留下單時間
+
+
+def live_entries(X, x=0.085, m=LIVE_M):
+    """上線版進場：觸發後漲幅到 x 且還沒鎖漲停 → 下一分鐘追；其他的在 m 分鐘（255＝13:15）時條件仍成立、還沒漲停 → 掛收盤價買。
     m=None：用收盤資料判斷（回測版）。收盤漲停＝沒買到。回傳 {(t, j): (還原買價, 排序分數)}、收盤前判斷的對錯筆數"""
     F, A, C = N.feats(), G["A"], G["C"]
     fin, lu = raw_signal(FINAL), b(C >= F["lu"])
@@ -838,7 +841,15 @@ def live():
             v = v[np.isfinite(v)]
             res[nm][a.replace("13:20", nm[:5])] = {"n": len(ks), "avg": float(v.mean()) if len(v) else None}
         print(nm, res[nm], flush=True)
-    raw_signal(FINAL)
+    # 上線版（13:15 判斷）的圖、持股明細、逐年
+    from bt import report as RP
+    r = live_port(live_entries(X, m=LIVE_M)[0])
+    y25 = stats(r, None, "2025-12-31")
+    cv = {k: {d: x for d, x in c.items() if d >= "2020-03-02"} for k, c in bench().items() if "0050" in k}
+    res["上線版"] = {"判斷時點": "13:15", **stats(r), "算到2025年底": {q: y25[q] for q in ("ann", "sharpe", "mdd")}, "後段夏普（2023-07 起）": stats(r, "2023-07-01")["sharpe"],
+                  "回測目前持股": r.extra["open"], "最長持有": max(x["hold"] for x in r.trades)}
+    V.LAST_CURVE["sw_climb_hybrid"] = {"rets": r.rets(), "trades": r.trades, "open": r.extra["open"], "extra_curves": cv}
+    RP.charts({"spec": {"id": "sw_climb_hybrid", "name": "量價齊揚（上線版，13:15 確認）", "is_end": "2023-06-30", "split_label": " 後段 →"}})
     t0 = next(i for i, d in enumerate(G["days"]) if d >= "2025-12-01")
     n = [len(watch(t)) for t in range(t0, T, 5)]
     res["每天要盯幾檔（近一年抽樣）"] = {"中位": float(np.median(n)), "九成": float(np.percentile(n, 90)), "最多": max(n)}
