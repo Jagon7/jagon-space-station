@@ -15,6 +15,7 @@
   layer   第二輪：17 層條件單層＋兩兩交叉，找哪一種跌深反彈會續漲
   round3  第三輪：類股轉強時，買跌深的還是離一年高近的
   round4  第四輪：把第二輪最壞的三個條件反過來當濾網，整套驗證
+  round5  第五輪：只在大盤離一年高 10% 以上時做，並拆出多少是大盤反彈
   report  採用版跑八步驗證、10 個優化點、十輪攻防數字 → docs/research/sw_grouprb.md
 用法：python scripts/research_rebound_group.py scan（yahoo_adj 只有 Actions 有：research.yml job=study）
 """
@@ -706,6 +707,8 @@ def flt(p):
     """優化點用的濾網（p["f"]）：全部收盤前或昨晚就知道"""
     F, X = N.feats(), feats()
     out = np.ones((T, S), bool)
+    if p.get("mk"):                                                 # 昨天收盤：加權離 250 日最高 ≥ mk
+        out &= mkdd()[:, None] <= -p["mk"]
     for k in p.get("f", ()):
         with np.errstate(invalid="ignore", divide="ignore"):
             if k == "營收年增≥0":
@@ -723,6 +726,11 @@ def flt(p):
             elif k == "年線上":
                 out &= b(G["A"] > P_.rmean(G["A"], 250, 200))
     return out
+
+
+def mkdd():
+    tw = G["TW"]
+    return np.nan_to_num(np.r_[np.nan, (tw / P_.pd.Series(tw).rolling(250, 100).max().to_numpy() - 1)[:-1]], nan=0.0)
 
 
 def sig_of(p):
@@ -909,5 +917,54 @@ def round4():
     (OUTD / "round4.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
 
+# ------------------------------------------------------------------ 第五輪：大盤大跌後才做（第二輪樣本內就看到：大盤離高 ≥ 10% 時跌深股不再輸大盤）
+V3 = {**V2, "mk": 0.10}
+
+
+def same_window(tr):
+    """同一段期間（收盤買、隔天開盤賣）改買加權指數或同日跌深股平均，賺多少 → 分出多少是大盤反彈"""
+    A, Oa, D = G["A"], G["O"] * G["K"], deep(FINAL) & ~b(G["C"] >= N.feats()["lu"])
+    rows = []
+    for x in tr:
+        a, z = G["di"][x["in"]], G["di"][x["out"]]
+        with np.errstate(invalid="ignore"):
+            pool = Oa[z][D[a]] / A[a][D[a]] - 1
+        rows.append((x["in"][:7], x["ret"] * 100, (G["TW"][z - 1] / G["TW"][a] - 1) * 100, float(np.nanmean(pool)) * 100))
+    m = np.array([r[1:] for r in rows])
+    mon = np.array([r[0] for r in rows])
+    pm = {u: [int((mon == u).sum()), *[round(float(v), 1) for v in m[mon == u].mean(0)]] for u in np.unique(mon)}
+    d = np.array([v[1] - v[2] for v in pm.values()])
+    e = np.array([v[1] - v[3] for v in pm.values()])
+    tt = lambda y: float(y.mean() / y.std(ddof=1) * len(y) ** .5) if len(y) > 5 else None  # noqa: E731
+    return {"每筆": float(m[:, 0].mean()), "同期加權": float(m[:, 1].mean()), "同日跌深股平均": float(m[:, 2].mean()), "月數": len(pm), "贏加權的月 t": tt(d), "贏跌深股的月 t": tt(e), "逐月[筆數,策略,加權,跌深股]": pm}
+
+
+def round5():
+    from bt import Spec
+    from bt.validate import run_pipeline
+    sp = Spec(id="sw_grouprb_v3", name="x", kind="swing", hypothesis="", universe="", entry="", exit="", stop="", sizing="", execution="", data=[], start=START, is_end=IS_END,
+              params=dict(V3), grid={"mk": [0.05, 0.075, 0.1, 0.125, 0.15], "up": [0.1, 0.2], "br": [0.6, 0.8], "H": [10, 20, 40]}, cost="stock_swing", oos_clean=False)
+    out = run_pipeline(sp, run, n_random=10, walk_forward=True)
+    st = out["steps"]
+    res = {"gate": out["gate"], **{k: st[k] for k in ("full", "is", "oos", "parts", "cost2", "grid", "random", "walk")}}
+    base = run(V3)
+    res["base"], res["open"], res["miss"] = tri(base), base.extra["open"], base.extra["miss"]
+    res["同期"] = {a: same_window([x for x in base.trades if (x["in"] <= IS_END) == (a == "IS")]) for a in ("IS", "OOS")}
+    c = {}
+    for nm, ch in [("不看類股", {"nogrp": 1}), ("隨機同類", {"kind": "shuf"}), ("MoneyDJ 同類", {"kind": "mdj"}), ("官方產業", {"kind": "off"}), ("不加兩個濾網", {"f": []}), ("只排除大漲爆量", {"f": ["不追大漲爆量"]}), ("只排除營收年減", {"f": ["營收年增≥0"]}),
+                   ("隔天開盤買", {"entry": "open"}), ("晚一天收盤買", {"entry": "lag"}), ("5 檔", {"N": 5}), ("20 檔", {"N": 20}), ("類股超額不限", {"gx": 0.0}), ("不看類股、20 檔", {"nogrp": 1, "N": 20}), ("改買離高 15% 內", {"near": 1})]:
+        r = run({**V3, **ch})
+        c[nm] = {**tri(r), "同期": {k: v for k, v in same_window(r.trades).items() if k[0] != "逐"}}
+        print(nm, {a: round(c[nm][a]["sharpe"] or 0, 2) for a in ("all", "IS", "OOS")}, flush=True)
+    res["對照"] = c
+    res["同日跌深隨機"] = [tri(sim(V3, seed=i, sig=sig_of(V3), pool=deep(V3))) for i in range(10)]
+    s = sig_of(V3)
+    res["ev"] = ev(s, V3)
+    res["近60天"] = [(G["days"][t], G["codes"][j], float(G["A"][T - 1, j] / G["A"][t, j] * 100 - 100)) for t in range(T - 60, T) for j in np.flatnonzero(s[t])]
+    res["大盤離高"] = float(G["TW"][-1] / np.nanmax(G["TW"][-250:]) - 1)
+    res["大盤離高≥10%的天數%"] = float((mkdd()[np.searchsorted(DAYS, START):] <= -0.1).mean() * 100)
+    (OUTD / "round5.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+
+
 if __name__ == "__main__":
-    {"scan": scan, "layer": layer, "round3": round3, "round4": round4, "report": report}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
+    {"scan": scan, "layer": layer, "round3": round3, "round4": round4, "round5": round5, "report": report}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
