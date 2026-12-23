@@ -969,6 +969,10 @@ def report():
     (OUTD / "final.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
     tp = OUTD / "texts.json"
     TX = json.loads(tp.read_text(encoding="utf-8")) if tp.exists() else {}
+    k = res["1315"]
+    k1, k2, k3 = (k[x] for x in ("13:15 和收盤都成立", "13:15 成立、收盤不成立", "收盤成立、13:15 還沒"))
+    n13 = (f"2020-03 起 {k['候選日']:,} 個候選日有 {k.get('有分 K', 0):,} 個有 1 分 K：13:15 判斷和收盤相同 {k1['n']} 筆、多買 {k2['n']} 筆、漏掉 {k3['n']} 筆；"
+           f"同期夏普 13:15 版 {k['組合_13:15判斷']['sharpe']:.2f}、收盤版 {k['組合_收盤判斷']['sharpe']:.2f}")
     nm = names()
     s2 = sorted(tr, key=lambda x: x["ret"])
     fm = lambda lab, x: f"{lab}：{x['code']} {nm.get(x['code'], '')} {x['in']} 收盤買、{x['out']} 開盤賣，{x['ret'] * 100:+.1f}%"  # noqa: E731
@@ -993,7 +997,7 @@ def report():
         grid={"mk": [0.075, 0.1, 0.125, 0.15], "up": [0.1, 0.2], "br": [0.6, 0.8], "H": [10, 20, 40]}, cost="stock_swing",
         capital_note="10 格等權（每格＝本金 ÷ 10），大盤大跌後才會用到", script="scripts/research_rebound_group.py", oos_clean=False)
     texts = {"conclusion": TX.get("conclusion", "（待補）"), "opt": [tuple(x) for x in TX.get("opt", [["見「實測明細」表", ""]])], "app": TX.get("app", "（待補）"), "cases": cases,
-             "extra_md": TX.get("extra_md", "") + "\n\n" + "\n".join(L)}
+             "extra_md": TX.get("extra_md", "").replace("{{1315}}", n13) + "\n\n" + "\n".join(L)}
     N.main_for(spec, run, texts, N.data_check_px, "只有現在還掛牌的股票（沒有下市股資料）→ 跌深後下市的不在裡面，做多會偏樂觀；同類股票用當時的走勢算，沒有用現在的概念股名單", walk=True, live_check="沒有實盤紀錄")
     # 門檻只看筆數，看不出 113 筆其實集中在 21 個月 → 人工降級，報告與登記表都寫清楚
     v = "只適合紙上追蹤"
