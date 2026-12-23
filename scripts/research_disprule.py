@@ -220,7 +220,7 @@ def port(ev, NN=5, cost_mult=1.0, start=None, end=None):
                 v = p["val"] * (1 - cst / 2)
                 cash += v
                 tr.append({"in": days[m["e"]], "out": days[t], "ret": float(v / p["amt"] - 1), "hold": t - m["e"] + 1, "code": G["codes"][j],
-                           "why": m["why"], "side": "空" if m["short"] else "多", "mins": m["mins"]})
+                           "why": m["why"], "side": "空" if m["short"] else "多", "mins": m["mins"], "rin": float(m["rin"])})
                 del pos[j]
         nav = cash + sum(p["val"] for p in pos.values())
         eq[days[t]], ex[days[t]] = nav, (nav - cash) / nav
@@ -481,14 +481,77 @@ def stress(ev, ctl):
     return X
 
 
+def ols(y, X, e):
+    """最小平方法、依進場週分群的標準誤 → (係數, 標準誤)"""
+    wk = np.array([date.fromisoformat(G["days"][i]).isocalendar()[:2] for i in e])
+    wk = wk[:, 0] * 100 + wk[:, 1]
+    B = np.linalg.inv(X.T @ X)
+    b = B @ X.T @ y
+    u = y - X @ b
+    M = sum(np.outer(v, v) for v in (X[wk == w].T @ u[wk == w] for w in np.unique(wk)))
+    return b, np.sqrt(np.diag(B @ M @ B))
+
+
+def why(ev, ctl):
+    """變弱是規則還是行情？(1) 2026 逐月 (2) 控制大盤後的新制差 (3) 用舊制的「撮合分鐘」關係外推到 2 分鐘（看完第一輪結果才加）"""
+    g, e = np.array([m["gross"] for m in ev]), np.array([m["e"] for m in ev])
+    ex, d = g - ctl, np.array([G["days"][i] for i in e])
+    new = np.array([m["reg"] == "new" for m in ev])
+    tw = np.array([G["TW"][m["x"]] / G["TW"][m["t"]] - 1 for m in ev])
+    mn = np.array([m["mins"] or 0 for m in ev], float)
+    R = {"2026逐月": {f"{mo}{'新' if q else '舊'}": {"net": st(g[s] - costs.cost("stock_swing"), e[s]), "ex": st(ex[s], e[s])}
+                    for mo in sorted({x[:7] for x in d if x >= "2026"}) for q in (0, 1)
+                    for s in [np.char.startswith(d, mo) & (new == bool(q))] if s.any()}}
+    ok = np.isfinite(ex) & np.isfinite(tw)
+    for lab, s in (("2012起", ok), ("2023起", ok & (d >= "2023")), ("2026起", ok & (d >= "2026")), ("2026-06起", ok & (d >= "2026-06"))):
+        if (s & new).sum() > 10 and (s & ~new).sum() > 10:
+            b, se = ols(ex[s] * 100, np.column_stack([np.ones(s.sum()), new[s], tw[s] * 100]), e[s])
+            R[f"控制大盤後新制差（{lab}）"] = {"diff": b[1], "se": se[1], "t": b[1] / se[1], "大盤每漲1%": b[2], "n": int(s.sum())}
+    s = ok & ~new & np.isin(mn, (5, 20))
+    if s.sum() > 200:
+        x = np.log(mn[s] / 2)
+        b, se = ols(ex[s] * 100, np.column_stack([np.ones(s.sum()), x]), e[s])
+        R["舊制外推到 2 分鐘"] = {"預測超額%": b[0], "se": se[0], "每 ln(分鐘) 斜率": b[1], "斜率t": b[1] / se[1]}
+    return R
+
+
+def fall_check():
+    """候選「只做處置期間跌的」的穩健性（看完第一輪結果才加，屬事後檢查）"""
+    out = {}
+    for nm, th, kw in (("跌 ≤ 0（候選）", 0, {}), ("跌 ≤ −3%", -0.03, {}), ("跌 ≤ −5%", -0.05, {}), ("≤ +3%", 0.03, {}), ("倒數第 2 天買", 0, {"lead": 2}),
+                       ("倒數第 4 天買", 0, {"lead": 4}), ("跌 ≤ 0＋成交 ≥ 2 億", 0, {"val": 2e8}), ("跌 ≤ 0＋停損 −10%", 0, {"stop": 0.10})):
+        ev = tag(trades(flt=lambda m, th=th: m["rin"] <= th, **kw))
+        c = matched(ev)
+        g = groups(ev, c)
+        new = [m for m in ev if m["reg"] == "new"]
+        out[nm] = {k: g.get(a) for k, a in (("舊制", "舊制全部"), ("舊制 2023-2026/8", "舊制 2023-2026/8"), ("新制", "新制全部（2 分鐘）"))}
+        out[nm]["port_new"] = pstat(new, NEW)
+        if nm.endswith("（候選）"):
+            G["FALL"] = port(new, 5, 1.0, NEW)
+            i = [k for k, m in enumerate(ev) if m["reg"] == "new"]
+            y, e = np.array([ev[k]["gross"] for k in i]), np.array([ev[k]["e"] for k in i])
+            x = y - c[i]
+            o = np.argsort(-y)[5:]
+            cc = costs.cost("stock_swing")
+            out["候選細節"] = {"逐月": {mo: v for mo, v in ((k, g.get(f"新制 {k}")) for k in ("2026-08", "2026-09", "2026-10", "2026-11", "2026-12")) if v},
+                           "拿掉最好5筆": {"net": st(y[o] - cc, e[o]), "ex": st(x[o], e[o])}, "進出各多付0.3%": st(y - cc - 0.006, e), "進出各多付0.6%": st(y - cc - 0.012, e),
+                           "10格": pstat(new, NEW, NN=10), "3格": pstat(new, NEW, NN=3), "成本加倍": pstat(new, NEW, cm=2.0),
+                           "鎖跌停順延": sum(m["why"] == "鎖住順延" for m in new), "進場日成交萬元p10_p50": [float(np.percentile([G["VAL"][m["e"], m["j"]] / 1e4 for m in new], q)) for q in (10, 50)]}
+            if not DAILY:
+                old = [m for m in ev if m["reg"] == "old"]
+                out["候選細節"]["舊制組合"] = pstat(old, None, "2026-08-07")
+                out["候選細節"]["全期組合"] = pstat(ev)
+    return out
+
+
 def new_csv(res, name):
     names = report._names()
     p = P.DATA / "research" / "reports" / name
     with open(p, "w", encoding="utf-8-sig", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["代號", "名稱", "方向", "進場日", "出場日", "持有交易日", "撮合分鐘", "報酬%（扣成本）", "出場原因"])
+        w.writerow(["代號", "名稱", "方向", "進場日", "出場日", "持有交易日", "撮合分鐘", "處置開始到進場前漲跌%", "報酬%（扣成本）", "出場原因"])
         for t in res.trades:
-            w.writerow([t["code"], names.get(t["code"], ""), t["side"], t["in"], t["out"], t["hold"], t["mins"], round(t["ret"] * 100, 2), t["why"]])
+            w.writerow([t["code"], names.get(t["code"], ""), t["side"], t["in"], t["out"], t["hold"], t["mins"], round(t["rin"] * 100, 2), round(t["ret"] * 100, 2), t["why"]])
 
 
 def chart(R, res_new):
@@ -516,6 +579,8 @@ def chart(R, res_new):
     ds = sorted(res_new.eq)
     X = [date.fromisoformat(d) for d in ds]
     ax[2].plot(X, [(res_new.eq[d] - 1) * 100 for d in ds], color=BL, label="策略（新制期間，5 格）")
+    if "FALL" in G:
+        ax[2].plot(X, [(G["FALL"].eq[d] - 1) * 100 for d in ds], color="#1a7f37", label="只做處置中下跌的（事後挑的候選）")
     tw = {d: v for d, v in zip(G["days"], G["TW"])}
     ax[2].plot(X, [(tw[d] / tw[ds[0]] - 1) * 100 for d in ds], color=GY, label="加權指數（不含息）")
     try:
@@ -566,6 +631,9 @@ def main():
         for rg in ("old", "new"):
             print("profile", anc, rg, " ".join(f"{k}:{R['profile'][f'{anc}|{rg}|{k}'].get('avg', np.nan):+.2f}(t{R['profile'][f'{anc}|{rg}|{k}'].get('t') or 0:.1f})" for k in range(-5, 11)))
     R["variants"] = variants()
+    R["why"], R["fall"] = why(ev, ctl), fall_check()
+    for k, v in {**R["why"], **R["fall"]}.items():
+        print("加測", k, json.dumps(v, ensure_ascii=False, default=lambda z: round(float(z), 3)), flush=True)
     new = [m for m in ev if m["reg"] == "new"]
     rn = port(new, 5, 1.0, NEW)
     R["port"] = {"新制": pstat(new, NEW), "新制成本加倍": pstat(new, NEW, cm=2.0), "新制 10 格": pstat(new, NEW, NN=10), "新制 3 格": pstat(new, NEW, NN=3)}
@@ -595,7 +663,7 @@ def main():
         out["gate"]["verdict"] = "小量試行"
     tx = json.loads(TEXTS.read_text(encoding="utf-8")) if TEXTS.exists() else {}
     fm = lambda y: f"每筆 {y['net']['avg']:+.2f}%、超額 {y['ex'].get('avg', float('nan')):+.2f}%（t {y['ex'].get('t') or 0:.1f}、{y['net']['n']} 筆）" if y and "avg" in y["net"] else "樣本不到 5 筆"  # noqa: E731
-    opt = [(k, f"新制 {fm(v['新制'])}，夏普 {v['port_new']['sharpe'] or 0:.2f}、回撤 {v['port_new']['mdd'] or 0:.1f}%；舊制 {fm(v['舊制'])}，夏普 {v['port_old']['sharpe'] or 0:.2f}、回撤 {v['port_old']['mdd'] or 0:.1f}%")
+    opt = [(k.split(" ", 1)[-1] if k[0].isdigit() else k, f"新制 {fm(v['新制'])}，夏普 {v['port_new']['sharpe'] or 0:.2f}、回撤 {v['port_new']['mdd'] or 0:.1f}%；舊制 {fm(v['舊制'])}，夏普 {v['port_old']['sharpe'] or 0:.2f}、回撤 {v['port_old']['mdd'] or 0:.1f}%")
            for k, v in R["variants"].items()]
     md = report.build(out, conclusion=tx.get("conclusion", "@@結論@@"), optimizations=opt, application=tx.get("app", "@@應用@@"),
                       cases=R["cases"], data_check=N.data_check_px() + tx.get("data_check", ""),
