@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { byBroker, ladder, parseFile, type BrokerRow, type Parsed } from "./parse";
+import { atPrice, byBroker, ladder, parseFile, type BrokerRow, type Parsed } from "./parse";
 import KChart, { useDayBar } from "./KChart";
-import BranchHistory from "./BranchHistory";
+import { useBranchFlow } from "./branchFlow";
 import { useStaticJson } from "@/lib/static-json";
 
 const KEY = "jss.brokerPrice.v1";
@@ -64,6 +64,14 @@ export default function BrokerPriceDashboard() {
   const lad = useMemo(() => (p ? ladder(p, sel) : []), [p, sel]);
   const day = useDayBar(p?.code ?? null, p?.date ?? "");
   const mx = Math.max(1, ...lad.map((l) => Math.max(l.buy, l.sell)));
+  const { flow, msg: flowMsg } = useBranchFlow(p?.code ?? "", selRow?.b ?? null, selRow?.n ?? "", p?.date ?? "");
+  const [px, setPx] = useState<number | null>(null);
+  const [pxSort, setPxSort] = useState<{ k: "buy" | "sell" | "net"; desc: boolean }>({ k: "net", desc: true });
+  const pxRows = useMemo(() => {
+    if (!p || px == null) return [];
+    const r = atPrice(p, px);
+    return r.sort((a, b) => (pxSort.desc ? b[pxSort.k] - a[pxSort.k] : a[pxSort.k] - b[pxSort.k]));
+  }, [p, px, pxSort]);
 
   const th = (k: SortKey, label: string) => (
     <th className="cursor-pointer whitespace-nowrap px-2 py-2 text-right font-normal hover:text-slate-200" onClick={() => setSort({ k, desc: sort.k === k ? !sort.desc : true })}>
@@ -97,7 +105,7 @@ export default function BrokerPriceDashboard() {
           <div className="mt-3 flex flex-wrap gap-2">
             {files.map((f) => (
               <span key={f.id} className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${f.id === cur ? "border-[#4f8cff] bg-[#4f8cff]/15 text-white" : "border-[#243247] text-[#a3adbd]"}`}>
-                <button onClick={() => { setCur(f.id); setPick(null); setTab("stock"); }}>{f.code} {nm(f)}・{f.date || "日期不知道"}</button>
+                <button onClick={() => { setCur(f.id); setPick(null); setPx(null); setTab("stock"); }}>{f.code} {nm(f)}・{f.date || "日期不知道"}</button>
                 <button aria-label="刪除" className="text-[#7c8aa0] hover:text-[#f05252]" onClick={() => { const nx = files.filter((x) => x.id !== f.id); persist(nx); if (cur === f.id) setCur(nx[nx.length - 1]?.id ?? null); }}>✕</button>
               </span>
             ))}
@@ -162,7 +170,7 @@ export default function BrokerPriceDashboard() {
                       </tbody>
                     </table>
                   </div>
-                  <p className="px-3 py-2 text-[11px] text-[#7c8aa0]">點一列看右邊這個分點在各價位的買賣。張數有小數是零股。累計持有張數要歷史分點資料，單日 CSV 算不出來，所以不列。</p>
+                  <p className="px-3 py-2 text-[11px] text-[#7c8aa0]">點一列：右邊換成這個分點在各價位的買賣，日 K 下方換成它近半年每日買賣超和累計（不是實際庫存）。張數有小數是零股。</p>
                 </section>
 
                 <div className="space-y-4">
@@ -178,7 +186,7 @@ export default function BrokerPriceDashboard() {
                         </tr></thead>
                         <tbody className="font-mono">
                           {lad.map((l) => (
-                            <tr key={l.p} className="border-b border-[#1a2436]">
+                            <tr key={l.p} onClick={() => setPx(l.p)} title="點價位：看這個價位所有分點的買賣" className={`cursor-pointer border-b border-[#1a2436] hover:bg-[#141c2e] ${px === l.p ? "bg-[#f59e0b]/15" : ""}`}>
                               <td className="whitespace-nowrap px-2 py-1 text-slate-200">{l.p} <span className="font-sans text-[10px] text-[#f59e0b]">{mark(l.p)}</span></td>
                               <td className="w-[40%] px-2"><div className="flex items-center gap-1"><div className="h-3 rounded-sm bg-[#f05252]/70" style={{ width: `${(l.buy / mx) * 75}%` }} /><span className="text-slate-300">{n0(l.buy)}</span></div></td>
                               <td className="w-[40%] px-2"><div className="flex items-center gap-1"><div className="h-3 rounded-sm bg-[#22c55e]/70" style={{ width: `${(l.sell / mx) * 75}%` }} /><span className="text-slate-300">{n0(l.sell)}</span></div></td>
@@ -187,10 +195,38 @@ export default function BrokerPriceDashboard() {
                         </tbody>
                       </table>
                     </div>
-                    <p className="px-3 py-1.5 text-[10px] text-[#7c8aa0]">{day ? "開高低收取站內當天日 K。" : "站內沒有當天日 K，只標 CSV 裡的最高、最低成交價。"}</p>
+                    <p className="px-3 py-1.5 text-[10px] text-[#7c8aa0]">點價位看這個價位所有分點的買賣。{day ? "開高低收取站內當天日 K。" : "站內沒有當天日 K，只標 CSV 裡的最高、最低成交價。"}</p>
                   </section>
-                  {/^[0-9A-Z]{4,6}$/.test(p.code) && <section className={box}><KChart code={p.code} date={p.date} /></section>}
-                  {selRow && <section className={box}><BranchHistory code={p.code} branchCode={selRow.b} branchName={selRow.n} upto={p.date} /></section>}
+                  {px != null && (
+                    <section className={box}>
+                      <div className="flex items-baseline justify-between rounded-t-xl bg-[#f59e0b]/15 px-3 py-2">
+                        <span className="text-sm font-semibold text-white">{px} 元：所有分點（{pxRows.length} 個）</span>
+                        <button onClick={() => setPx(null)} className="text-xs text-[#8b97ab] hover:text-white" aria-label="關閉">✕</button>
+                      </div>
+                      <div className="max-h-[360px] overflow-auto">
+                        <table className="w-full text-xs">
+                          <thead className="sticky top-0 bg-[#0d1220] text-[#8b97ab]"><tr className="border-b border-[#243247]">
+                            <th className="px-2 py-1.5 text-left font-normal">分點</th>
+                            {([["buy", "買"], ["sell", "賣"], ["net", "淨買賣超"]] as const).map(([k, l]) => (
+                              <th key={k} className="cursor-pointer whitespace-nowrap px-2 py-1.5 text-right font-normal hover:text-slate-200" onClick={() => setPxSort({ k, desc: pxSort.k === k ? !pxSort.desc : true })}>
+                                {l}{pxSort.k === k ? (pxSort.desc ? " ▼" : " ▲") : ""}</th>
+                            ))}
+                          </tr></thead>
+                          <tbody className="font-mono">
+                            {pxRows.map((r) => (
+                              <tr key={r.b} onClick={() => setPick(r.b)} className={`cursor-pointer border-b border-[#1a2436] hover:bg-[#141c2e] ${r.b === sel ? "bg-[#4f8cff]/15" : ""}`}>
+                                <td className="whitespace-nowrap px-2 py-1 font-sans"><span className="text-slate-200">{r.n}</span><span className="ml-1 font-mono text-[#8b97ab]">{r.b}</span></td>
+                                <td className="px-2 text-right text-slate-300">{n0(r.buy)}</td><td className="px-2 text-right text-slate-300">{n0(r.sell)}</td>
+                                <td className={`px-2 text-right font-semibold ${tone(r.net)}`}>{n0(r.net)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="px-3 py-1.5 text-[10px] text-[#7c8aa0]">點分點可切換上面的分價表和下面的歷史圖。</p>
+                    </section>
+                  )}
+                  {/^[0-9A-Z]{4,6}$/.test(p.code) && <section className={box}><KChart code={p.code} date={p.date} flow={flow} flowMsg={flowMsg} /></section>}
                 </div>
               </div>
             </>

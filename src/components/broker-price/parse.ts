@@ -138,3 +138,15 @@ export function ladder(p: Parsed, broker: string | null): { p: number; buy: numb
   }
   return [...m.entries()].map(([price, x]) => ({ p: price, ...x })).sort((a, b) => b.p - a.p);
 }
+
+/** 某個價位：每個分點在這個價位買賣多少張 */
+export function atPrice(p: Parsed, price: number): { b: string; n: string; buy: number; sell: number; net: number }[] {
+  const m = new Map<string, { n: string; buy: number; sell: number }>();
+  for (const f of p.fills) {
+    if (f.p !== price) continue;
+    const x = m.get(f.b) ?? { n: f.n, buy: 0, sell: 0 };
+    x.buy += f.buy; x.sell += f.sell;
+    m.set(f.b, x);
+  }
+  return [...m.entries()].map(([b, x]) => ({ b, ...x, net: x.buy - x.sell }));
+}
