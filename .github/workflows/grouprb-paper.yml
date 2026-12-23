@@ -1,0 +1,53 @@
+name: Group Rebound Paper
+
+# 大盤大跌後的類股反彈（sw_grouprb V3）每日紙上追蹤：只記錄 data/strategy/grouprb_paper.json，不推播、不下單（使用者 2026-12-23 選「開始紙上追蹤」）。
+# 規則照 scripts/research_rebound_group.py；個股日線每次抓近 3 年 Yahoo 還原日線（不進 git）。
+# 由 Cloudflare 排程平日 21:10 觸發（收盤資料、Yahoo 日線到齊後）；已記過的日期不會重記。
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: '和研究回測的 2025 起進場逐筆核對（只印、不存檔）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: grouprb-paper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests numpy pandas
+      - name: Yahoo adjusted daily prices (last 3 years)
+        timeout-minutes: 40
+        run: YAHOO_MAX_AGE=0 YAHOO_PERIOD1=$(date -d '3 years ago' +%s) python3 -u scripts/fetch_yahoo_adj.py
+      - name: OTC index
+        run: python3 -u scripts/fetch_otc_index.py
+        continue-on-error: true
+      - name: Paper tracking
+        run: TZ=Asia/Taipei python3 -u scripts/grouprb_paper.py ${{ inputs.check && '--check --dry-run' || '' }}
+      - name: Save state
+        if: ${{ !inputs.check }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          [ -e data/strategy/grouprb_paper.json ] && git add data/strategy/grouprb_paper.json
+          git diff --staged --quiet && exit 0
+          git commit -m "strategy: group rebound paper tracking"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            git pull --rebase --autostash -X theirs origin main || { git rebase --abort || true; git pull --no-rebase --autostash -X ours origin main || true; }
+          done
+          exit 1
