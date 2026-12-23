@@ -805,19 +805,19 @@
       "topSectors": [
         {
           "name": "生技醫療",
-          "count": 4
-        },
-        {
-          "name": "數位雲端",
-          "count": 2
-        },
-        {
-          "name": "通信網路",
-          "count": 2
+          "count": 10
         },
         {
           "name": "資訊服務",
-          "count": 2
+          "count": 9
+        },
+        {
+          "name": "數位雲端",
+          "count": 8
+        },
+        {
+          "name": "通信網路",
+          "count": 5
         },
         {
           "name": "光電",

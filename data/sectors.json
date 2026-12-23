@@ -3,23 +3,23 @@
   "data": [
     {
       "name": "生技醫療",
-      "count": 4,
-      "momentum": "normal"
-    },
-    {
-      "name": "數位雲端",
-      "count": 2,
-      "momentum": "weak"
-    },
-    {
-      "name": "通信網路",
-      "count": 2,
-      "momentum": "weak"
+      "count": 10,
+      "momentum": "strong"
     },
     {
       "name": "資訊服務",
-      "count": 2,
-      "momentum": "weak"
+      "count": 9,
+      "momentum": "strong"
+    },
+    {
+      "name": "數位雲端",
+      "count": 8,
+      "momentum": "strong"
+    },
+    {
+      "name": "通信網路",
+      "count": 5,
+      "momentum": "normal"
     },
     {
       "name": "光電",
@@ -28,6 +28,16 @@
     },
     {
       "name": "運動休閒",
+      "count": 1,
+      "momentum": "weak"
+    },
+    {
+      "name": "半導體",
+      "count": 1,
+      "momentum": "weak"
+    },
+    {
+      "name": "塑膠",
       "count": 1,
       "momentum": "weak"
     }
