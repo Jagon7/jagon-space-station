@@ -221,8 +221,33 @@ def _disp_mark(kind: str) -> tuple:
     return G[("DM", kind)]
 
 
+def _limit_chain(up: bool) -> tuple:
+    """連續收漲停（up）／收跌停的天數；回傳 (到前一天為止的連鎖天數, 連鎖 ≥ 2 天且今天沒有再收在同一邊＝打開)
+    價格不可信（BAD）的日子連鎖歸零，打開那天也不算（剛上市沒有漲跌幅、減資恢復交易）"""
+    k = ("CHAIN", up)
+    if k in G:
+        return G[k]
+    F, C = N.feats(), G["C"]
+    with np.errstate(invalid="ignore"):
+        hit = b(C >= F["lu"]) if up else b(C <= F["ld"])
+    hit &= ~G["BAD"]
+    n = np.zeros(C.shape)
+    for t in range(1, len(C)):
+        n[t] = np.where(hit[t], n[t - 1] + 1, 0)
+    p = np.nan_to_num(_shift(n), nan=0.0)
+    G[k] = (p, (p >= 2) & ~hit & ~G["BAD"])
+    return G[k]
+
+
 def _extra_layers(name: str) -> dict:
-    """只有某些事件才有的分層（處置：撮合間隔、處置期間漲跌）"""
+    """只有某些事件才有的分層（處置：撮合間隔、處置期間漲跌；連續漲跌停打開：連鎖天數、打開當天紅黑、當天量）"""
+    if name.startswith("lock_"):
+        p = _limit_chain(name == "lock_up_open")[0]
+        with np.errstate(invalid="ignore"):
+            vr = G["V"] / N.feats()["v20p"]
+            return {"連鎖天數": {"剛好 2 天": p == 2, "≥ 3 天": p >= 3},
+                    "打開當天": {"收紅（收 > 開）": b(G["C"] > G["O"]), "收黑或平": b(G["C"] <= G["O"])},
+                    "打開當天量": {"≥ 3 倍均量": b(vr >= 3), "< 3 倍均量": b(vr < 3)}}
     if not name.startswith("disp_"):
         return {}
     _, R, M = _disp_mark(name[5:])
@@ -273,6 +298,11 @@ def _events() -> dict:
             "disp_enter": ("進處置：處置前最後一個交易日（當晚公布、隔天開始分盤撮合）", lambda: _disp_mark("enter")[0]),
             "disp_pre3": ("出關前 3 天：最後處置日往前 3 個交易日（3 天＝抱到最後處置日收盤，5 天以上＝抱過出關）", lambda: _disp_mark("pre3")[0]),
             "disp_release": ("處置出關：最後一個處置日（隔天恢復正常交易）", lambda: _disp_mark("release")[0]),
+            # 2026-12-24：連續漲跌停鎖死後打開 —— 漲跌停把想交易的人關在門外，打開那天才第一次成交得了
+            # 事前假設：跌停打開＝融資追繳、停損的賣單一次倒完 → 之後彈回（流動性）；漲停打開＝排不到的散戶一次買進、
+            # 早就有貨的人倒給他們 → 之後走弱（擁擠）。若跌停打開後續弱、漲停打開後續強，就是漲跌停只是延遲了消息（資訊）
+            "lock_dn_open": ("連續跌停打開：前面連續收跌停 ≥ 2 天、今天沒收跌停", lambda: _limit_chain(False)[1]),
+            "lock_up_open": ("連續漲停打開：前面連續收漲停 ≥ 2 天、今天沒收漲停", lambda: _limit_chain(True)[1]),
         }
 
 
