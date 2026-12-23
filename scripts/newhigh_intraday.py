@@ -104,7 +104,7 @@ class NewHighWatch:
                            for r in buys if (r["code"], self.today) not in have]
         st["days"][self.today] = {"watch": len(self.w), "buy": [r["code"] for r in buys] if not late else [], "rows": rows,
                                   "late": late, "at": now.isoformat(timespec="seconds")}
-        st["days"] = dict(sorted(st["days"].items())[-60:])
+        # days 全部保留（每週復盤重播讀 days[日期].rows[].px13，研究 12-23 要求不刪舊的）
         OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
         if late:

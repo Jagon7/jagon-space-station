@@ -47,6 +47,7 @@ const PLAN = [
   ["20:20", ALL, "fetch-intel.yml"],
   ["20:55", ALL, "dt-evening.yml"],      // 當沖清單前一晚預覽（明天是交易日才發，含週日晚上）
   ["22:20", ALL, "dt-evening.yml"],      // 備援：當沖資料晚到
+  ["21:10", WD, "grouprb-paper.yml"],     // 類股反彈紙上追蹤（只記錄，2026-12-24 起）
   ["20:50", WD, "momo-rotation.yml"],    // 動能輪動（試行）：週二週檢查＋到期／補股才推 Telegram
   ["22:25", WD, "momo-rotation.yml"],    // 備援：收盤資料晚到
   ["19:55", [0], "week-events.yml"],     // 週日：本週／下週重點大事
