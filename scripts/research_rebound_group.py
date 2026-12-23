@@ -755,138 +755,6 @@ def run(p, cost_mult=1.0, seed=None):
     return r
 
 
-def check1315(p):
-    """2020-03 起已經有 1 分 K 的候選日：13:15 就判斷，和收盤判斷差多少（沒有另外抓分 K，涵蓋的多半是成交量大的股票）"""
-    import gzip
-    X, F, K = feats(), N.feats(), G["K"]
-    with np.errstate(invalid="ignore", divide="ignore"):
-        pre = gcond(p)[0] & b(X["dlow"] <= -p["dd"]) & ~G["BAD"]
-        pre[1:] &= ~raw(p)[:-1]
-        lv = np.fmax(np.fmax(X["lo20"] * (1 + p["up"]), F["hi20"]) / K, G["REF"])
-        top = X["hi250_y"] * (1 - p["far"]) / K
-    fin, lu = raw(p), b(G["C"] >= F["lu"])
-    c, both, only13, onlyc = Counter(), [], [], []
-    R = fwd()["c20"]
-    for f in sorted((P_.DATA / "research" / "intraday_1m").glob("*.json.gz")):
-        for key, v in json.loads(gzip.decompress(f.read_bytes())).items():
-            d, code = key.split("|")
-            t, j = G["di"].get(d), CI.get(code)
-            if t is None or j is None or not v or not v[1] or not pre[t, j]:
-                continue
-            B = np.array(v[1], float)
-            px = v[0] * (1 + B[:, 4] / 1e4) * (G["O"][t, j] / (v[0] * (1 + B[0, 1] / 1e4)))
-            k = int(np.searchsorted(B[:, 0], 255, "right")) - 1
-            if k < 0 or not np.isfinite(lv[t, j]) or abs(px[-1] / G["C"][t, j] - 1) > 0.03:
-                c["對不上"] += 1
-                continue
-            c["有分 K 的候選日"] += 1
-            ok = lv[t, j] < px[k] <= top[t, j] and (B[:k + 1, 5] * 1000 * px[:k + 1]).sum() >= p["vmin"] and px[k] >= 10
-            a = bool(fin[t, j])
-            r = R[t, j]
-            (both if ok and a else only13 if ok else onlyc if a else []).append((r, bool(lu[t, j]), float(G["C"][t, j] / px[k] - 1)))
-    g = lambda z: {"n": len(z), "20天%": float(np.nanmean([x[0] for x in z]) * 100) if z else None, "13:15→收盤%": float(np.mean([x[2] for x in z]) * 100) if z else None,  # noqa: E731
-                   "收漲停": sum(x[1] for x in z)}
-    return {**c, "13:15 和收盤都成立": g(both), "13:15 成立、收盤不成立": g(only13), "收盤成立、13:15 還沒": g(onlyc), "收盤訊號總數(2020-03起)": int(first(fin)[np.searchsorted(DAYS, "2020-03-02"):].sum())}
-
-
-def report():
-    import research_climb as CL
-    from bt import Spec
-    P = dict(FINAL)
-    OUTD.mkdir(parents=True, exist_ok=True)
-    _R["bench"] = {k: v for k, v in CL.bench().items() if "0050" in k}
-    F, X = N.feats(), feats()
-    _R["bench"]["加濾網版（第四輪）"] = run(V2).eq
-    base = run(P)
-    res = {"asOf": G["days"][-1], "P": P, "base": tri(base), "miss": base.extra["miss"], "bench": {k: tri(Result(eq=v, trades=[])) for k, v in _R["bench"].items()}}
-    opt = {}
-    for nm, ch in [("1 進場：隔天開盤買", {"entry": "open"}), ("1 進場：晚一天收盤買", {"entry": "lag"}), ("1 進場：訊號後 5 天內第一次收跌才買", {"pull": 1}),
-                   ("2 大盤 60 日線上才買", {"gate": 1}), ("2 大盤離一年高 10% 以上才買", {"f": ["大盤離高≤-10%"]}),
-                   ("3 停損 −8%", {"stop": 0.08}), ("3 停損 −12%", {"stop": 0.12}), ("4 檔數 5", {"N": 5}), ("4 檔數 20", {"N": 20}),
-                   ("5 排序：類股最強", {"rank": "grp"}), ("5 排序：離低點漲最少", {"rank": "weak"}), ("5 排序：小型優先", {"rank": "small"}),
-                   ("6 出場：跌破 20 日線", {"exit": "ma20", "H": 60}), ("6 出場：類股轉弱", {"exit": "grp", "H": 60}), ("6 出場：抱 40 天", {"H": 40}), ("6 出場：回到一年高或跌破 20 日線", {"exit": "hi", "H": 60}),
-                   ("7 跌深 ≥ 35%", {"dd": 0.35}), ("7 跌深 ≥ 50%", {"dd": 0.5}), ("7 還站在年線上", {"f": ["年線上"]}),
-                   ("8 今天漲 < 5% 且量 < 2 倍", {"f": ["不追大漲爆量"]}), ("9 月營收年增 ≥ 0", {"f": ["營收年增≥0"]}), ("9 營收年增 ≥ 0＋不追大漲爆量", {"f": ["營收年增≥0", "不追大漲爆量"]}),
-                   ("10 20 日均成交 ≥ 10 億", {"f": ["成交≥10億"]}), ("10 同類＝MoneyDJ 現在名單", {"kind": "mdj"}), ("10 同類＝最像 20 檔", {"kind": "peer20"}),
-                   ("對照 不看類股", {"nogrp": 1}), ("對照 隨機同類（安慰劑）", {"kind": "shuf"}), ("對照 類股轉強改買離高 15% 內", {"near": 1}), ("對照 同上、抱 40 天", {"near": 1, "H": 40})]:
-        r = run({**P, **ch})
-        opt[nm] = tri(r)
-        print(nm, {a: round(opt[nm][a]["sharpe"] or 0, 2) for a in ("all", "IS", "OOS")}, flush=True)
-    res["opt"] = opt
-    res["slip"] = {f"{x:.1%}": tri(sim(P, slip=x)) for x in (0.001, 0.003, 0.005)}
-    z = [tri(sim({**P, "rank": f"rand{i}"})) for i in range(20)]
-    res["luck"] = {a: {q: [float(np.percentile([y[a][q] for y in z], c)) for c in (0, 50, 100)] for q in ("sharpe", "ann", "mdd")} for a in ("all", "IS", "OOS")}
-    res["ev"] = ev(first(raw(P)), P)
-    res["1315"] = check1315(P)
-    # 十輪攻防數字
-    tr = base.trades
-    ti = np.array([G["di"][x["in"]] for x in tr])
-    to = np.array([G["di"][x["out"]] for x in tr])
-    ji = np.array([CI[x["code"]] for x in tr])
-    rt = np.array([x["ret"] for x in tr])
-    q = lambda x: [round(float(np.nanpercentile(x, k)), 2) for k in (10, 50, 90)]  # noqa: E731
-    off = tg._official(P_.DATA)
-    held: dict = {}
-    for x, a, z_ in zip(tr, ti, to):
-        for t in range(a, z_):
-            held.setdefault(t, []).append(off.get(x["code"], x["code"]))
-    conc = [max(Counter(v).values()) / len(v) for v in held.values() if len(v) >= 5]
-    gd = gate_mask()[ti]
-    pct = lambda m: [int(m.sum()), round(float(rt[m].mean() * 100), 2)] if m.any() else [0, None]  # noqa: E731
-    so = np.sort(rt)
-    MA = np.array([np.nanmin(G["L"][a + 1:b_ + 1, j] * G["K"][a + 1:b_ + 1, j]) / G["A"][a, j] - 1 if b_ > a else 0 for a, b_, j in zip(ti, to, ji)])
-    op = np.array([G["O"][b_, j] * G["K"][b_, j] / G["A"][b_ - 1, j] - 1 for b_, j in zip(to, ji)])
-    res["debate"] = {"20日均成交億": q(F["val20"][ti, ji] / 1e8), "進場日成交億": q(G["VAL"][ti, ji] / 1e8), "出場日成交億": q(G["VAL"][to, ji] / 1e8),
-                     "why": dict(Counter(x["why"] for x in tr)), "抱超過20天（跌停或停牌順延）": int((to - ti > 21).sum()), "出場隔夜跳空%": q(op * 100), "持有中最深%": q(MA * 100),
-                     "產業集中_平均": float(np.mean(conc)) if conc else None, "產業集中_最高": float(np.max(conc)) if conc else None, "≥5檔的天數": len(conc),
-                     "大盤60日線上": pct(gd), "大盤60日線下": pct(~gd), "≥+30%": float((rt >= .3).mean() * 100), "≤-10%": float((rt <= -.1).mean() * 100), "≤-20%": float((rt <= -.2).mean() * 100),
-                     "去掉最好5%": float(so[:int(len(so) * .95)].mean() * 100), "逐年每筆": {str(y): pct(np.array([x["in"][:4] == str(y) for x in tr])) for y in range(2012, 2027)}}
-    # 使用者的三檔、最近 60 天訊號到目前為止的結果、每月訊號最多的月份
-    s = first(raw(P))
-    nm = names()
-    rec = [(G["days"][t], G["codes"][j], nm.get(G["codes"][j], ""), bool(G["C"][t, j] >= F["lu"][t, j]), float(G["A"][T - 1, j] / G["A"][t, j] * 100 - 100)) for t in range(T - 60, T - 1) for j in np.flatnonzero(s[t])]
-    v = np.array([x[4] for x in rec if not x[3]])
-    res["近60天"] = {"訊號": rec, "買得到": len(v), "平均": float(v.mean()) if len(v) else None, "中位": float(np.median(v)) if len(v) else None, "賺": float((v > 0).mean() * 100) if len(v) else None,
-                  "加權": float(G["TW"][T - 1] / G["TW"][T - 60] * 100 - 100)}
-    res["case"] = {c: case(P, c, "2026-09-01") for c in CASES}
-    mdj = {c: [] for c in CASES}
-    pm = {**P, "kind": "mdj"}
-    gm, om = raw(pm), own(P)
-    for c in CASES:
-        mdj[c] = [G["days"][t] for t in range(T - 60, T) if gm[t, CI[c]]] if c in CI else []
-    res["case_mdj"] = mdj
-    res["own_only"] = {c: [G["days"][t] for t in range(T - 60, T) if om[t, CI[c]] and deep(P)[t, CI[c]]] for c in CASES if c in CI}
-    (OUTD / "final.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
-    tp = OUTD / "texts.json"
-    TX = json.loads(tp.read_text(encoding="utf-8")) if tp.exists() else {}
-    s2 = sorted(tr, key=lambda x: x["ret"])
-    fm = lambda lab, x: f"{lab}：{x['code']} {nm.get(x['code'], '')} {x['in']} 收盤買、{x['out']} 開盤賣，{x['ret'] * 100:+.1f}%"  # noqa: E731
-    cases = [fm("最好", x) for x in s2[-5:][::-1]] + [fm("最差", x) for x in s2[:5]] + [fm("使用者舉例", x) for x in tr if x["code"] in CASES][-6:]
-    f2 = lambda x, n=2: "—" if x is None else f"{x:+.{n}f}"  # noqa: E731
-    L = ["## 實測明細", "", "| 版本 | 段 | 年化 | 夏普 | DD | 筆數 | 每筆 | 勝率 |", "|---|---|---|---|---|---|---|---|"]
-    for k, v in [("採用版", res["base"]), *opt.items(), *[(f"進出場各多付 {k}", v) for k, v in res["slip"].items()], *res["bench"].items()]:
-        for sg, sl in (("all", "全期"), ("IS", "樣本內"), ("OOS", "樣本外")):
-            y = v[sg]
-            L.append(f"| {k} | {sl} | {f2(y['ann'], 1)}% | {f2(y['sharpe'])} | {f2(y['mdd'], 1)}% | {y['n'] or '—'} | {f2(y['avg'])}% | {'—' if y['win'] is None else format(y['win'], '.0f') + '%'} |")
-    spec = Spec(
-        id="sw_grouprb", name="類股一起轉強的跌深反彈", kind="swing",
-        idea="同一類股票本來都很弱，10 天內一起站上 20 日線、漲贏大盤；其中跌深的那幾檔自己也過 20 日高，就收盤買進，抱 20 天，隔天開盤賣。例：所羅門、啟碁、昇達科。",
-        economics="假設誰虧錢給你：下跌途中停損、融資追繳的人賣得太低（推測）。實測不成立：跌深股上面有大量套牢的人，反彈就賣（推測），所以之後 20 天平均輸給同一天的其他股票（有數據支持）。"
-                  "會失效：沒有新資金的反彈、營收還在衰退。",
-        hypothesis="類股一起轉強代表資金回流，跌深的成員會補漲（實測不成立）",
-        universe="普通股、當天成交 ≥ 5000 萬、收盤 ≥ 10 元；20 天內曾離 250 日最高收盤 ≥ 25%、今天仍離 ≥ 10%",
-        entry="昨天收盤：走勢最像的 10 檔（每月用過去 120 天重算）有 ≥ 80% 站上 20 日線且 10 天上漲、平均贏全市場 ≥ 5%、20 天內曾 ≤ 30%；今天收漲、過前 20 天最高收盤、離 20 天低點 ≥ 10% → 今天收盤買（收漲停買不到）",
-        exit="抱 20 個交易日，隔天開盤賣；跌停順延", stop="不設固定停損（−8%、−12% 實測都沒有比較好，見第 6 節）" if not TX.get("stop") else TX["stop"],
-        sizing="10 格等權、複利；格子滿了不買，成交金額大的優先", execution="訊號日收盤價買（回測用收盤資料判斷，13:15 能不能判斷另外驗證）；出場隔天開盤價賣",
-        data=["data/research/yahoo_adj（還原日線 2011 起）", "data/research/revenue_hist.json＋data/fund/revenue（月營收，優化點用）", "data/research/intraday_1m（13:15 驗證）"],
-        start=START, is_end=IS_END, params=P, grid={"dd": [0.25, 0.35], "up": [0.1, 0.2], "br": [0.6, 0.8], "H": [10, 20, 40]}, cost="stock_swing",
-        capital_note="10 格等權（每格＝本金 ÷ 10）", script="scripts/research_rebound_group.py", oos_clean=False,
-        notes=["例子是 2026 年事後挑的贏家，規則不是全新的樣本外"])
-    texts = {"conclusion": TX.get("conclusion", "（待補）"), "opt": [tuple(x) for x in TX.get("opt", [["見「實測明細」表", ""]])], "app": TX.get("app", "（待補）"), "cases": cases,
-             "extra_md": TX.get("extra_md", "") + "\n\n" + "\n".join(L)}
-    N.main_for(spec, run, texts, N.data_check_px, "只有現在還掛牌的股票（沒有下市股資料）→ 跌深後下市的不在裡面，做多會偏樂觀；同類股票用當時的走勢算，沒有用現在的概念股名單", walk=True, live_check="沒有實盤紀錄")
-
-
 # ------------------------------------------------------------------ 第四輪：加上第二輪「樣本內最明顯的三個壞條件」反過來當濾網
 V2 = {**FINAL, "f": ["營收年增≥0", "不追大漲爆量"]}
 
@@ -965,6 +833,176 @@ def round5():
     res["大盤離高≥10%的天數%"] = float((mkdd()[np.searchsorted(DAYS, START):] <= -0.1).mean() * 100)
     (OUTD / "round5.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
+
+# ------------------------------------------------------------------ 正式報告（第五輪的版本）
+NEED = P_.DATA / "research" / "intraday_need_groupreb.json"
+
+
+def pre1315(p):
+    """13:15 判斷用：昨晚就知道的條件（類股、跌深、營收、大盤、不是連續訊號），以及今天的價格上下限（當天實際價格）"""
+    X, F, K = feats(), N.feats(), G["K"]
+    q = {**p, "f": [k for k in p.get("f", ()) if k == "營收年增≥0"]}
+    with np.errstate(invalid="ignore", divide="ignore"):
+        pre = gcond(p)[0] & b(X["dlow"] <= -p["dd"]) & flt(q) & ~G["BAD"]
+        pre[1:] &= ~(raw(p) & flt(p))[:-1]
+        lv = np.fmax(np.fmax(X["lo20"] * (1 + p["up"]), F["hi20"]) / K, G["REF"])
+        top = np.fmin(X["hi250_y"] * (1 - p["far"]) / K, G["REF"] * (1.05 if "不追大漲爆量" in p.get("f", ()) else 9))
+    return pre, lv, top
+
+
+def check1315(p):
+    """2020-03 起的候選日用 1 分 K 重做：13:15 的價、量判斷，和收盤判斷差多少；回傳統計與 13:15 版訊號"""
+    import gzip
+    F = N.feats()
+    pre, lv, top = pre1315(p)
+    fin, lu = sig_of(p), b(G["C"] >= F["lu"])
+    t0 = int(np.searchsorted(DAYS, "2020-03-02"))
+    with np.errstate(invalid="ignore"):
+        cand = pre & b((G["H"] > lv) & (G["VAL"] >= p["vmin"] * 0.9) & (G["REF"] >= 9))
+    need = sorted(([G["days"][t], G["codes"][j], round(float(G["REF"][t, j]), 4)] for t, j in zip(*np.nonzero(cand)) if t >= t0), reverse=True)
+    NEED.write_text(json.dumps(need, separators=(",", ":")), encoding="utf-8")
+    c, grp, sg = Counter(候選日=len(need)), {"13:15 和收盤都成立": [], "13:15 成立、收盤不成立": [], "收盤成立、13:15 還沒": []}, np.zeros((T, S), bool)
+    R = fwd()["c20"]
+    want = {(d, x) for d, x, _ in need}
+    vlim = 2 if "不追大漲爆量" in p.get("f", ()) else 1e9
+    for f in sorted((P_.DATA / "research" / "intraday_1m").glob("*.json.gz")):
+        for key, v in json.loads(gzip.decompress(f.read_bytes())).items():
+            d, code = key.split("|")
+            if (d, code) not in want:
+                continue
+            if not v or not v[1]:
+                c["沒有分 K"] += 1
+                continue
+            t, j = G["di"][d], CI[code]
+            B = np.array(v[1], float)
+            sc = G["O"][t, j] / (v[0] * (1 + B[0, 1] / 1e4))
+            px = v[0] * (1 + B[:, 4] / 1e4) * sc
+            k = int(np.searchsorted(B[:, 0], 255, "right")) - 1
+            if k < 0 or abs(px[-1] / G["C"][t, j] - 1) > 0.03:
+                c["對不上"] += 1
+                continue
+            c["有分 K"] += 1
+            cv = B[:k + 1, 5] * 1000
+            ok = lv[t, j] < px[k] < top[t, j] and (cv * px[:k + 1] / sc).sum() >= p["vmin"] and px[k] >= 10 and cv.sum() / sc < vlim * F["v20p"][t, j]
+            fi = bool(fin[t, j])
+            if ok:
+                sg[t, j] = True
+            if ok or fi:
+                grp["13:15 和收盤都成立" if ok and fi else "13:15 成立、收盤不成立" if ok else "收盤成立、13:15 還沒"].append((R[t, j], bool(lu[t, j]), float(G["C"][t, j] / px[k] - 1)))
+    g = lambda z: {"n": len(z), "20天%": float(np.nanmean([x[0] for x in z]) * 100) if z else None, "13:15→收盤%": float(np.mean([x[2] for x in z]) * 100) if z else None,  # noqa: E731
+                   "收漲停": sum(x[1] for x in z)}
+    out = {**c, **{k: g(v) for k, v in grp.items()}, "收盤訊號總數": int(fin[t0:].sum())}
+    out["組合_13:15判斷"], out["組合_收盤判斷"] = stats(sim(p, sig=sg, start="2020-03-02")), stats(sim(p, sig=fin, start="2020-03-02"))
+    return out
+
+
+def report():
+    import research_climb as CL
+    from bt import Spec
+    P = dict(V3)
+    OUTD.mkdir(parents=True, exist_ok=True)
+    b0 = {k: v for k, v in CL.bench().items() if "0050" in k}
+    _R["bench"] = dict(b0)
+    F = N.feats()
+    base = run(P)
+    v1 = run(FINAL)
+    _R["bench"]["原始版（不加濾網、不看大盤）"] = v1.eq
+    s = sig_of(P)
+    res = {"asOf": G["days"][-1], "P": P, "base": tri(base), "miss": base.extra["miss"], "open": base.extra["open"], "bench": {k: tri(Result(eq=v, trades=[])) for k, v in b0.items()}}
+    opt = {"原始版（使用者要的直覺版）": tri(v1), "第四輪（只加兩個濾網）": tri(run(V2))}
+    f1, f2_ = "營收年增≥0", "不追大漲爆量"
+    for nm, ch in [("1 進場：隔天開盤買", {"entry": "open"}), ("1 進場：晚一天收盤買", {"entry": "lag"}),
+                   ("2 大盤門檻 −7.5%", {"mk": 0.075}), ("2 大盤門檻 −15%", {"mk": 0.15}), ("2 大盤還要站回 60 日線", {"gate": 1}),
+                   ("3 停損 −8%", {"stop": 0.08}), ("3 停損 −12%", {"stop": 0.12}), ("4 檔數 5", {"N": 5}), ("4 檔數 20", {"N": 20}),
+                   ("5 排序：類股最強", {"rank": "grp"}), ("5 排序：離低點漲最少", {"rank": "weak"}), ("5 排序：小型優先", {"rank": "small"}),
+                   ("6 出場：跌破 20 日線", {"exit": "ma20", "H": 60}), ("6 出場：類股轉弱", {"exit": "grp", "H": 60}), ("6 出場：抱 10 天", {"H": 10}), ("6 出場：抱 40 天", {"H": 40}),
+                   ("7 跌深 ≥ 35%", {"dd": 0.35}), ("7 跌深 ≥ 50%", {"dd": 0.5}),
+                   ("8 拿掉「不追大漲爆量」", {"f": [f1]}), ("9 拿掉「營收年增 ≥ 0」", {"f": [f2_]}), ("9 兩個濾網都拿掉", {"f": []}),
+                   ("10 同類＝MoneyDJ 現在名單", {"kind": "mdj"}), ("10 同類＝官方產業別", {"kind": "off"}), ("10 同類＝最像 20 檔", {"kind": "peer20"}), ("10 只做 20 日均成交 ≥ 10 億", {"f": [f1, f2_, "成交≥10億"]}),
+                   ("對照 不看類股", {"nogrp": 1}), ("對照 隨機同類（安慰劑）", {"kind": "shuf"})]:
+        opt[nm] = tri(run({**P, **ch}))
+        print(nm, {x: round(opt[nm][x]["sharpe"] or 0, 2) for x in ("all", "IS", "OOS")}, flush=True)
+    res["opt"] = opt
+    res["slip"] = {f"{x:.1%}": tri(sim(P, slip=x, sig=s)) for x in (0.001, 0.003, 0.005)}
+    z = [tri(sim({**P, "rank": f"rand{i}"}, sig=s)) for i in range(20)]
+    res["luck"] = {x: {q: [float(np.percentile([y[x][q] for y in z], c)) for c in (0, 50, 100)] for q in ("sharpe", "ann", "mdd")} for x in ("all", "IS", "OOS")}
+    res["同期"] = same_window(base.trades)
+    res["1315"] = check1315(P)
+    # 閒錢放 0050：平常抱 0050，有訊號才換過去（換股成本照 ETF）
+    for k, v in b0.items():
+        r0, r1 = Result(eq=v).rets(), base.rets()
+        eq, lv, pe = {}, 1.0, 0.0
+        for d in sorted(set(r0) & set(r1)):
+            e = base.expo[d]
+            lv *= 1 + r1[d] + (1 - pe) * r0[d] - abs(e - pe) * costs.cost("etf") / 2
+            pe, eq[d] = e, lv
+        res["閒錢放0050"] = tri(Result(eq=eq, trades=[]))
+        on = mkdd() <= -P["mk"]
+        lv, eq = 1.0, {}
+        for d in sorted(r0):
+            if d in G["di"]:
+                lv *= 1 + (r0[d] if on[G["di"][d]] else 0.0)
+                eq[d] = lv
+        res["大跌期間只抱0050"] = tri(Result(eq=eq, trades=[]))
+    # 十輪攻防數字
+    tr = base.trades
+    ti, to = (np.array([G["di"][x[k]] for x in tr]) for k in ("in", "out"))
+    ji = np.array([CI[x["code"]] for x in tr])
+    rt = np.array([x["ret"] for x in tr])
+    q = lambda x: [round(float(np.nanpercentile(x, k)), 2) for k in (10, 50, 90)]  # noqa: E731
+    off = tg._official(P_.DATA)
+    held: dict = {}
+    for x, a, z_ in zip(tr, ti, to):
+        for t in range(a, z_):
+            held.setdefault(t, []).append(off.get(x["code"], x["code"]))
+    conc = [max(Counter(v).values()) / len(v) for v in held.values() if len(v) >= 5]
+    so = np.sort(rt)
+    MA = np.array([np.nanmin(G["L"][a + 1:b_ + 1, j] * G["K"][a + 1:b_ + 1, j]) / G["A"][a, j] - 1 if b_ > a else 0 for a, b_, j in zip(ti, to, ji)])
+    op = np.array([G["O"][b_, j] * G["K"][b_, j] / G["A"][b_ - 1, j] - 1 for b_, j in zip(to, ji)])
+    ex = np.array(list(base.expo.values()))
+    res["debate"] = {"20日均成交億": q(F["val20"][ti, ji] / 1e8), "進場日成交億": q(G["VAL"][ti, ji] / 1e8), "出場日成交億": q(G["VAL"][to, ji] / 1e8), "why": dict(Counter(x["why"] for x in tr)),
+                     "順延": int((to - ti > 20).sum()), "出場隔夜跳空%": q(op * 100), "持有中最深%": q(MA * 100), "持有中曾跌超過12%": float((MA <= -.12).mean() * 100),
+                     "產業集中_平均": float(np.mean(conc)) if conc else None, "產業集中_最高": float(np.max(conc)) if conc else None, "≥5檔天數": len(conc), "有持股的天數%": float((ex > 0.01).mean() * 100),
+                     "有持股時資金使用%": float(ex[ex > 0.01].mean() * 100), "最高資金使用%": float(ex.max() * 100), "≥+30%": float((rt >= .3).mean() * 100), "≤-10%": float((rt <= -.1).mean() * 100),
+                     "≤-20%": float((rt <= -.2).mean() * 100), "去掉最好5%": float(so[:int(len(so) * .95)].mean() * 100), "一天最多買幾檔": max(Counter(x["in"] for x in tr).values()),
+                     "訊號最多一天": int(s.sum(1).max()), "訊號總數": int(s[np.searchsorted(DAYS, START):].sum())}
+    (OUTD / "final.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+    tp = OUTD / "texts.json"
+    TX = json.loads(tp.read_text(encoding="utf-8")) if tp.exists() else {}
+    nm = names()
+    s2 = sorted(tr, key=lambda x: x["ret"])
+    fm = lambda lab, x: f"{lab}：{x['code']} {nm.get(x['code'], '')} {x['in']} 收盤買、{x['out']} 開盤賣，{x['ret'] * 100:+.1f}%"  # noqa: E731
+    cases = [fm("最好", x) for x in s2[-5:][::-1]] + [fm("最差", x) for x in s2[:5]]
+    f2 = lambda x, n=2: "—" if x is None else f"{x:+.{n}f}"  # noqa: E731
+    L = ["## 實測明細", "", "| 版本 | 段 | 年化 | 夏普 | DD | 筆數 | 每筆 | 勝率 |", "|---|---|---|---|---|---|---|---|"]
+    for k, v in [("採用版", res["base"]), *opt.items(), *[(f"進出場各多付 {k}", v) for k, v in res["slip"].items()], *[(k, res[k]) for k in ("閒錢放0050", "大跌期間只抱0050") if k in res], *res["bench"].items()]:
+        for sg, sl in (("all", "全期"), ("IS", "樣本內"), ("OOS", "樣本外")):
+            y = v[sg]
+            L.append(f"| {k} | {sl} | {f2(y['ann'], 1)}% | {f2(y['sharpe'])} | {f2(y['mdd'], 1)}% | {y['n'] or '—'} | {f2(y['avg'])}% | {'—' if y['win'] is None else format(y['win'], '.0f') + '%'} |")
+    spec = Spec(
+        id="sw_grouprb", name="類股一起轉強的跌深反彈（大盤大跌後才做）", kind="swing",
+        idea="大盤從一年高點跌掉 10% 以上之後，本來都很弱的一群同類股票，10 天內一起站回 20 日線、漲贏大盤。其中跌深、營收沒有衰退、今天剛過 20 日高但沒有大漲爆量的，收盤買進，抱 20 天，隔天開盤賣。",
+        economics="誰虧錢給你：大盤大跌時停損、融資追繳、贖回被迫賣的人，不分好壞一起賣，營收沒壞的股票被賣過頭（推測）。沒被套利掉：恐慌時敢接的人少、每隔一兩年才有一次、同時出現的檔數不多（推測）。"
+                  "會失效：大盤繼續破底的長空頭、類股反彈只有一兩天；大盤沒大跌時同樣型態平均輸大盤（有數據支持）。",
+        hypothesis="大盤大跌後，營收沒壞、而且同類一起轉強的跌深股，比同時期其他跌深股反彈多",
+        universe="普通股、當天成交 ≥ 5000 萬、收盤 ≥ 10 元；20 天內曾離 250 日最高收盤 ≥ 25%、今天仍離 ≥ 10%；最新已公布月營收年增 ≥ 0",
+        entry="昨天收盤：加權離 250 日最高收盤 ≥ 10%；走勢最像的 10 檔（每月用過去 120 天重算）有 ≥ 80% 站上 20 日線且 10 天上漲、平均贏全市場 ≥ 5%、20 天內曾 ≤ 30%。今天：收漲但 < 5%、量 < 20 日均量 2 倍、過前 20 天最高收盤、離 20 天低點 ≥ 10% → 今天收盤買",
+        exit="抱 20 個交易日，隔天開盤賣；跌停順延", stop="不設固定停損（−8%、−12% 有實測，見第 6 節）", sizing="10 格等權、複利；格子滿了不買，成交金額大的優先",
+        execution="訊號日收盤價買；出場隔天開盤價賣；收漲停買不到", start=START, is_end=IS_END, params=P,
+        data=["data/research/yahoo_adj（還原日線 2011 起）", "data/research/revenue_hist.json＋data/fund/revenue（月營收，截止日之後才算知道）", "data/research/intraday_1m（永豐 1 分 K 2020-03 起，13:15 驗證）"],
+        grid={"mk": [0.075, 0.1, 0.125, 0.15], "up": [0.1, 0.2], "br": [0.6, 0.8], "H": [10, 20, 40]}, cost="stock_swing",
+        capital_note="10 格等權（每格＝本金 ÷ 10），大盤大跌後才會用到", script="scripts/research_rebound_group.py", oos_clean=False)
+    texts = {"conclusion": TX.get("conclusion", "（待補）"), "opt": [tuple(x) for x in TX.get("opt", [["見「實測明細」表", ""]])], "app": TX.get("app", "（待補）"), "cases": cases,
+             "extra_md": TX.get("extra_md", "") + "\n\n" + "\n".join(L)}
+    N.main_for(spec, run, texts, N.data_check_px, "只有現在還掛牌的股票（沒有下市股資料）→ 跌深後下市的不在裡面，做多會偏樂觀；同類股票用當時的走勢算，沒有用現在的概念股名單", walk=True, live_check="沒有實盤紀錄")
+    # 門檻只看筆數，看不出 113 筆其實集中在 21 個月 → 人工降級，報告與登記表都寫清楚
+    v = "只適合紙上追蹤"
+    md = P_.ROOT / "docs" / "research" / "sw_grouprb.md"
+    md.write_text(md.read_text(encoding="utf-8").replace("**判定：可用**（門檻", f"**判定：{v}**（人工降級：獨立樣本太少、試了 5 輪才找到；機械門檻", 1), encoding="utf-8")
+    rp = P_.DATA / "research" / "registry.json"
+    reg = json.loads(rp.read_text(encoding="utf-8"))
+    reg["items"]["sw_grouprb"]["verdict"] = v
+    rp.write_text(json.dumps(reg, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
 
 if __name__ == "__main__":
     {"scan": scan, "layer": layer, "round3": round3, "round4": round4, "round5": round5, "report": report}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
