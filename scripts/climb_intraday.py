@@ -8,6 +8,8 @@
   追價：觸發後第一次漲 ≥ 8.5%（對參考價）、13:20 前、還沒鎖漲停（離漲停 0.5% 以內算鎖）→ 即時推「做多 1 格，限價掛漲停價」；
         第一次到 8.5% 時已鎖 → 標「已鎖，不追」，當天之後打開也不追；每檔只追一次；先到先買
   收盤前確認：13:15 看一次，條件仍全部成立、沒漲停、今天沒追過 → 依當下累積成交金額由大到小補滿空格；13:25 以後不推
+  候選彙整（使用者 12-23 要求盤中也要知道候選名單）：剛觸發、還沒到買點的，每 10 分鐘合併成一則（有新觸發才發），
+        依累積成交金額排序，標明「候選，還不是買點」和追價點；10:00、12:00 還 0 檔觸發也發一則說明
   格子：10 格 −（目前持股 − 今天開盤要賣的）；滿了推「格子滿，不列入」
   晚到：程式晚啟動（09:05 以後才第一次看到）而已經過 8.5% 的 → 標「⏰ 補發，不要追」
 紀錄：data/strategy/climb_today.json（events：觸發／追價／已鎖／格子滿；confirm：13:15 名單）→ 晚上 climb_live.py 記紙上成交
@@ -28,6 +30,7 @@ OUT = DATA / "strategy" / "climb_today.json"
 TPE = timezone(timedelta(hours=8))
 CHASE, VMIN, TOL, POLL = 0.085, 5e7, 0.005, 5
 CONFIRM, CHASE_END, CONFIRM_END = (13, 15), (13, 20), (13, 25)
+DIGEST_MIN, ZERO_AT = 10, ((10, 0), (12, 0))
 STOP_TXT = "不設固定停損；收盤跌破 20 日線隔天開盤賣"
 
 
@@ -51,6 +54,9 @@ class ClimbWatch:
         self.seen: set = set()
         self.start = None
         self.done_confirm = False
+        self.told: set = set()             # 已在候選彙整推過的
+        self.last_digest = None
+        self.zero_sent: set = set()
         self.lock = threading.Lock()
 
     @classmethod
@@ -90,7 +96,7 @@ class ClimbWatch:
         m = Msg(("⏰ 補發 " if late else "") + "📈 量價齊揚・追價", f"{now:%m/%d %H:%M:%S}・盤中即時", accent="#DC2626")
         if late:
             m.line("⏰ 補發：程式晚啟動，漲過 8.5% 的時間可能更早 → 不要追（回測只測到晚 5 分鐘）", color="#DC2626", bold=True)
-        m.plan(x["name"], c, "做多 1 格（本金 ÷ 10）", "現在（13:20 前）", f"限價 {x['limitUp']:g}（漲停價），現價 {px:g}（{(px / x['ref'] - 1) * 100:+.1f}%）",
+        m.plan(x["name"], c, "做多 1 格（本金 ÷ 10）", "現在（13:20 前）", f"{x['limitUp']:g}（漲停價），現價 {px:g}（{(px / x['ref'] - 1) * 100:+.1f}%）",
                "收盤跌破 20 日線的隔天 09:00～09:30", "開盤市價（前一晚會推）", STOP_TXT,
                why=f"{self.trig.get(c, '')} 觸發：量 ≥ {x['volThr'] // 1000:,} 張、價 > 一年新高 {x['pxThr']:g}、成交 ≥ 5,000 萬；剩 {self.free} 格")
         m.note("✅ 進場條件：觸發後第一次漲 ≥ 8.5%、還沒鎖漲停 → 追；只推播、不會下單")
@@ -142,12 +148,50 @@ class ClimbWatch:
                     self.events.append({"code": c, "name": x["name"], "action": "buy" if not late else "late", "kind": "chase",
                                         "time": now.strftime("%H:%M:%S"), "px": px, "late": late})
                     self._push(self._chase_msg(c, x, px, now, late))
+        if hm < CONFIRM:
+            self._digest(rows, now, hm)
         if hm >= CONFIRM and not self.done_confirm:
             self.done_confirm = True
             if hm >= CONFIRM_END:
                 self.log("量價齊揚：13:25 以後才跑到收盤確認，不推")
                 return
             self._confirm(rows, now)
+
+    def _digest(self, rows, now, hm):
+        """剛觸發、還沒到追價點的候選：每 10 分鐘合併一則"""
+        from line_flex import Msg
+        if self.last_digest and (now - self.last_digest).total_seconds() < DIGEST_MIN * 60:
+            return
+        new = [c for c in self.trig if c not in self.told and c not in self.decided]
+        if not new:
+            z = next((t for t in ZERO_AT if hm >= t and t not in self.zero_sent), None)
+            if z and not self.trig:
+                self.zero_sent.add(z)
+                self.last_digest = now
+                m = Msg("📈 量價齊揚・盤中候選", f"{now:%m/%d %H:%M}", accent="#64748B")
+                m.line(f"到 {z[0]}:00 0 檔觸發：觀察名單 {len(self.w)} 檔都還沒同時到「量 ≥ 門檻、價 > 一年新高、成交 ≥ 5,000 萬」", color="#64748B")
+                self._push(m)
+            return
+        for t in ZERO_AT:
+            if hm >= t:
+                self.zero_sent.add(t)
+        self.last_digest = now
+        self.told.update(new)
+        new.sort(key=lambda c: -(rows.get(c, (0, 0, 0))[2]))
+        allc = [c for c in self.trig if c not in self.decided]
+        m = Msg("📈 量價齊揚・盤中候選（還不是買點）", f"{now:%m/%d %H:%M}・新觸發 {len(new)} 檔・剩 {self.free} 格", accent="#F59E0B")
+        m.section("新觸發", f"{len(new)} 檔")
+        for c in new:
+            x = self.w[c]
+            px, _, amt = rows.get(c, (0, 0, 0))
+            chase = round(x["ref"] * (1 + CHASE), 2)
+            m.stock(x["name"], c, f"現價 {px:g}（{(px / x['ref'] - 1) * 100:+.1f}%）" if px else "現價不知道",
+                    f"{amt / 1e8:.1f} 億", up=True, sub=f"{self.trig[c]} 觸發；漲到 {chase:g}（+8.5%）且沒鎖漲停才追，會另外即時推")
+        old = [c for c in allc if c not in new]
+        if old:
+            m.line(f"先前觸發、還沒到追價點：{'、'.join(self.w[c]['name'] + c for c in old[:15])}{' 等' if len(old) > 15 else ''}（共 {len(old)} 檔）", color="#64748B")
+        m.note("⚠️ 候選，還不是買點：觸發後要第一次漲 ≥ 8.5% 且沒鎖漲停才追（即時推）；沒追到的 13:15 仍符合才收盤買（13:15 推）。只推播、不會下單")
+        self._push(m)
 
     def _confirm(self, rows, now):
         from line_flex import Msg
@@ -163,7 +207,7 @@ class ClimbWatch:
         m.section("收盤集合競價買進", f"{len(take)} 檔・剩 {self.free} 格")
         for amt, c, px in take:
             x = self.w[c]
-            m.plan(x["name"], c, "做多 1 格（本金 ÷ 10）", "13:25～13:30 收盤集合競價", f"限價 {x['limitUp']:g}（漲停價），現價 {px:g}",
+            m.plan(x["name"], c, "做多 1 格（本金 ÷ 10）", "13:25～13:30 收盤集合競價", f"{x['limitUp']:g}（漲停價），現價 {px:g}",
                    "收盤跌破 20 日線的隔天 09:00～09:30", "開盤市價（前一晚會推）", STOP_TXT,
                    why=f"累積成交 {amt / 1e8:.1f} 億；收盤若漲停就算沒買到")
             self.confirm.append({"code": c, "name": x["name"], "px": px, "amount": round(amt), "buy": True})
