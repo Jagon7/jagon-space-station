@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 OUT = DATA / "strategy" / "grouprb_paper.json"
 TPE = timezone(timedelta(hours=8))
-START = "2026-12-24"
+START = os.environ.get("GRB_START") or "2026-12-24"   # GRB_START 只給試跑（配 --dry-run）
 TARGET = 30
 
 
@@ -62,7 +62,7 @@ def main() -> int:
         mine = {(t["in"], t["code"]) for t in r.trades} | {(o["in"], o["code"]) for o in r.extra["open"]}
         want = set(ref)
         print(f"核對 2025 起進場：研究 {len(want)} 筆、我 {len(mine)} 筆；少 {sorted(want - mine)}；多 {sorted(mine - want)}")
-        if a.dry_run:
+        if a.dry_run and not os.environ.get("GRB_START"):
             return 0
     if last < START:
         print(f"資料只到 {last}，{START} 才開始記")
@@ -73,10 +73,15 @@ def main() -> int:
     mk = R.mkdd()
     tw = G["TW"]
     now = datetime.now(TPE).isoformat(timespec="minutes")
+    import build_margin
+    known = days
+    valid = (np.isfinite(G["C"]) & ~G["BAD"]).sum(axis=1)
     for t in range(t0, len(days)):
         d = days[t]
         if d in st["days"]:
             continue
+        nxt = build_margin.add_trading_days(DATA, d, 1, known)
+        nv, pv = int(valid[t]), int(valid[t - 1]) if t else 0
         js = np.flatnonzero(sig[t] & ~G["BAD"][t])
         if mk[t] > -R.V3["mk"]:
             why = f"大盤沒大跌：前一天加權離 250 日最高收盤 {mk[t] * 100:+.1f}%（要 ≤ −10%）"
@@ -87,11 +92,29 @@ def main() -> int:
         rows = sorted(({"code": G["codes"][j], "name": names.get(G["codes"][j], ""), "close": round(float(G["C"][t, j]), 2),
                         "valueYi": round(float(G["VAL"][t, j]) / 1e8, 2)} for j in js), key=lambda x: -x["valueYi"])
         st["days"][d] = {"recordedAt": now, "n": len(rows), "why": why, "rows": rows, "mkDD": round(float(mk[t]) * 100, 2),
-                         "twii": round(float(tw[t]), 2) if np.isfinite(tw[t]) else None}
+                         "twii": round(float(tw[t]), 2) if np.isfinite(tw[t]) else None, "validN": nv,
+                         "dataIncomplete": bool(pv and nv < 0.95 * pv),
+                         "late": now > f"{nxt}T13:25"}   # 晚於下一個交易日 13:25 才寫下 → 漏記，B 版不算
+    # 訊號一律用當天寫下的 rows（之後 Yahoo 修正還原價、營收也不改紀錄）
+    sigA, sigB = sig.copy(), sig.copy()
+    sigA[t0:], sigB[t0:] = False, False
+    gone = []
+    for d, x in st["days"].items():
+        if d < START:
+            continue
+        t = days.index(d) if d in days else None
+        for r in x["rows"]:
+            j = R.CI.get(r["code"])
+            if j is None or t is None:
+                gone.append({"date": d, "code": r["code"], "name": r.get("name", ""), "why": "Yahoo 清單沒有這檔（可能下市或停牌）"})
+                continue
+            sigA[t, j] = True
+            if not x.get("late"):
+                sigB[t, j] = True
     # 兩版紙上組合（用同一套 sim 從 START 起算；只用到當天為止的資料）
-    out = {}
-    for k, p in (("A_close_t", R.V3), ("B_close_t1", {**R.V3, "entry": "lag"})):
-        r = R.sim(p, sig=sig, start=START)
+    out, prev = {}, st.get("portfolio") or {}
+    for k, p, sg in (("A_close_t", R.V3, sigA), ("B_close_t1", {**R.V3, "entry": "lag"}, sigB)):
+        r = R.sim(p, sig=sg, start=START)
         tr = [t for t in r.trades if t["in"] >= START]
         tws = {d: tw[i] for i, d in enumerate(days)}
         for t in tr:
@@ -99,16 +122,28 @@ def main() -> int:
             t["twii"] = round((a1 / a0 - 1) * 100, 2) if a0 and a1 else None
             t["ret"] = round(t["ret"] * 100, 2)
         eq = r.eq
-        out[k] = {"trades": tr, "open": [o | {"ret": round(o["ret"] * 100, 2)} for o in r.extra["open"]], "miss": r.extra["miss"],
+        here = {t["code"] for t in tr} | {o["code"] for o in r.extra["open"]}
+        kept = [dict(o, gone="Yahoo 清單沒有這檔了，保留上次紀錄") for o in (prev.get(k) or {}).get("open", [])
+                if o["code"] not in R.CI and o["code"] not in here]
+        kept += [dict(o, gone="Yahoo 清單沒有這檔了，保留上次紀錄") for o in (prev.get(k) or {}).get("trades", [])
+                 if o["code"] not in R.CI and o["code"] not in here]
+        out[k] = {"gone": kept, "trades": tr, "open": [o | {"ret": round(o["ret"] * 100, 2)} for o in r.extra["open"]], "miss": r.extra["miss"],
                   "nav": [[d, round(v, 5)] for d, v in eq.items() if d >= START]}
     st["portfolio"] = out
-    closedB = len(out["B_close_t1"]["trades"])
+    st["gone"] = gone
+    st["noteTwii"] = "trades 的 twii＝進場日收盤到出場日收盤的加權報酬；個股是出場日開盤賣，兩者差半天"
+    closedB = len(out["B_close_t1"]["trades"])   # B 版不含漏記那天的買進
     st["summary"] = {"asof": last, "signals": sum(x["n"] for x in st["days"].values()), "closed": closedB,
                      "closedA": len(out["A_close_t"]["trades"]), "target": TARGET,
                      "note": f"B 版（t+1 收盤買）已出場 {closedB} 筆；滿 {TARGET} 筆轉回研究評估"}
     st["updatedAt"] = now
     print(json.dumps(st["summary"], ensure_ascii=False))
     print(f"{last}：{st['days'].get(last, {}).get('n')} 檔；{st['days'].get(last, {}).get('why')}")
+    if a.dry_run:
+        for d, x in st["days"].items():
+            print(d, x["n"], [r["code"] for r in x["rows"]], "有效", x["validN"], "不齊" if x["dataIncomplete"] else "", "漏記" if x["late"] else "")
+        for k, v in st["portfolio"].items():
+            print(k, "出場", [(t["code"], t["in"], t["out"], t["ret"]) for t in v["trades"]], "持有", [(o["code"], o["in"]) for o in v["open"]], v["miss"])
     if not a.dry_run:
         OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text(json.dumps(st, ensure_ascii=False, indent=1, default=float), encoding="utf-8")

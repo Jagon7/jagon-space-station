@@ -10,6 +10,10 @@ on:
         description: '和研究回測的 2025 起進場逐筆核對（只印、不存檔）'
         type: boolean
         default: false
+      test_start:
+        description: '試跑：從這天開始記（只印、不存檔），空白＝正式'
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -37,9 +41,9 @@ jobs:
         run: python3 -u scripts/fetch_otc_index.py
         continue-on-error: true
       - name: Paper tracking
-        run: TZ=Asia/Taipei python3 -u scripts/grouprb_paper.py ${{ inputs.check && '--check --dry-run' || '' }}
+        run: TZ=Asia/Taipei GRB_START="${{ inputs.test_start }}" python3 -u scripts/grouprb_paper.py ${{ (inputs.check || inputs.test_start != '') && '--check --dry-run' || '' }}
       - name: Save state
-        if: ${{ !inputs.check }}
+        if: ${{ !inputs.check && inputs.test_start == '' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
