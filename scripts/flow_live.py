@@ -310,6 +310,19 @@ def main():
             nh.set_ref({c: float(api.Contracts.Stocks[c].reference or 0) for c in nh.codes() if api.Contracts.Stocks[c] is not None})
         except Exception as e:  # noqa: BLE001
             log(f"大型低當沖比新高參考價讀取失敗：{e}")
+    climb = None
+    try:   # 量價齊揚（sw_climb_hybrid）：觀察名單用快照每 5 秒輪詢（名單最多 200 多檔，不占逐筆訂閱）
+        import climb_intraday
+        climb = climb_intraday.ClimbWatch.load(today.isoformat(), send=send, log=log)
+        if climb is not None:
+            ks = {c: api.Contracts.Stocks[c] for c in climb.codes()}
+            climb.set_ref({c: float(k.reference or 0) for c, k in ks.items() if k is not None},
+                          {c: float(k.limit_up or 0) for c, k in ks.items() if k is not None})
+            climb.run(api, ks)
+        else:
+            log("量價齊揚：沒有今天的觀察名單（data/strategy/climb_live.json）")
+    except Exception as e:  # noqa: BLE001
+        log(f"量價齊揚盤中監控沒啟動：{e}")
     try:   # 開盤前試撮判斷（恐慌開盤、連跌開低）：參考價、跌停價用永豐商品檔（除權息日也對）
         import preopen_live
         ref, ldn = {}, {}
@@ -378,6 +391,8 @@ def main():
     out.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     shutil.copy(out, DATA / "flow" / "latest.json")
     log(f"收盤：{out}")
+    if climb is not None and not climb_intraday.OUT.exists():
+        climb.save()
     if flow.pre is not None:   # 恐慌開盤、連跌開低的候選和結果 → data/strategy/preopen_journal.json（給網站）
         try:
             j = flow.pre.save_journal(doc["date"])
