@@ -108,7 +108,7 @@ function Detail({ r }: { r: Row }) {
           <ol className="list-decimal pl-5 text-xs text-[#c7d0dd] space-y-0.5">{r.opts.map((o, i) => <li key={i} className={o.includes("未測") ? "text-[#7c8aa0]" : ""}>{o}</li>)}</ol>
         </div>
       )}
-      {r.entry && <p className="text-xs text-[#f59e0b]"><b>放空時間（{r.entry.since} 起）：</b>{r.entry.text}</p>}
+      {r.entry && <p className="text-xs text-[#f59e0b]"><b>進出場時間（{r.entry.since} 起）：</b>{r.entry.text}</p>}
       {r.use && <p className="text-xs text-[#c7d0dd]"><b>怎麼應用：</b>{r.use}</p>}
 
       {!!r.history.length && (

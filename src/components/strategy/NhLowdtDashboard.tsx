@@ -72,7 +72,7 @@ export default function NhLowdtDashboard() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-xs">
                   <thead className="text-[#8b97ab]"><tr className="border-b border-[#243247]">
-                    {["股票", "進場日", "進場價", "停損價（−12%）", "到期日（第 20 天）", "最新價", "報酬", "第幾天"].map((h) => <th key={h} className="px-3 py-2 text-left font-normal">{h}</th>)}
+                    {["股票", "進場日", "進場價", "停損價（−12%）", "賣出日（第 21 天 09:00 開盤賣）", "最新價", "報酬", "第幾天"].map((h) => <th key={h} className="px-3 py-2 text-left font-normal">{h}</th>)}
                   </tr></thead>
                   <tbody>{data.pos.map((p) => (
                     <tr key={`${p.code}-${p.entryDate}`} className="border-b border-[#1a2436]">
