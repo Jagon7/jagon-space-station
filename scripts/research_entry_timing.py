@@ -256,7 +256,7 @@ def unit(orders, cap, cost_mult=1.0, stop=None, start=None):
            "why": e["why"], "eid": k} for k, e in ev.items() if e["done"]]
     tr.sort(key=lambda x: x["in"])
     r = Result(pnl={DAYS[t]: pnl.get(t, 0.0) for t in range(t0, T)}, capital=float(cap), trades=tr, expo={DAYS[t]: conc.get(t, 0) / cap for t in range(t0, T)})
-    r.extra["maxConc"] = max(conc.values())
+    r.extra["maxConc"] = max(conc.values(), default=0)
     r.extra["open"] = [{"code": "+".join(G["codes"][j] for j in dict.fromkeys(e["js"])), "in": DAYS[e["in"]], "ret": e["r"] / e["w"]} for e in ev.values() if not e["done"]]
     return r
 
@@ -572,7 +572,7 @@ def preclose(lab, sigf, H, sim, stop, cur, names, M1, thr=None):
     RES[lab + "_1315"] = out
 
 
-def newhigh_signal(dec=None):
+def newhigh_signal(dec=None, cands=None):
     """創新高動能的買點日 b（規則和 research_scorecard.newhigh_trades 相同）；dec(t, j)＝判斷當下看到的還原價（None＝用收盤）"""
     import research_new_high as nh
     import research_revtime as RT
@@ -602,7 +602,7 @@ def newhigh_signal(dec=None):
     months = sorted(rev)
 
     def accel(c, day):
-        lm = RT.latest_known(day, dl, decide_close=True)
+        lm = RT.latest_known(day, dl, decide_close=dec is None)   # 盤中判斷：截止日當天還不算知道
         ks = [k for k in months if k <= lm][-4:]
         if not ks or ks[-1] != lm:
             return None
@@ -629,6 +629,12 @@ def newhigh_signal(dec=None):
                 if x >= len(cl) or x in f["bad"]:
                     break
                 t = G["di"].get(d[x])
+                if cands is not None:                            # 盤中可能成立的日子：當天最高有碰到前高（不看收盤結果）
+                    if t is not None and f["h"][x] >= prior:
+                        cands.add((t, CI[c]))
+                    if cl[x] < prior:
+                        break
+                    continue
                 p = cl[x]
                 if dec is not None and t is not None:
                     p = cl[x] * dec(t, CI[c])
@@ -1080,6 +1086,122 @@ def charts():
         plt.close(fig)
 
 
+def lowdt_pre():
+    """大型低當沖比新高：前一晚就知道的條件（20 日均成交、股價、前一天當沖比）；回傳 (名單, 前一天當沖比)"""
+    from research_phenomena import dt_ratio
+    R1 = lag(dt_ratio())
+    with np.errstate(invalid="ignore"):
+        return b(F["val20p"] >= 1e9) & N.liquid(True) & ~BAD & b(R1 < .2), R1
+
+
+def candidates(d0="2020-03-02"):
+    """盤中有機會成立的（日, 股）：只看當天最高有沒有碰到前高，不看收盤結果，避免用收盤挑樣本"""
+    nh = set()
+    newhigh_signal(cands=nh)
+    pre, _ = lowdt_pre()
+    with np.errstate(invalid="ignore"):
+        lo = pre & b(G["H"] * K >= F["hi60"] - 1e-9)
+    t0 = next(i for i, d in enumerate(DAYS) if d >= d0)
+    return {x for x in nh if x[0] >= t0}, {(int(t), int(j)) for t, j in zip(*np.nonzero(lo)) if t >= t0}
+
+
+def need():
+    """要補抓的 1 分 K 清單 → data/research/entry_timing/need_1m.json"""
+    nh, lo = candidates()
+    OUTD.mkdir(parents=True, exist_ok=True)
+    ks = sorted(nh, reverse=True) + sorted(lo - nh, reverse=True)
+    out = [[DAYS[t], G["codes"][j], round(float(C[t - 1, j]), 2)] for t, j in ks if np.isfinite(C[t - 1, j])]
+    (OUTD / "need_1m.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
+    print("候選：創新高動能", len(nh), "大型低當沖比新高", len(lo), "清單", len(out))
+
+
+def real_1m(M1):
+    """只用真實 1 分 K：同一批股票、同一段期間，當天收盤買 vs 隔天開盤買，都在到期隔天開盤賣"""
+    nh, lo = candidates()
+    i15 = MARKS.index(254)
+    px = {k: v[i15] / C[k] for k, v in M1.items() if np.isfinite(v[i15])}
+    q = np.full((T, S), np.nan)
+    for k, v in px.items():
+        q[k] = v
+    pre, R1 = lowdt_pre()
+    # 沒有 1 分 K → 比較不成立 → 不買（兩版都不算），不用抽樣補
+    s15 = {"newHigh": newhigh_signal(lambda t, j: q[t, j]) & np.isfinite(q)}
+    with np.errstate(invalid="ignore"):
+        s15["nhLowdt"] = pre & b(A * q >= F["hi60"] - 1e-9)
+        sc = {"newHigh": None, "nhLowdt": -np.nan_to_num(R1, nan=1.0)}
+        cl = {"newHigh": newhigh_signal(), "nhLowdt": pre & b(A >= F["hi60"] - 1e-9)}
+    start, out = "2020-03-02", {}
+    cst = costs.cost("stock_swing")
+    for lab, cand, H, stop, sim in (("newHigh", nh, 11, None, lambda o: unit(o, 11, start=start)), ("nhLowdt", lo, 20, .12, lambda o: port(o, 10, stop=.12, start=start))):
+        have = {k for k in cand if k in px}
+        yr = defaultdict(lambda: [0, 0])
+        for k in cand:
+            yr[DAYS[k[0]][:4]][0] += 1
+            yr[DAYS[k[0]][:4]][1] += k in have
+        p0 = [x for x in pts(s15[lab], sc[lab]) if (x[0], x[1]) in have]
+        o_same, o_open = sig_orders(p0, H, "same", "next", start=start), sig_orders(p0, H, "open", "next", start=start)
+        both = {x["eid"] for x in o_same} & {x["eid"] for x in o_open}
+        r = {"候選": len(cand), "有1分K": len(have), "各年涵蓋": {y: v for y, v in sorted(yr.items())}, "訊號": len(p0), "當天收盤買得到": len(o_same), "隔天開盤買得到": len(o_open), "兩種都買得到": len(both)}
+        z = {"當天收盤買": o_same, "隔天開盤買": o_open, "13:15 馬上買": [{**x, "px": x["px"] * q[x["t"], x["j"]]} for x in o_same]}
+        r["組合"] = {nm: st(sim(o)) for nm, o in z.items()}
+        r["組合（兩種都買得到的）"] = {nm: st(sim([x for x in o if x["eid"] in both])) for nm, o in z.items()}
+        r["新減舊"] = bdiff(sim(o_open), sim(o_same))
+        r["新減舊（兩種都買得到的）"] = bdiff(sim([x for x in o_open if x["eid"] in both]), sim([x for x in o_same if x["eid"] in both]))
+        ret = {}
+        for nm, o in z.items():
+            for x in o:
+                path, _, done = leg(x, stop)
+                if done and x["eid"] in both:
+                    ret.setdefault(x["eid"], {})[nm] = (path[-1][1] - cst) * 100
+        ks = [k for k, v in ret.items() if len(v) == 3]
+
+        def pack(kk):
+            d = [ret[k]["當天收盤買"] - ret[k]["隔天開盤買"] for k in kk]
+            return {"n": len(kk), **{nm: float(np.mean([ret[k][nm] for k in kk])) if kk else None for nm in z}, "差": float(np.mean(d)) if kk else None,
+                    "t": tstat(d, [k[0] for k in kk]).get("t"), "較好%": float(np.mean([x > 0 for x in d]) * 100) if kk else None}
+        r["同筆比較"] = {"全部": pack(ks), "2020～2022": pack([k for k in ks if DAYS[k[0]] < "2023"]), "2023 起": pack([k for k in ks if DAYS[k[0]] >= "2023"]),
+                     "收盤仍符合": pack([k for k in ks if cl[lab][k]]), "收盤後不符合": pack([k for k in ks if not cl[lab][k]])}
+        miss = [k for k in have if cl[lab][k] and not s15[lab][k]]
+        r["13:15 對收盤"] = {"相同": sum(bool(cl[lab][x[0], x[1]]) for x in p0), "收盤後不符合": sum(not cl[lab][x[0], x[1]] for x in p0), "漏掉": len(miss)}
+        out[lab] = r
+        save_trades(lab, "真實1分K_當天收盤買", sim(o_same), NAMES)
+        save_trades(lab, "真實1分K_隔天開盤買", sim(o_open), NAMES)
+        print(lab, json.dumps({k: v for k, v in r.items() if not k.startswith("組合")}, ensure_ascii=False, default=float), flush=True)
+        for nm, v in r["組合"].items():
+            print("  ", nm, {k: v[k] for k in ("夏普", "年化", "DD", "n", "每筆", "勝率")}, flush=True)
+    RES["真實1分K"] = out
+
+
+NAMES: dict = {}
+
+
+def recheck():
+    """修正 13:15 版的營收截止日前視後重跑，並加真實 1 分 K 檢查；其他結果沿用 result.json"""
+    from bt.report import _names
+    import research_nh_lowdt as NL
+    NAMES.update(_names())
+    RES.update(json.loads((OUTD / "result.json").read_text()))
+    CURVES.update(json.loads(gzip.decompress((OUTD / "curves.json.gz").read_bytes())))
+    M1 = load_1m()
+    RES["資料"]["1分K股日"] = len(M1)
+    sg = G["SIG_NH"] = newhigh_signal()
+    real_1m(M1)
+    u = lambda o, cost_mult=1.0, stop=None: unit(o, 11, cost_mult, stop)  # noqa: E731
+    preclose("newHigh", lambda q, _: pts(newhigh_signal(lambda t, j: q[t, j])), 11, u, None, u(sig_orders(pts(sg), 11)), NAMES, M1)
+    s2, sc2 = NL.signal(NL.SPEC.params)
+    pre = b(F["val20p"] >= 1e9) & N.liquid(True) & ~BAD
+    R1 = lag(NL.PH.dt_ratio())
+
+    def low_sig(q, thr):
+        with np.errstate(invalid="ignore"):
+            return pts(b((A * q >= F["hi60"] - 1e-9) & (R1 < thr)) & pre, -np.nan_to_num(R1, nan=1.0))
+    w = lambda o, cost_mult=1.0, stop=None: port(o, 10, cost_mult, stop)  # noqa: E731
+    preclose("nhLowdt", low_sig, 20, w, .12, w(sig_orders(pts(s2, sc2), 20, start="2014-01-06"), stop=.12), NAMES, M1, thr=.2)
+    same_close(M1)
+    (OUTD / "result.json").write_text(json.dumps(RES, ensure_ascii=False, default=float, indent=1), encoding="utf-8")
+    (OUTD / "curves.json.gz").write_bytes(gzip.compress(json.dumps(CURVES, ensure_ascii=False, separators=(",", ":")).encode()))
+
+
 def sellonly():
     """建議版（隔天開盤買、到期隔天開盤賣）直接測 10 個優化點、隨機對照、逐筆明細；補進既有 result.json 的 <策略>_sell"""
     from bt.report import _names
@@ -1241,4 +1363,4 @@ def report():
 
 
 if __name__ == "__main__":
-    {"charts": charts, "report": report, "sellonly": sellonly}.get(" ".join(sys.argv[1:]), calc)()
+    {"charts": charts, "report": report, "sellonly": sellonly, "need": need, "recheck": recheck}.get(" ".join(sys.argv[1:]), calc)()
