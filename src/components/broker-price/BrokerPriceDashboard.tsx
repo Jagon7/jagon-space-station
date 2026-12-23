@@ -190,7 +190,7 @@ export default function BrokerPriceDashboard() {
                     <p className="px-3 py-1.5 text-[10px] text-[#7c8aa0]">{day ? "開高低收取站內當天日 K。" : "站內沒有當天日 K，只標 CSV 裡的最高、最低成交價。"}</p>
                   </section>
                   {/^[0-9A-Z]{4,6}$/.test(p.code) && <section className={box}><KChart code={p.code} date={p.date} /></section>}
-                  {selRow && <section className={box}><BranchHistory code={p.code} branchName={selRow.n} upto={p.date} /></section>}
+                  {selRow && <section className={box}><BranchHistory code={p.code} branchCode={selRow.b} branchName={selRow.n} upto={p.date} /></section>}
                 </div>
               </div>
             </>
