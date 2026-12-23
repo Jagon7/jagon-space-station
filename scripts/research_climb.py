@@ -765,6 +765,18 @@ def hybrid():
             res["組合_抽樣"][nm] = {q: [float(np.percentile([y[q] for y in z], c)) for c in (0, 50, 100)] for q in ("sharpe", "ann", "mdd")}
             res["組合_抽樣"][nm]["sharpes"] = [y["sharpe"] for y in z]
         print(nm, {a: round(v or 0, 2) for a, v in res["組合"][nm].items()}, {a: round(v, 2) for a, v in res["每筆"][nm].items()}, flush=True)
+    # 代表版（+8.5%）：權益曲線、回撤、逐年報酬、持股明細
+    from bt import report as RP
+    nm = "混合 +8.5%"
+    r, o = port(nm, ent[nm]), port("隔天開盤買", ent["隔天開盤買"])
+    cv = {"隔天開盤買（同一批股票）": o.eq, **{k: {d: x for d, x in c.items() if d >= "2020-03-02"} for k, c in bench().items() if "0050" in k}}
+    yr = lambda e: {y: (e[max(d for d in e if d[:4] == y)] / e.get(max((d for d in e if d[:4] < y), default=""), e[min(e)]) - 1) * 100 for y in sorted({d[:4] for d in e})}  # noqa: E731
+    late = [x["ret"] * 100 for x in r.trades if x["in"] >= "2026-06-01"]
+    res["代表版"] = {"名稱": nm, "目前持股": r.extra["open"], "逐年": {"混合": yr(r.eq), **{k: yr(c) for k, c in cv.items()}},
+                  "對照": {k: stats(Result(eq=c, trades=[])) for k, c in cv.items()}, "2026-06起": {"n": len(late), "avg": float(np.mean(late or [0])), "win": float(np.mean([x > 0 for x in late or [0]]) * 100)},
+                  "最長持有": max(x["hold"] for x in r.trades)}
+    V.LAST_CURVE["sw_climb_hybrid"] = {"rets": r.rets(), "trades": r.trades, "open": r.extra["open"], "extra_curves": cv}
+    RP.charts({"spec": {"id": "sw_climb_hybrid", "name": "量價階梯・混合進場（+8.5% 追）", "is_end": "2023-06-30", "split_label": " 後段 →"}})
     (OUTD / "hybrid.json").write_text(json.dumps(res, ensure_ascii=False, default=float, indent=1), encoding="utf-8")
 
 
