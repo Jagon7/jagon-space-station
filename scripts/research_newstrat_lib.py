@@ -209,7 +209,9 @@ def sw_sim(sig: np.ndarray, score: np.ndarray, H: int = 5, N: int = 10, cost_mul
             nav = cash + sum(p["val"] for p in pos.values())
             eq[days[t]] = nav
             expo[days[t]] = (nav - cash) / nav if nav > 0 else 0
-    return Result(eq=eq, trades=trades, expo=expo)
+    # 目前持股（最後一天還沒出場的；ret＝未實現、只扣了買進成本）
+    opened = [{"code": G["codes"][j], "in": days[p.get("tin", p["t"])], "ret": float(p["val"] / p["amt"] - 1)} for j, p in pos.items()]
+    return Result(eq=eq, trades=trades, expo=expo, extra={"open": opened})
 
 
 def quick(res: Result, label: str = ""):
@@ -219,8 +221,8 @@ def quick(res: Result, label: str = ""):
     b = V.metrics(res, "2020-01-01") or {}
     t = m.get("trades") or {}
     ann = V.annual(m)
-    print(f"{label:32s} 年化 {ann if ann is not None else float('nan'):+6.1f}% 夏普 {m.get('sharpe', 0):5.2f} DD {m.get('mdd', 0):6.1f}% "
-          f"n {t.get('n', 0):5d} 每筆 {t.get('avg', 0):+.2f}% 勝 {t.get('win', 0):.0f}% | ≤2019 {a.get('sharpe', 0):.2f} / 2020+ {b.get('sharpe', 0):.2f}",
+    print(f"{label:32s} 年化 {ann if ann is not None else float('nan'):+6.1f}% 夏普 {m.get('sharpe') or 0:5.2f} DD {m.get('mdd') or 0:6.1f}% "
+          f"n {t.get('n', 0):5d} 每筆 {t.get('avg', 0):+.2f}% 勝 {t.get('win', 0):.0f}% | ≤2019 {a.get('sharpe') or 0:.2f} / 2020+ {b.get('sharpe') or 0:.2f}",
           flush=True)
     return m
 
