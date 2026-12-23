@@ -993,6 +993,15 @@ def short_variants():
     return v
 
 
+def near_variants():
+    """2026-12-23 使用者第二輪：「一季新高、一月新高、一年新高的 N%」。N%＝股價在一年高點 N% 以內就算，不要求短天期新高。先寫死 3 個"""
+    return {f"F 離一年高 {x * 100:g}% 內（不要求新高）": {"bo": 0, "near": x} for x in (0.05, 0.1, 0.2)}
+
+
+def all_variants():
+    return {**short_variants(), **near_variants()}
+
+
 def short_sig(ch):
     q = {k: x for k, x in ch.items() if k not in ("staged", "union")}
     sg = signal({**FINAL, **q})
@@ -1029,7 +1038,7 @@ def early(sg, sb, win=60):
             "全部平均早幾天": float(L.sum() / max(1, have)), "提早的平均便宜%": float(np.nanmean(Q[e])) if e.any() else 0, "60 天內沒等到一年新高%": miss / max(1, n) * 100}
 
 
-def short():
+def short(variants=None, out="short.json"):
     """日線版掃描（隔天開盤買）。挑選只看 2012-06～2019-12（12 次抽樣的夏普中位），2020 起只報告 → short.json"""
     F, X = N.feats(), feats()
     T, S = G["A"].shape
@@ -1061,7 +1070,7 @@ def short():
         m = s20 & b((gap >= a) & (gap < z))
         e = ev_stats(m)
         res["離一年高分組"][lab] = {"每筆": per(m), "超額20天": {k: [e[k].get("o20", {}).get("ex"), e[k].get("o20", {}).get("t")] for k in ("IS", "OOS")}, "20天內漲30%": {k: e[k].get("pump") for k in ("IS", "OOS")}}
-    for nm, ch in short_variants().items():
+    for nm, ch in (variants or short_variants()).items():
         sg = short_sig(ch)
         add = hi1y if ch.get("staged") else None
         z = [tri(sim(FINAL, sig=sg & k, add=add)) for k in masks]
@@ -1073,28 +1082,32 @@ def short():
         have |= set(json.loads(gzip.decompress(f.read_bytes())))
     t0 = next(i for i, d in enumerate(G["days"]) if d >= "2020-03-02")
     res["缺1分K"] = {}
-    for nm, ch in short_variants().items():
+    for nm, ch in (variants or short_variants()).items():
         q, _, _ = need_mask({**FINAL, **{k: x for k, x in ch.items() if k not in ("staged", "union")}})
         ks = [(int(t), int(j)) for t, j in zip(*np.nonzero(q)) if t >= t0]
         res["缺1分K"][nm] = [len(ks), sum(f"{G['days'][t]}|{G['codes'][j]}" not in have for t, j in ks)]
-    (OUTD / "short.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+    (OUTD / out).write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
 
 # 只看 2012～2019 抽樣中位挑出來的（short.json）：B 類最高、C 類最高、D 類最高；另放 A 120 日新高直接回答「換短一點」
 PICK = ("A 120 日新高", "B 60 日新高＋離一年高 5% 內", "C 60 日新高＋離一年高 10% 內先買一半，過一年高補一半", "D 60 日新高或一年新高，各算一次訊號")
 
 
+# 第二輪：使用者點名的 5 個，全部跑、不挑
+PICK2 = ("A 20 日新高", "A 60 日新高", *near_variants())
+
+
 def _p(ch):
     return {**FINAL, **{k: x for k, x in ch.items() if k not in ("staged", "union")}}
 
 
-def short_need():
-    """四個入選組合還缺的 1 分 K 清單 → intraday_need_climb.json"""
+def short_need(names=PICK):
+    """入選組合還缺的 1 分 K 清單 → intraday_need_climb.json"""
     have, need = set(), {}
     for f in (N.P.DATA / "research" / "intraday_1m").glob("*.json.gz"):
         have |= set(json.loads(gzip.decompress(f.read_bytes())))
-    for nm in PICK:
-        q, _, _ = need_mask(_p(short_variants()[nm]))
+    for nm in names:
+        q, _, _ = need_mask(_p(all_variants()[nm]))
         for t, j in zip(*np.nonzero(q)):
             d, c = G["days"][t], G["codes"][j]
             if d >= "2020-03-02" and f"{d}|{c}" not in have:
@@ -1137,7 +1150,39 @@ def lead(es, eb, win=60):
     return {**o, **{k: {"n": len(v), "avg": float(np.mean(v)) if v else None, "win": float(np.mean([a > 0 for a in v]) * 100) if v else None} for k, v in g.items()}}
 
 
-def short_live():
+def extra_live(X, p, ent, e0, r, r0, ch, add):
+    """實務檢查：追價晚 5 分鐘、比現行多出來的訊號、月報酬差、容量、集中度、最長回撤"""
+    F, T = N.feats(), len(G["A"])
+    ex, cst, x = exit_px(), costs.cost("stock_swing"), 0.085
+    X5 = {k: {**e, x: (e[x, 5][0], e[x, 5][1], e[x, 5][1], e[x, 5][2])} if (x, 5) in e and not e[x][3] else e for k, e in X.items()}
+    e5, _ = live_entries(X5, p=p)
+    if ch.get("union"):
+        e5 = {**e0, **e5}
+    z = np.array([(ex(*k) / v[0] - 1 - cst) * 100 for k, v in ent.items() if k not in e0 and k[0] + 2 < T], float)
+    z = z[np.isfinite(z)]
+
+    def month(q):
+        m = {}
+        for d in sorted(q.eq):
+            m[d[:7]] = q.eq[d]
+        v = np.array([m[k] for k in sorted(m)])
+        return v[1:] / v[:-1] - 1
+    dm = (month(r) - month(r0)) * 100
+    se = dm.std(ddof=1) / np.sqrt(len(dm)) if len(dm) > 1 else 0
+    v20 = [F["val20"][k] / 1e8 for k in ent if np.isfinite(F["val20"][k])]
+    rt = np.sort([y["ret"] for y in r.trades])[::-1]
+    pk, d0, w = 0.0, None, (0, "", "")
+    for n, d in enumerate(sorted(r.eq)):
+        if r.eq[d] >= pk:
+            pk, d0 = r.eq[d], (n, d)
+        elif n - d0[0] > w[0]:
+            w = (n - d0[0], d0[1], d)
+    return {"晚5分鐘": stats(live_port(e5, add=add)), "比現行多的訊號": {"n": len(z), "avg": float(z.mean()) if len(z) else None, "win": float((z > 0).mean() * 100) if len(z) else None},
+            "月報酬差": {"月數": len(dm), "平均%": float(dm.mean()), "t": float(dm.mean() / se) if se > 0 else 0.0}, "20日均成交億_p10_50": [float(np.percentile(v20, q)) for q in (10, 50)],
+            "前20筆占獲利%": float(rt[:20].sum() / rt.sum() * 100), "單筆最差%": float(rt[-1] * 100), "最長回撤": w}
+
+
+def short_live(names=PICK, out="short_live.json", charts=((PICK[1], "sw_climb_short_b"), (PICK[2], "sw_climb_short_c"), (PICK[3], "sw_climb_short_d"))):
     """入選組合用上線版（+8.5% 追、13:15 確認、1 分 K）驗證，2020-03 起 → short_live.json、圖、持股明細"""
     import re
     from bt import report as RP
@@ -1151,8 +1196,8 @@ def short_live():
     grp = {n: {c for g in ind.values() for x in g["leaves"].values() if re.search(p, x["name"]) for c in x["codes"]} for n, p in THEMES.items()}
     ex, cst = exit_px(), costs.cost("stock_swing")
     res, base, curves = {"asOf": G["days"][-1], "rows": {}}, None, {}
-    for nm in ("A 一年新高（現行）",) + PICK:
-        ch = short_variants()[nm]
+    for nm in ("A 一年新高（現行）", *names):
+        ch = all_variants()[nm]
         p = _p(ch)
         X = X0 if not ch else hybrid_bars(p=p)
         ent, _ = live_entries(X, p=p)
@@ -1191,14 +1236,15 @@ def short_live():
                            "類股近60天進場": {g: [len([1 for t, j in ent if t >= t60 and G["codes"][j] in cs]), sorted({G["codes"][j] for t, j in ent if t >= t60 and G["codes"][j] in cs})] for g, cs in grp.items()},
                            "目前持股": r.extra["open"], "最長持有": max(x["hold"] for x in r.trades)}
         curves[nm] = r
+        res["rows"][nm].update(extra_live(X, p, ent, e0, r, curves["A 一年新高（現行）"], ch, add))
         print(nm, {k: res["rows"][nm][k] for k in ("1分K可用", "1分K應有", "可進場", "前段夏普", "後段夏普", "配對贏現行", "配對差中位")}, res["rows"][nm]["抽樣"], flush=True)
     b0 = curves["A 一年新高（現行）"]
     bc = {k: {d: x for d, x in c.items() if d >= "2020-03-02"} for k, c in bench().items() if "0050" in k}
-    for nm, sid in ((PICK[1], "sw_climb_short_b"), (PICK[2], "sw_climb_short_c"), (PICK[3], "sw_climb_short_d")):
+    for nm, sid in charts:
         r = curves[nm]
         V.LAST_CURVE[sid] = {"rets": r.rets(), "trades": r.trades, "open": r.extra["open"], "extra_curves": {"現行一年新高（上線版）": b0.eq, **bc}}
         RP.charts({"spec": {"id": sid, "name": nm[2:28], "is_end": "2023-06-30", "split_label": " 後段 →"}})
-    (OUTD / "short_live.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+    (OUTD / out).write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
 
 BENCH: dict = {}
@@ -1393,4 +1439,6 @@ def report():
 if __name__ == "__main__":
     {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report, "hybrid": hybrid,
      "live": live, "volx": volx, "why": why, "short": short, "short_need": short_need, "short_live": short_live,
+     "near": lambda: (short(near_variants(), "near.json"), short_need(PICK2)),
+     "near_live": lambda: short_live(PICK + PICK2, "near_live.json", (("F 離一年高 10% 內（不要求新高）", "sw_climb_near10"), ("A 60 日新高", "sw_climb_hi60"), ("A 20 日新高", "sw_climb_hi20"))),
      "luck": lambda: (OUTD / "luck.json").write_text(json.dumps(luck(FINAL), ensure_ascii=False), encoding="utf-8")}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
