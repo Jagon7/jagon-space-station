@@ -1,0 +1,36 @@
+{
+ "guid": "819a663c-e784-4af7-9bcb-0f4d80cc5a6b",
+ "ep": "EP725",
+ "title": "EP725 | 🍰",
+ "date": "2026-12-23",
+ "time": "15:30",
+ "minutes": 51,
+ "link": "https://player.soundon.fm/p/954689a5-3096-43a4-a80b-7810b219cef3/episodes/819a663c-e784-4af7-9bcb-0f4d80cc5a6b",
+ "summary": {
+  "headline": "AI 整理沒有可用的額度，先列出本集提到的個股與原話片段",
+  "stocks": [
+   {
+    "name": "Google",
+    "code": "GOOGL",
+    "market": "美股",
+    "stance": "提到 5 次",
+    "why": "「…帝,他覺得他自己最厲害,那可是很好笑的是當年,可能Google Transformation,或是他其他的前面AI的先前先輩,你知道MFRA…」"
+   },
+   {
+    "name": "台積電",
+    "code": "2330",
+    "market": "台股",
+    "stance": "提到 2 次",
+    "why": "「…沒有辦法,這一定要這樣。就連類似說,你不一定要喜歡台積電,可是在半導體來講的時候,你手上沒有台積電,你本身就是會錯失掉蠻多的,在我看你是be…」"
+   },
+   {
+    "name": "AES",
+    "code": "6781",
+    "market": "台股",
+    "stance": "提到 2 次",
+    "why": "「…只要換到WiFi 7、WiFi 8,那它裡面自然的AES256,但它不是很嚴格的,就NIST定義的那種PQC,以後量子非對稱加密,但它算是可…」"
+   }
+  ],
+  "by": "關鍵字比對"
+ }
+}
