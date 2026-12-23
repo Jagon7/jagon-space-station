@@ -3,7 +3,7 @@
 研究用：上市＋上櫃個股日線（Yahoo，2011 起），含還原權息收盤
 代號清單：data/daily 最新一天的上市（.TW）＋上櫃（.TWO）個股（4 碼、不含 0 開頭的 ETF）→ 只有現在還掛牌的（下市股缺，有存活者偏差）
 存 data/research/yahoo_adj/<代號>.json：{"code","mkt"(0 上市/1 上櫃),"d": [[日期, 開, 高, 低, 收, 量(股), 還原收盤], ...]}
-已抓過且到最近一週的不重抓；用法：python scripts/fetch_yahoo_adj.py（YAHOO_PERIOD1＝起始 unix 秒數，預設 2011 年；YAHOO_MAX_AGE＝資料最後一天距今幾天內就不重抓，預設 7）
+已抓過且到最近一週的不重抓；YAHOO_CODES＝逗號分隔只抓這些；用法：python scripts/fetch_yahoo_adj.py（YAHOO_PERIOD1＝起始 unix 秒數，預設 2011 年；YAHOO_MAX_AGE＝資料最後一天距今幾天內就不重抓，預設 7）
 """
 from __future__ import annotations
 
@@ -62,6 +62,9 @@ def main():
     f = sorted(x for x in glob.glob(str(DATA / "daily" / "20*.json")))[-1]
     q = json.loads(Path(f).read_text(encoding="utf-8"))["q"]
     codes = sorted((c, v[1]) for c, v in q.items() if len(c) == 4 and c.isdigit() and c[0] != "0")
+    only = {x for x in (os.environ.get("YAHOO_CODES") or "").split(",") if x}   # 只補這些代號（量價齊揚／動能快取缺的）
+    if only:
+        codes = [x for x in codes if x[0] in only]
     print(f"{len(codes)} 檔（{Path(f).stem}）", flush=True)
     fails = []
     with ThreadPoolExecutor(4) as ex:

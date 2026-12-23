@@ -94,7 +94,7 @@ def series(days: list[tuple[str, dict]], keep: int = KEEP) -> dict:
     ydir = DATA / "research" / "yahoo_adj"
     use_y = ydir.exists() and any(ydir.glob("*.json"))
     cache = {}
-    if not use_y and CACHE.exists():
+    if CACHE.exists():
         try:
             cache = json.loads(gzip.decompress(CACHE.read_bytes()))
         except (OSError, ValueError):
@@ -103,7 +103,7 @@ def series(days: list[tuple[str, dict]], keep: int = KEEP) -> dict:
     out = {}
     for c in codes:
         base = []
-        if use_y:
+        if use_y and (ydir / f"{c}.json").exists():
             j = _load(ydir / f"{c}.json", {}) or {}
             base = [(r[0], r[6], r[4] * (r[5] or 0)) for r in j.get("d", []) if all(r[1:5]) and r[6] and r[0] < d0][-keep:]
         elif c in cache:
@@ -124,9 +124,11 @@ def series(days: list[tuple[str, dict]], keep: int = KEEP) -> dict:
                 lvl = lvl * close / prev
             s.append((d, lvl, v[8] or 0))
         out[c] = s[-keep:]
+    # 今天沒成交的股票也要留在快取（以前只存今天有行情的 → 某天沒成交就永遠消失，2026-12-23 修）
+    keepc = {c: [tuple(r) for r in v] for c, v in cache.items() if c not in out and v and v[-1][0] >= days[max(0, len(days) - 60)][0]}
     try:
         CACHE.parent.mkdir(parents=True, exist_ok=True)
-        CACHE.write_bytes(gzip.compress(json.dumps({c: [[d, round(a, 4), round(v)] for d, a, v in s] for c, s in out.items()},
+        CACHE.write_bytes(gzip.compress(json.dumps({c: [[d, round(a, 4), round(v)] for d, a, v in s] for c, s in {**keepc, **out}.items()},
                                                    separators=(",", ":")).encode()))
     except OSError:
         pass
@@ -416,7 +418,16 @@ def main():
     ap.add_argument("--no-push", action="store_true")
     ap.add_argument("--start", help="從這天開始重播（覆蓋狀態，配合 --dry-run 檢查）")
     ap.add_argument("--until", help="重播到這天為止（配合 --start --dry-run）")
+    ap.add_argument("--missing", action="store_true", help="印出快取缺的代號（逗號分隔，給 fetch_yahoo_adj.py 補）")
     a = ap.parse_args()
+    if a.missing:
+        try:
+            have = set(json.loads(gzip.decompress(CACHE.read_bytes())))
+        except (OSError, ValueError):
+            have = set()
+        d = dailies()[-1][1]["q"]
+        print(",".join(sorted(c for c in d if len(c) == 4 and c.isdigit() and c[0] != "0" and c not in have)))
+        return 0
     days = dailies()
     if a.until:
         days = [x for x in days if x[0] <= a.until]
