@@ -11,7 +11,8 @@ type BtTr = { code: string; name: string; in: string; out: string; days: number;
 type Data = {
   ready: boolean; asof: string | null; next: string | null; updatedAt: string | null; params: Record<string, unknown> | null;
   watch: Watch[]; intraday: Intra[]; cand: Cand[]; pos: Pos[]; trades: Trade[];
-  bt: { name: string; verdict: string; sharpe: number | null; oosSharpe: number | null; ann: number | null; mdd: number | null; n: number | null; live: string | null } | null;
+  bt: { name: string; verdict: string; sharpe: number | null; oosSharpe: number | null; ann: number | null; mdd: number | null; n: number | null; live: string | null;
+    from?: string | null; sharpeMedian?: number | null; annMedian?: number | null; mddMedian?: number | null; mddWorst?: number | null; annTo2025?: number | null } | null;
   btTrades: { n: number; from: string; to: string; avg: number; med: number; win: number; daysAvg: number; daysMed: number; daysMax: number; byYear: [string, number, number][] } | null;
   btRecent: BtTr[];
 };
@@ -45,21 +46,22 @@ export default function ClimbDashboard() {
         <div className="mb-1 text-sm font-semibold text-white">怎麼做（混合進場）</div>
         <ul className="list-disc space-y-1 pl-5">
           <li>條件：連 2 天以上收漲而且量一天比一天大、今天量 ≥ 起漲前 20 日均量 3 倍、股價過一年（250 日）新高；成交 ≥ 5,000 萬、股價 ≥ 10 元。</li>
-          <li><b className="text-[#f59e0b]">盤中漲到 +8.5%、還沒鎖漲停 → 馬上追</b>（Telegram 即時推；已鎖漲停就買不到、不追）。</li>
-          <li>其他符合的：<b className="text-slate-200">等收盤仍符合條件才在收盤買</b>。</li>
+          <li>前一晚列觀察名單；盤中量和價都過門檻（成交 ≥ 5,000 萬）算觸發，先不買。</li>
+          <li><b className="text-[#f59e0b]">觸發後漲到 +8.5%、還沒鎖漲停 → 馬上追</b>（13:20 前，限價掛漲停價；Telegram 即時推；已鎖漲停不追，晚超過 5 分鐘標補發不要追）。</li>
+          <li>其他的：<b className="text-slate-200">13:15 仍符合條件、還沒漲停，就掛收盤集合競價買</b>（13:25～13:30，限價掛漲停價；空格依 13:15 累積成交金額大到小）。</li>
           <li>出場：收盤跌破 20 日線 → 隔天開盤賣；最多抱 60 天。不另設固定停損，跌破 20 日線就是停損。</li>
-          <li>資金：10 格等權，格子滿了不買；同時觸發先到先買。</li>
+          <li>資金：10 格等權，格子滿了不買；追價先到先買。只發推播和放網頁，不下單。</li>
         </ul>
       </section>
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-6">
         {[
-          ["回測期間（混合 +8.5%）", t ? `${t.from.slice(0, 7)}～${t.to.slice(0, 7)}` : "不知道"],
-          ["每筆平均（扣成本）", t ? sg(t.avg) : "不知道"],
-          ["每筆中位", t ? sg(t.med) : "不知道"],
-          ["勝率", t ? `${t.win}%` : "不知道"],
-          ["筆數", t ? String(t.n) : "不知道"],
-          ["持有天數 平均／中位／最長", t ? `${t.daysAvg}／${t.daysMed}／${t.daysMax}` : "不知道"],
+          ["夏普（抽樣中位）", b?.sharpe == null ? "不知道" : `${b.sharpe.toFixed(2)}（${b.sharpeMedian ?? "不知道"}）`],
+          ["樣本外夏普", b ? (b.oosSharpe == null ? "沒有" : b.oosSharpe.toFixed(2)) : "不知道"],
+          ["年化（抽樣中位）", b?.ann == null ? "不知道" : `${sg(b.ann, 1)}（${b.annMedian == null ? "不知道" : sg(b.annMedian, 1)}）`],
+          ["最大回撤（中位／最差）", b?.mdd == null ? "不知道" : `${b.mdd.toFixed(1)}%（${b.mddMedian == null ? "—" : b.mddMedian.toFixed(1)}%／${b.mddWorst == null ? "—" : b.mddWorst.toFixed(1)}%）`],
+          ["回測筆數", b?.n == null ? "不知道" : String(b.n)],
+          ["回測期間", b?.from ? `${b.from.slice(0, 7)} 起` : "不知道"],
         ].map(([k, v]) => (
           <div key={k} className="rounded-lg border border-[#243247] bg-[#0d1220] px-3 py-2">
             <div className="text-[11px] text-[#7c8aa0]">{k}</div>
@@ -68,16 +70,16 @@ export default function ClimbDashboard() {
         ))}
       </section>
       <p className="text-[11px] leading-relaxed text-[#8b97ab]">
-        混合 +8.5%（2020-03 起，1 分 K 才有）：夏普 1.73、年化 +71.6%、最大回撤 −33.8%；隨機拿掉 20% 訊號抽樣 12 次，夏普中位 1.46、回撤中位 −36.4%，最差 −49.2%（docs/research/sw_climb.md「混合進場」）。
-        {b && <> 原版（隔天開盤買，2012 起）：夏普 {b.sharpe ?? "不知道"}、樣本外 {b.oosSharpe ?? "不知道"}、年化 {sg(b.ann, 1)}、最大回撤 {b.mdd == null ? "不知道" : `${b.mdd}%`}，研究判定「{b.verdict}」。</>}
-        勝率不到四成、靠少數大賺撐；2026-06 起進場的已出場平均 −3.52%，實際請用回撤 −40% 準備。
+        上面是上線的 13:15 確認版（研究 registry sw_climb_hybrid{b?.live ? `，${b.live}` : ""}）：10 檔等權、扣成本 0.471%；每筆平均 +4.48%、中位 −3.50%、勝率 38.3%、平均持有 18.8 天、資金使用率 93%（docs/research/sw_climb_live.md 第 7 節）。
+        抽樣＝隨機拿掉 20% 訊號重做 12 次。只有 2020-03 起的 1 分 K，+8.5% 門檻也是用同一段挑的，所以沒有乾淨的樣本外。
+        勝率不到四成、靠少數大賺撐；實際請用回撤 −40% 以上準備。
       </p>
       {t && (
         <div className="flex flex-wrap gap-2 text-[11px]">
           {t.byYear.map(([y, n, a]) => (
             <span key={y} className="rounded-md bg-[#141c2e] px-2 py-1"><span className="text-[#8b97ab]">{y}</span> <span className={`font-mono ${tone(a)}`}>{sg(a)}</span><span className="text-[#7c8aa0]">（{n} 筆）</span></span>
           ))}
-          <span className="self-center text-[#7c8aa0]">每筆平均，依進場年</span>
+          <span className="self-center text-[#7c8aa0]">每筆平均，依進場年（收盤判斷版回測逐筆 {t.n} 筆，跟上線版不完全相同）</span>
         </div>
       )}
 
@@ -156,7 +158,7 @@ export default function ClimbDashboard() {
 
       {data.btRecent.length > 0 && (
         <section className={box}>
-          <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">回測最近 {data.btRecent.length} 筆（混合 +8.5%，已出場；完整 {t?.n ?? "—"} 筆在研究報告）</div>
+          <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">回測最近 {data.btRecent.length} 筆（收盤判斷版 +8.5%，已出場；完整 {t?.n ?? "—"} 筆在研究報告）</div>
           <Table head={["股票", "進場日", "出場日", "持有天數", "報酬（扣成本）", "出場原因"]} min={600}>
             {data.btRecent.map((r) => (
               <tr key={`${r.code}-${r.in}`} className="border-b border-[#1a2436]">

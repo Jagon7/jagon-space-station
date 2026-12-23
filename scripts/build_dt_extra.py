@@ -230,7 +230,8 @@ def build_climb(data_dir: Path, out: Path):
     items = (reg.get("items") or {})
     doc = {"ready": m is not None, "asof": pick(mm, "asof", "date", "lastRun"), "next": mm.get("next"), "updatedAt": mm.get("updatedAt"),
            "params": mm.get("params"), "watch": watch, "intraday": intra, "cand": cand, "pos": pos, "trades": trades,
-           "bt": _reg(reg, "sw_climb_hybrid" if "sw_climb_hybrid" in items else "sw_climb"), "btTrades": st, "btRecent": bt_tr[-30:][::-1]}
+           "bt": ({**(_reg(reg, "sw_climb_hybrid") or {}), **{k: _r(items["sw_climb_hybrid"].get(k), 2) for k in ("sharpeMedian", "annMedian", "mddMedian", "mddWorst", "annTo2025")},
+                  "from": items["sw_climb_hybrid"].get("from")} if "sw_climb_hybrid" in items else None), "btTrades": st, "btRecent": bt_tr[-30:][::-1]}
     _dump(out / "climb.json", doc)
     print(f"量價齊揚：{'有資料' if m is not None else '營運還沒產生 climb_live.json'}，觀察 {len(watch)}、收盤名單 {len(cand)}、持倉 {len(pos)}；回測逐筆 {len(bt_tr)} 筆 → public/data/climb.json")
 
