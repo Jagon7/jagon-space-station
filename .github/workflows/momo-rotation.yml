@@ -59,6 +59,13 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Climb (量價齊揚) evening — paper fills, exits, tomorrow's watch list → Telegram
+        if: always()
+        run: TZ=Asia/Taipei python3 -u scripts/climb_live.py ${{ inputs.dry_run && '--dry-run --check' || '' }}
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Disposal-decline paper tracking (處置中下跌，只紙上記錄、不推播)
         if: always()
         run: TZ=Asia/Taipei python3 -u scripts/disprule_paper.py ${{ inputs.dry_run && '--dry-run' || '' }}
@@ -77,6 +84,7 @@ jobs:
           git add data/strategy/momo_rotation_live.json data/research/otc_index.json
           [ -e data/strategy/nh_lowdt_live.json ] && git add data/strategy/nh_lowdt_live.json
           [ -e data/strategy/disprule_paper.json ] && git add data/strategy/disprule_paper.json
+          [ -e data/strategy/climb_live.json ] && git add data/strategy/climb_live.json
           git diff --staged --quiet && exit 0
           git commit -m "strategy: momentum rotation / nh_lowdt trial update"
           for i in 1 2 3 4 5; do
