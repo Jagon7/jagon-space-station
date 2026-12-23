@@ -127,6 +127,8 @@ def main() -> int:
                 if o["code"] not in R.CI and o["code"] not in here]
         kept += [dict(o, gone="Yahoo 清單沒有這檔了，保留上次紀錄") for o in (prev.get(k) or {}).get("trades", [])
                  if o["code"] not in R.CI and o["code"] not in here]
+        kept += [o for o in (prev.get(k) or {}).get("gone", []) if o["code"] not in R.CI and o["code"] not in here]   # 前一次的 gone 也帶下來
+        kept = list({(o["code"], o.get("in")): o for o in kept}.values())   # 同一檔、同一進場日去重；又出現在清單的自然移除
         out[k] = {"gone": kept, "trades": tr, "open": [o | {"ret": round(o["ret"] * 100, 2)} for o in r.extra["open"]], "miss": r.extra["miss"],
                   "nav": [[d, round(v, 5)] for d, v in eq.items() if d >= START]}
     st["portfolio"] = out
