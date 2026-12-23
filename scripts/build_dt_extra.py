@@ -11,7 +11,7 @@
     data/strategy/dt_preview.json         當沖明日預覽（營運 notify.py 每晚寫，順序跟 Telegram 推播一樣，含分數、是否低於門檻、預期報酬）
     data/strategy/preopen_journal.json    開盤前試撮紀錄（營運 preopen_live.py），這裡取狂歡開盤放空（strat＝euphoria）
     data/flow/wap_list.json               疑似投信連續賣（11:30）名單與收盤後驗證（營運產生；研究 docs/research/wap.md）
-  輸出：public/data/limitup_lock.json、panic_rebound.json、momo_rotation.json、nh_lowdt.json、dt_preview.json、euphoria.json、wap_list.json
+  輸出：public/data/limitup_lock.json、panic_rebound.json、momo_rotation.json、nh_lowdt.json、climb.json、dt_preview.json、euphoria.json、wap_list.json
 """
 from __future__ import annotations
 
@@ -165,6 +165,76 @@ def build_nhlowdt(data_dir: Path, out: Path):
     print(f"大型低當沖比新高：{'有資料' if m is not None else '營運還沒產生 nh_lowdt_live.json'}，名單 {len(cand)} 檔、持倉 {len(pos)} 檔 → public/data/nh_lowdt.json")
 
 
+def build_climb(data_dir: Path, out: Path):
+    """量價齊揚（sw_climb 混合進場，2026-12-23 使用者要上線）。名單、盤中觸發、持倉由營運寫 data/strategy/climb_live.json，
+    格式還在對，這裡寬鬆讀；回測讀 registry（sw_climb_hybrid 優先）與 data/research/reports/sw_climb_hybrid_trades.csv。"""
+    import csv
+    m = _load(data_dir / "strategy" / "climb_live.json", None)
+    reg = _load(data_dir / "research" / "registry.json", {}) or {}
+
+    def rows(x):
+        if isinstance(x, dict):
+            return [{"code": k, **(v if isinstance(v, dict) else {})} for k, v in x.items()]
+        return [r for r in (x or []) if isinstance(r, dict)]
+
+    def pick(r, *ks):
+        for k in ks:
+            if r.get(k) is not None:
+                return r[k]
+        return None
+
+    mm = m or {}
+    watch = [{"code": r.get("code"), "name": r.get("name"), "close": pick(r, "close", "price"), "hi250": pick(r, "hi250", "high250", "hi"),
+              "volX": pick(r, "volX", "volRatio"), "steps": pick(r, "steps", "days"), "valueYi": pick(r, "valueYi", "value"),
+              "chasePx": pick(r, "chasePx", "chase"), "note": pick(r, "note", "why")} for r in rows(pick(mm, "watch", "watchlist"))]
+    intra = [{"code": r.get("code"), "name": r.get("name"), "time": pick(r, "time", "at"), "px": pick(r, "px", "price"), "ret": pick(r, "ret", "chg"),
+              "kind": pick(r, "kind", "type"), "locked": r.get("locked"), "note": pick(r, "note", "why")} for r in rows(pick(mm, "intraday", "triggers", "alerts"))]
+    cand = [{"code": r.get("code"), "name": r.get("name"), "close": pick(r, "close", "price"), "ret": pick(r, "ret", "chg"), "volX": pick(r, "volX", "volRatio"),
+             "steps": pick(r, "steps", "days"), "valueYi": pick(r, "valueYi", "value"), "kind": pick(r, "kind", "type"), "buy": r.get("buy"),
+             "note": pick(r, "note", "why")} for r in rows(pick(mm, "cand", "picks", "signals", "today"))]
+    pos = []
+    for r in rows(pick(mm, "pos", "holdings", "positions")):
+        entry, last = pick(r, "entry", "entryPrice", "price"), pick(r, "last", "close", "px")
+        ret = pick(r, "ret", "pnl")
+        if ret is None and isinstance(last, (int, float)) and isinstance(entry, (int, float)) and entry:
+            ret = round((last / entry - 1) * 100, 2)
+        pos.append({"code": r.get("code"), "name": r.get("name"), "entryDate": pick(r, "entryDate", "date", "in"), "entry": entry,
+                    "kind": pick(r, "kind", "type"), "last": last, "ret": ret, "ma20": pick(r, "ma20", "stop"),
+                    "exitTomorrow": pick(r, "exitTomorrow", "exit", "sell"), "day": pick(r, "day", "held", "holdDays")})
+    trades = [{"code": r.get("code"), "name": r.get("name"), "entryDate": pick(r, "entryDate", "in"), "entry": pick(r, "entry", "entryPrice"),
+               "exitDate": pick(r, "exitDate", "out"), "exit": pick(r, "exit", "exitPrice"), "ret": pick(r, "ret", "pnl"), "kind": pick(r, "kind", "type"),
+               "why": pick(r, "why", "reason")} for r in rows(mm.get("trades"))][-60:]
+
+    # 回測逐筆（混合 +8.5%）：每筆平均、勝率、持有天數、逐年、最近 30 筆
+    bt_tr = []
+    f = data_dir / "research" / "reports" / "sw_climb_hybrid_trades.csv"
+    if f.exists():
+        with f.open(encoding="utf-8-sig") as fh:
+            for r in csv.DictReader(fh):
+                try:
+                    bt_tr.append({"code": r["代號"], "name": r["名稱"], "in": r["進場日"], "out": r["出場日"], "days": int(r["持有交易日"]),
+                                  "ret": float(r["報酬%（扣成本）"]), "why": r.get("出場原因")})
+                except (KeyError, ValueError):
+                    continue
+    bt_tr.sort(key=lambda t: t["in"])
+    st = None
+    if bt_tr:
+        rets = sorted(t["ret"] for t in bt_tr)
+        days = sorted(t["days"] for t in bt_tr)
+        yrs = {}
+        for t in bt_tr:
+            yrs.setdefault(t["in"][:4], []).append(t["ret"])
+        st = {"n": len(bt_tr), "from": bt_tr[0]["in"], "to": bt_tr[-1]["in"], "avg": _r(sum(rets) / len(rets)), "med": _r(rets[len(rets) // 2]),
+              "win": _r(sum(x > 0 for x in rets) / len(rets) * 100, 1), "daysAvg": _r(sum(days) / len(days), 1), "daysMed": days[len(days) // 2],
+              "daysMax": days[-1], "byYear": [[y, len(v), _r(sum(v) / len(v))] for y, v in sorted(yrs.items())]}
+    items = (reg.get("items") or {})
+    doc = {"ready": m is not None, "asof": pick(mm, "asof", "date", "lastRun"), "next": mm.get("next"), "updatedAt": mm.get("updatedAt"),
+           "params": mm.get("params"), "watch": watch, "intraday": intra, "cand": cand, "pos": pos, "trades": trades,
+           "bt": _reg(reg, "sw_climb_hybrid" if "sw_climb_hybrid" in items else "sw_climb"), "btTrades": st, "btRecent": bt_tr[-30:][::-1]}
+    _dump(out / "climb.json", doc)
+    print(f"量價齊揚：{'有資料' if m is not None else '營運還沒產生 climb_live.json'}，觀察 {len(watch)}、收盤名單 {len(cand)}、持倉 {len(pos)}；回測逐筆 {len(bt_tr)} 筆 → public/data/climb.json")
+
+
 def build_preview(data_dir: Path, out: Path):
     """當沖明日預覽：照推播順序。策略中文名和整體預期報酬取 strat_ev.json"""
     pv = _load(data_dir / "strategy" / "dt_preview.json", None)
@@ -229,6 +299,7 @@ def build(data_dir: Path, out: Path):
     build_panic(data_dir, out)
     build_momo(data_dir, out)
     build_nhlowdt(data_dir, out)
+    build_climb(data_dir, out)
     build_preview(data_dir, out)
     build_euphoria(data_dir, out)
     build_wap(data_dir, out)
