@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-DAYS = 80
+DAYS = 130
 
 
 def build(data_dir: Path, out: Path, days: int = DAYS):
