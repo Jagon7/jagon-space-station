@@ -1,7 +1,7 @@
 {
  "asof": "2026-12-23",
  "next": "2026-12-24",
- "updatedAt": "2026-12-23T20:56+08:00",
+ "updatedAt": "2026-12-23T22:21+08:00",
  "ready": true,
  "params": {
   "drop": 12.0,
@@ -26,7 +26,7 @@
    "drop3": -22.4,
    "valueYi": 2.4,
    "limit": 35.1,
-   "marginChg3": null,
+   "marginChg3": -2.1,
    "tier": "B",
    "disp": false
   },
@@ -37,7 +37,7 @@
    "drop3": -21.2,
    "valueYi": 0.99,
    "limit": 80.1,
-   "marginChg3": null,
+   "marginChg3": -8.1,
    "tier": "B",
    "disp": false
   },
@@ -48,7 +48,7 @@
    "drop3": -20.7,
    "valueYi": 46.47,
    "limit": 2850,
-   "marginChg3": null,
+   "marginChg3": 8.9,
    "tier": "B",
    "disp": false
   },
@@ -59,7 +59,7 @@
    "drop3": -19.8,
    "valueYi": 3.76,
    "limit": 30.9,
-   "marginChg3": null,
+   "marginChg3": 25.2,
    "tier": "B",
    "disp": false
   },
@@ -70,7 +70,7 @@
    "drop3": -19.3,
    "valueYi": 2.5,
    "limit": 26.35,
-   "marginChg3": null,
+   "marginChg3": 1.0,
    "tier": "B",
    "disp": false
   }
