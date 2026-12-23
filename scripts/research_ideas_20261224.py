@@ -13,7 +13,10 @@
   樣本內 ≤ 2019-12-31；同一天太多檔時 20 日均成交大的優先（好成交，不是看報酬挑的）；本體不設停損，停損當變體測
   sw：k 2、H 10、N 10，鄰近 k 2／3／4、H 5／10／20、N 5／10／20
   dt：k 2、body 0（收 ÷ 開 − 1 ≤ body）、top 5，鄰近 k 2／3／4、body 0／−2%／−4%、top 3／5／10；處置中的不做（不能當沖）
-用法：python scripts/research_ideas_20261224.py [sw|dt]
+第一次跑完後的修正（規則、參數都沒改，只修資料）：
+  6949 沛爾生醫 2026-08-27～09-04 停牌做股票分割，Yahoo 沒還原 → 假的 −96%；持有期間還原價單日變動超過漲跌幅 +2% 的訊號剔除，隔天停牌（量 0）的不買
+看過第一次結果才加做的拆解（follow，不影響判定）：報酬是不是只來自「進場時正在處置」
+用法：python scripts/research_ideas_20261224.py [sw|dt|follow]
 輸出：docs/research/sw_luopen.md、dt_luopen.md、data/research/ideas/20261224_sw.json、20261224_dt.json
 """
 from __future__ import annotations
@@ -101,6 +104,22 @@ def opened(k: int) -> np.ndarray:
     return op & (p >= k) & N.liquid(False)
 
 
+def clean(H: int) -> np.ndarray:
+    """資料錯誤過濾：第 t+1 天有成交（停牌日 Yahoo 會補價、量 0），而且 t+1～t+H+3 還原價沒有超過漲跌幅 +2% 的跳動（分割、減資沒還原）"""
+    k = ("CLEAN", H)
+    if k in G:
+        return G[k]
+    A, V_ = G["A"], G["V"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        jump = np.vstack([np.zeros((1, A.shape[1]), bool), b(np.abs(A[1:] / A[:-1] - 1) > G["LIM"][1:] + 0.02)])
+    bad = np.zeros(A.shape, bool)
+    for q in range(1, H + 4):
+        bad[:-q] |= jump[q:]
+    trade = np.vstack([b(V_[1:] > 0), np.ones((1, A.shape[1]), bool)])
+    G[k] = ~bad & trade
+    return G[k]
+
+
 def masks(name: str) -> np.ndarray:
     F, O, C = N.feats(), G["O"], G["C"]
     one = np.ones(C.shape, bool)
@@ -120,7 +139,7 @@ def score(kind="val"):
 
 
 def run_sw(p, cost_mult=1.0, seed=None, flt=("up",), stop=None, rank="val", entry="open"):
-    S = opened(p["k"])
+    S = opened(p["k"]) & clean(p["H"])
     for f in flt:
         S = S & masks(f)
     return N.sw_sim(S, score(rank), H=p["H"], N=p["N"], cost_mult=cost_mult, start=SW.start, seed=seed, stop=stop, entry=entry)
@@ -128,7 +147,7 @@ def run_sw(p, cost_mult=1.0, seed=None, flt=("up",), stop=None, rank="val", entr
 
 def run_dt(p, cost_mult=1.0, seed=None, flt=("nodisp",), stop=None, body=True):
     O, C = G["O"], G["C"]
-    S = opened(p["k"])
+    S = opened(p["k"]) & clean(1)
     if body:
         with np.errstate(invalid="ignore", divide="ignore"):
             S = S & b(C / O - 1 <= p["body"])
@@ -163,12 +182,38 @@ def stat(t, x):
     return out
 
 
+def matched(t, j, h, among=None) -> np.ndarray:
+    """配對對照：同一天、近 5 天沒有連續漲停過、20 天漲幅和成交值最像的 5 檔（among：限定從哪些股票挑）的平均毛報酬"""
+    A, O, K, BAD, F, U = G["A"], G["O"], G["K"], G["BAD"], N.feats(), N.liquid(False)
+    p = PH._limit_chain(True)[0]
+    recent = np.zeros(A.shape, bool)
+    for q in range(6):
+        recent[q:] |= (p[:len(p) - q] >= 2)
+    lv, r20 = np.log(np.maximum(np.nan_to_num(F["val20"], nan=1), 1)), F["r20"]
+    ctl = np.full(len(t), np.nan)
+    need = 30 if among is None else 3
+    for tt in np.unique(t):
+        with np.errstate(invalid="ignore", divide="ignore"):
+            r = A[tt + h] / (O[tt + 1] * K[tt + 1]) - 1
+        ok = U[tt] & ~recent[tt] & ~BAD[tt + 1] & clean(h)[tt] & np.isfinite(r) & np.isfinite(r20[tt])
+        pool = np.flatnonzero(ok if among is None else ok & among[tt])
+        if len(pool) < need:
+            continue
+        for i in np.flatnonzero(t == tt):
+            if np.isfinite(r20[tt, j[i]]):
+                z = ((r20[tt, pool] - r20[tt, j[i]]) / 0.10) ** 2 + (lv[tt, pool] - lv[tt, j[i]]) ** 2
+                ctl[i] = r[pool[np.argsort(z)[:5]]].mean()
+    return ctl
+
+
 def event_checks(kind: str) -> dict:
     O, H, L, C, A, K, VAL, BAD = (G[k] for k in ("O", "H", "L", "C", "A", "K", "VAL", "BAD"))
     F, U = N.feats(), N.liquid(False)
     T = len(A)
     h = 10 if kind == "sw" else 1
     S = opened(2) & masks("up" if kind == "sw" else "black")
+    raw = S.copy()
+    S = S & clean(h)
     if kind == "dt":
         S = S & masks("nodisp")
         S[:bisect.bisect_left(G["days"], DT.start)] = False
@@ -178,7 +223,9 @@ def event_checks(kind: str) -> dict:
     with np.errstate(invalid="ignore"):
         lu_open = b(O[t + 1, j] >= F["lu"][t + 1, j] - 1e-9)
         ok = ~BAD[t + 1, j] & ~lu_open
-    X = {"事件數": int(len(t)), "隔天開盤漲停買不到": int(lu_open.sum()), "壞價": int(BAD[t + 1, j].sum())}
+    names = report._names()
+    X = {"因資料錯誤或隔天停牌剔除": [f"{G['days'][a]} {G['codes'][c]} {names.get(G['codes'][c], '')}" for a, c in zip(*np.nonzero(raw & ~clean(h)))],
+         "事件數": int(len(t)), "隔天開盤漲停買不到": int(lu_open.sum()), "壞價": int(BAD[t + 1, j].sum())}
     adj = lambda P, dt: P[t + dt, j] * K[t + dt, j]  # noqa: E731
     allr = adj(C, h) / adj(O, 1) - 1
     X["買不到的那些（開盤漲停）毛報酬"] = stat(t[lu_open], allr[lu_open])
@@ -187,23 +234,7 @@ def event_checks(kind: str) -> dict:
     X["買得到的毛報酬"] = stat(t, base)
     typ = (H + L + C) / 3
     X["兩邊都用當天均價" if kind == "sw" else "進場用當天均價"] = stat(t, (adj(typ, h) if kind == "sw" else adj(C, 1)) / adj(typ, 1) - 1)
-    # 配對對照：同一天、近 5 天沒有連續漲停過、20 天漲幅和成交值最像的 5 檔
-    p = PH._limit_chain(True)[0]
-    recent = np.zeros(A.shape, bool)
-    for q in range(6):
-        recent[q:] |= (p[:len(p) - q] >= 2)
-    lv, r20 = np.log(np.maximum(np.nan_to_num(F["val20"], nan=1), 1)), F["r20"]
-    ctl = np.full(len(t), np.nan)
-    for tt in np.unique(t):
-        with np.errstate(invalid="ignore", divide="ignore"):
-            r = A[tt + h] / (O[tt + 1] * K[tt + 1]) - 1
-        pool = np.flatnonzero(U[tt] & ~recent[tt] & ~BAD[tt + 1] & np.isfinite(r) & np.isfinite(r20[tt]))
-        if len(pool) < 30:
-            continue
-        for i in np.flatnonzero(t == tt):
-            if np.isfinite(r20[tt, j[i]]):
-                z = ((r20[tt, pool] - r20[tt, j[i]]) / 0.10) ** 2 + (lv[tt, pool] - lv[tt, j[i]]) ** 2
-                ctl[i] = r[pool[np.argsort(z)[:5]]].mean()
+    ctl = matched(t, j, h)
     X["配對對照（同日、20 天漲幅和成交值最像的 5 檔）"] = stat(t, ctl)
     X["減掉配對對照後"] = stat(t, base - ctl)
     for lab, m in (("進場日在處置中", "disp"), ("進場日不在處置中", "nodisp"), ("連鎖剛好 2 天", "chain2"), ("連鎖 ≥ 3 天", "chain3"),
@@ -294,6 +325,63 @@ VAR = {
 }
 
 
+def follow():
+    """看過第一次結果才加做：拆「進場時正在處置」和「不在處置中」（事後分析，只用來解釋，不改判定）"""
+    A, O, K, C, BAD, F = G["A"], G["O"], G["K"], G["C"], G["BAD"], N.feats()
+    h, days, X = 10, np.array(G["days"]), {}
+    nd = next_disposal()
+    S = opened(2) & masks("up") & clean(h)
+    t, j = np.nonzero(S)
+    k = t + h < len(A)
+    t, j = t[k], j[k]
+    with np.errstate(invalid="ignore"):
+        k = ~BAD[t + 1, j] & ~b(O[t + 1, j] >= F["lu"][t + 1, j] - 1e-9)
+    t, j = t[k], j[k]
+    r = A[t + h, j] / (O[t + 1, j] * K[t + 1, j]) - 1
+    diff = r - matched(t, j, h)
+    dis = nd[t, j]
+    c3 = masks("chain3")[t, j]
+    X["進場日在處置中占比"] = {"IS": float(dis[days[t] <= IS_END].mean()), "OOS": float(dis[days[t] > IS_END].mean()),
+                       "連鎖 2 天": float(dis[~c3].mean()), "連鎖 ≥ 3 天": float(dis[c3].mean())}
+    for lab, m in (("處置中", dis), ("不在處置中", ~dis), ("不在處置中 × 連鎖 2 天", ~dis & ~c3), ("不在處置中 × 連鎖 ≥ 3 天", ~dis & c3)):
+        X[f"減掉配對後：{lab}"] = stat(t[m], diff[m])
+    # 處置中的：跟同一天其他也在處置、但近 5 天沒連續漲停的股票比 → 「漲停打開」本身有沒有多出來的報酬
+    dd = r[dis] - matched(t[dis], j[dis], h, among=nd)
+    X["處置中：減掉同日其他處置股"] = stat(t[dis], dd)
+    new = days[t] >= "2026-08-10"
+    X["處置新制（2026-08-10 起）處置中 n、毛報酬%"] = [int((dis & new).sum()), float(r[dis & new].mean() * 100) if (dis & new).any() else None]
+    # 不在處置中的，抱到第 10 天之間有沒有「之後才被處置」
+    D = in_disposal()
+    later = np.array([D[a + 1:a + h + 1, c].any() for a, c in zip(t, j)]) & ~dis
+    X["進場時沒處置、持有中才被處置"] = stat(t[later], r[later])
+    X["從頭到尾都沒處置"] = stat(t[~later & ~dis], r[~later & ~dis])
+    p, res = SW.params, {}
+    for label, q, kw in (("只做進場日在處置中", p, {"flt": ("up", "disp")}), ("不在處置中、連鎖 ≥ 3 天", {**p, "k": 3}, {"flt": ("up", "nodisp")}),
+                         ("不在處置中、連鎖長的優先", p, {"flt": ("up", "nodisp"), "rank": "chain"}),
+                         ("不在處置中、成交值小的優先", p, {"flt": ("up", "nodisp"), "rank": "small"})):
+        x = run_sw(q, **kw)
+        m = N.quick(x, label)
+        w = m.get("trades") or {}
+        res[label] = {"sharpe": m.get("sharpe"), "ann": V.annual(m), "mdd": m.get("mdd"), "n": w.get("n"), "avg": w.get("avg"), "win": w.get("win"),
+                      "is": (V.metrics(x, None, IS_END) or {}).get("sharpe"), "oos": (V.metrics(x, "2020-01-01") or {}).get("sharpe")}
+    # 出場日成交值、和處置股出關策略的重疊
+    X["sw_luopen 和 sw_dispexit 同日同檔持有的比例"] = None
+    fp = N.P.DATA / "research" / "reports" / "sw_dispexit_trades.csv"
+    if fp.exists():
+        import csv
+        hold = defaultdict(set)
+        for row in list(csv.reader(open(fp, encoding="utf-8-sig")))[1:]:
+            if row[3] not in G["di"]:
+                continue
+            for u in range(G["di"][row[3]], G["di"].get(row[4], G["di"][row[3]]) + 1):
+                hold[row[0]].add(u)
+        tr = run_sw(p).trades
+        X["sw_luopen 和 sw_dispexit 同日同檔持有的比例"] = float(np.mean([any(u in hold[x["code"]] for u in range(G["di"][x["in"]], G["di"][x["out"]] + 1)) for x in tr]))
+    for a, v in X.items():
+        print(a, json.dumps(v, ensure_ascii=False, default=lambda x: round(float(x), 3)), flush=True)
+    (OUTD / "20261224_follow.json").write_text(json.dumps({"checks": X, "variants": res}, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+
+
 def go(kind: str):
     spec, run = (SW, run_sw) if kind == "sw" else (DT, run_dt)
     p = spec.params
@@ -323,5 +411,5 @@ def go(kind: str):
 
 
 if __name__ == "__main__":
-    for k in [a for a in sys.argv[1:] if a in ("sw", "dt")] or ["sw", "dt"]:
-        go(k)
+    for k in [a for a in sys.argv[1:] if a in ("sw", "dt", "follow")] or ["sw", "dt", "follow"]:
+        follow() if k == "follow" else go(k)
