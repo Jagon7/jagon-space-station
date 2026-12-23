@@ -67,6 +67,13 @@ jobs:
           PAGES_BASE_PATH: ${{ env.CF != 'true' && format('/{0}', github.event.repository.name) || '' }}   # 注意：'' 在 &&／|| 運算裡算 false，要反過來寫
           TZ: Asia/Taipei
 
+      - name: Check file count (Cloudflare Pages max 20,000)
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          n=$(find out -type f | wc -l)
+          echo "out/ 檔案數：$n"
+          if [ "$n" -ge 20000 ]; then echo "::error::out/ 有 $n 個檔案，超過 Cloudflare Pages 上限 20,000，部署會失敗；請合併 public/data 的小檔"; exit 1; fi
+          [ "$n" -ge 18000 ] && echo "::warning::out/ 有 $n 個檔案，接近 Cloudflare Pages 上限 20,000" || true
       - name: Deploy to Cloudflare Pages
         if: steps.check.outputs.skip != 'true' && env.CF == 'true'
         env:
