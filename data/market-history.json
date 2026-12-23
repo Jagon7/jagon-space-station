@@ -799,25 +799,25 @@
     },
     {
       "date": "2026-12-23",
-      "limitUpCount": 37,
-      "marketMood": "中性",
+      "limitUpCount": 13,
+      "marketMood": "偏弱",
       "taiexChange": -3.61,
       "topSectors": [
         {
           "name": "生技醫療",
-          "count": 10
-        },
-        {
-          "name": "資訊服務",
-          "count": 9
+          "count": 4
         },
         {
           "name": "數位雲端",
-          "count": 8
+          "count": 2
         },
         {
           "name": "通信網路",
-          "count": 5
+          "count": 2
+        },
+        {
+          "name": "資訊服務",
+          "count": 2
         },
         {
           "name": "光電",
