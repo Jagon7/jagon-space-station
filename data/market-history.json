@@ -1,34 +1,6 @@
 {
-  "date": "2026-12-22",
+  "date": "2026-12-23",
   "data": [
-    {
-      "date": "2026-11-11",
-      "limitUpCount": 87,
-      "marketMood": "強勢",
-      "taiexChange": 3.62,
-      "topSectors": [
-        {
-          "name": "電子零組件",
-          "count": 17
-        },
-        {
-          "name": "半導體",
-          "count": 12
-        },
-        {
-          "name": "資訊服務",
-          "count": 10
-        },
-        {
-          "name": "電腦週邊",
-          "count": 8
-        },
-        {
-          "name": "電機機械",
-          "count": 7
-        }
-      ]
-    },
     {
       "date": "2026-11-12",
       "limitUpCount": 35,
@@ -822,6 +794,34 @@
         {
           "name": "數位雲端",
           "count": 6
+        }
+      ]
+    },
+    {
+      "date": "2026-12-23",
+      "limitUpCount": 37,
+      "marketMood": "中性",
+      "taiexChange": -3.61,
+      "topSectors": [
+        {
+          "name": "生技醫療",
+          "count": 10
+        },
+        {
+          "name": "資訊服務",
+          "count": 9
+        },
+        {
+          "name": "數位雲端",
+          "count": 8
+        },
+        {
+          "name": "通信網路",
+          "count": 5
+        },
+        {
+          "name": "光電",
+          "count": 2
         }
       ]
     }
