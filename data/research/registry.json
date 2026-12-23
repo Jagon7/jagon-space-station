@@ -1607,6 +1607,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_holders_exit": {
+   "name": "強勢股續抱＋股東人數暴增就避開或賣出",
+   "kind": "swing",
+   "verdict": "不建議",
+   "date": "2026-12-23",
+   "sharpe": 0.7486971894918789,
+   "ann": 28.11319712600684,
+   "mdd": -38.28131328562804,
+   "n": 67,
+   "oosSharpe": 0.75987658698439,
+   "script": "scripts/research_holders_peak.py",
+   "doc": "docs/research/sw_holders_exit.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }

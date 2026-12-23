@@ -157,8 +157,8 @@ def panel_margin(B, H=120, start="2013-10-01"):
     return pd.concat(out, ignore_index=True)
 
 
-def panel_holders(B, H=60):
-    """只留兩期總股數變動 ≤ 3% 的（增資、減資會讓人數跳動）；lag 4、13 週"""
+def panel_holders(B, H=60, lags=(4, 13), step=1):
+    """只留兩期總股數變動 ≤ 3% 的（增資、減資會讓人數跳動）；lag 4、13 週；step=4 只用每 4 週一格（716 檔全補齊的週）"""
     import numpy as np
     import pandas as pd
     G, F, A, M = B["G"], B["F"], B["A"], B["M"]
@@ -166,7 +166,7 @@ def panel_holders(B, H=60):
     ds = list(w)
     tt = [max(i for i, x in enumerate(G["days"]) if x <= d) for d in ds]
     out = []
-    for i in range(4, len(ds)):
+    for i in range(4, len(ds), step):
         t = tt[i]
         if t + 1 >= len(A):
             continue
@@ -176,7 +176,7 @@ def panel_holders(B, H=60):
             if j is None or not x[0] or not (F["val20"][t, j] >= 1e8 and G["C"][t, j] >= 10 and np.isfinite(B["hi"][t, j]) and np.isfinite(B["OA"][t + 1, j])):
                 continue
             r = {"j": j, "N": x[0], "b400": x[2], "r50": x[3]}
-            for lag in (4, 13):
+            for lag in lags:
                 y = w[ds[i - lag]].get(c) if i >= lag else None
                 if y and y[0] and not (x[5] and y[5] and abs(x[5] / y[5] - 1) > 0.03):
                     r[f"n{lag}"], r[f"b{lag}"], r[f"s{lag}"] = x[0] / y[0] - 1, x[2] - y[2], x[3] - y[3]
@@ -417,6 +417,10 @@ def study():
     sg = k.n13 >= .2
     R["holders"]["當警報"] = {"訊號次數": int(sg.sum()), "命中率%": round(float(k[sg].top.mean() * 100), 1), "沒訊號時見頂%": round(float(k[~sg].top.mean() * 100), 1),
                             "抓到幾成的見頂週%": round(float((k.top[sg].sum()) / k.top.sum() * 100), 1)}
+    # 補齊檢查：每 4 週一格的週別，716 檔全部有資料（沒有「剛變熱門所以缺 13 週前」的問題）
+    g4 = winners(panel_holders(B, lags=(12,), step=4)).dropna(subset=["n12"])
+    g4["q"] = g4.d
+    R["holders"]["補齊檢查（每 4 週、12 週增幅）"] = {"週": sorted(g4.d.unique()), "股東 ≥ 20%": row(g4[g4.n12 >= .2], h2, "q"), "其餘": row(g4[g4.n12 < .2], h2, "q")}
     # 頭部前後的中位路徑
     path = {}
     if len(K_):
@@ -605,7 +609,7 @@ def opts():
                 "前半夏普": a and round(a["sharpe"], 2), "後半夏普": b and round(b["sharpe"], 2)}
     b0 = run(PARAMS)
     O = {"基準（股東 ≥ 20% 避開＋賣出）": q({}, b0), "沒有籌碼條件": q({"mode": "none"})}
-    for nm, p in (("只避開不賣", {"use": "avoid"}), ("只賣不避開", {"use": "exit"}), ("門檻 10%", {"th": .1}), ("門檻 30%", {"th": .3}), ("門檻 50%", {"th": .5}), ("看 4 週（≥ 10%）", {"lag": 4, "th": .1}),
+    for nm, p in (("只避開不賣", {"use": "avoid"}), ("只賣不避開", {"use": "exit"}), ("有集保資料才買，但不用籌碼條件", {"th": 99}), ("門檻 10%", {"th": .1}), ("門檻 30%", {"th": .3}), ("門檻 50%", {"th": .5}), ("看 4 週（≥ 10%）", {"lag": 4, "th": .1}),
                   ("改看大戶 −3 百分點", {"mode": "big"}), ("改看散戶 +3 百分點", {"mode": "retail"}), ("股東＋大戶都要（文章型）", {"mode": "both"}), ("5 檔", {"N": 5}), ("20 檔", {"N": 20}),
                   ("停損 −10%", {"stop": .1}), ("停損 −15%", {"stop": .15}), ("不看 60 日線", {"ma": False}), ("加權在 60 日線上才買", {"tw": True}), ("離高點 10% 內", {"near": .9}),
                   ("改成開盤買", {"buy": "open"}), ("改成收盤賣", {"sell": "close"}), ("晚一週才動作", {"delay": 1})):
@@ -696,7 +700,7 @@ def charts():
     plt.close(fig)
 
 
-def make_report():
+def make_report(only_doc=False):
     """docs/research/holders_peak.md（能不能預測高點）＋ docs/research/sw_holders_exit.md（避開／賣出規則，制式流程）"""
     from bt import report, run_pipeline
     R = json.loads((OUT / "study.json").read_text(encoding="utf-8"))
@@ -707,10 +711,12 @@ def make_report():
     tbl = lambda g, h: "\n".join([f"| 分組 | 樣本（股週）／檔數 | 見頂機率 | 之後又漲 ≥ 30% | {h[1:]} 天超額報酬 |", "|---|---|---|---|---|"]  # noqa: E731
                                  + [f"| {k} | {v['n']:,}／{v['stocks']} | {v['top%']}% | {v['up30%']}% | {f(v, h)} |" for k, v in g.items()])
     al, mo = H["當警報"], H["逐月（股東 ≥ 20% 對 其餘，60 天超額 %）"]
-    body = (docs / "holders_peak_text.md").read_text(encoding="utf-8")
+    body = (OUT / "text.md").read_text(encoding="utf-8")
     parts = {
         "{{集保表}}": tbl(H["組"], "x60"), "{{遠近表}}": tbl(H["離高點遠近"], "x60"), "{{融資表}}": tbl(M["組"], "x60"),
-        "{{頭部}}": "\n".join(f"- {k}：{v}" for k, v in K.items() if k != "list"),
+        "{{頭部}}": "\n".join([f"- 共 {K['檔數']} 檔", f"- 見高前 13 週，股東增 ≥ 30%：{K['見高前 13 週：股東增 ≥ 30%']}%；大戶減少：{K['見高前 13 週：大戶減']}%；兩個都有（大戶減 ≥ 3 百分點）：{K['兩個都有（≥30%、≤−3）']}%",
+                             "- 見高前 13 週中位數：股東 {:+.1f}%、大戶 {:+.1f} 百分點".format(*K["前 13 週中位（股東%、大戶百分點）"]),
+                             "- 見高後 13 週中位數：股東 {:+.1f}%、大戶 {:+.1f} 百分點（{} 檔有資料）".format(*K["後 13 週中位（股東%、大戶百分點）"], K["後 13 週有資料"])]),
         "{{AUC}}": "\n".join(["| 資料 | 檢驗筆數 | 只看價格 | 只看籌碼 | 價格＋籌碼 |", "|---|---|---|---|---|"]
                              + [f"| {k} | {v['檢驗筆數']:,} | {v['只看價格']} | {v['只看籌碼']} | {v['價格＋籌碼']} |" for k, v in {**{"融資 " + a: b for a, b in M["AUC"].items()}, "集保（2026-06-15 前訓練→之後）": H["AUC"]}.items()]),
         "{{逐月}}": "\n".join(["| 月份 | 股東 ≥ 20%（股週） | 股東 ≥ 20% 超額 | 其他強勢股超額 |", "|---|---|---|---|"] + [f"| {k} | {v[0]} | {v[1]:+.1f}% | {v[2]:+.1f}% |" for k, v in mo.items()]),
@@ -721,11 +727,13 @@ def make_report():
         "{{回檔}}": "\n".join([f"- 融資 {k}：{v['n']} 次，半年內創新高 {v['半年內創新高%']}%、再跌 ≥ 20% {v['再跌 ≥ 20%']}%" for k, v in R["pullback_margin"].items()]
                              + [f"- 集保 {k}：{v['n']} 次，60 天內創新高 {v['60 天內創新高%']}%、再跌 ≥ 20% {v['再跌 ≥ 20%']}%" for k, v in R["pullback_holders"].items()])}
     for k, v in parts.items():
-        body = body.replace(k, v)
+        body = body.replace(k, v.replace("飆股", "強勢股"))
     (docs / "holders_peak.md").write_text(body, encoding="utf-8")
+    if only_doc:
+        return
     sp = spec()
     out = run_pipeline(sp, run, n_random=5, walk_forward=False)
-    t = json.loads((docs / "sw_holders_exit_text.json").read_text(encoding="utf-8"))
+    t = json.loads((OUT / "exit_text.json").read_text(encoding="utf-8"))
     sh = lambda k: "夏普 {夏普}、每筆 {每筆}%、勝率 {勝率}%、DD {DD}%、累計 {累計}%".format(**O[k])  # noqa: E731
     ol = [(n + "（已測）", "；".join(f"{k} → {sh(k)}" for k in ks)) for n, ks in t["opt"]]
     import research_newstrat_lib as N
@@ -751,7 +759,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["opts"]:
         opts()
     if sys.argv[1:2] == ["report"]:
-        make_report()
+        make_report("--doc" in sys.argv)
     if sys.argv[1:2] == ["charts"]:
         charts()
     if sys.argv[1:2] == ["fill"]:
