@@ -1631,6 +1631,54 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_luopen": {
+   "name": "連續漲停打開後做多（大盤季線上，抱 10 天）",
+   "kind": "swing",
+   "verdict": "小量試行",
+   "date": "2026-12-23",
+   "sharpe": 0.6925605780673713,
+   "ann": 15.380705279172812,
+   "mdd": -42.16535167599821,
+   "n": 1757,
+   "oosSharpe": 0.7180858219014797,
+   "script": "scripts/research_ideas_20261224.py sw",
+   "doc": "docs/research/sw_luopen.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "dt_luopen": {
+   "name": "連續漲停打開收黑、隔天開盤買收盤賣（當沖多）",
+   "kind": "daytrade",
+   "verdict": "不建議",
+   "date": "2026-12-23",
+   "sharpe": -0.5668968238075021,
+   "ann": -10.761431719540044,
+   "mdd": -221.87227772906164,
+   "n": 2636,
+   "oosSharpe": -1.178818308720488,
+   "script": "scripts/research_ideas_20261224.py dt",
+   "doc": "docs/research/dt_luopen.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
