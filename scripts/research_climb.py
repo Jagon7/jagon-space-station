@@ -613,6 +613,9 @@ def scan2():
 XS = (0.05, 0.06, 0.07, 0.08, 0.085, 0.09)
 
 
+LATE = (3, 5)    # 看到推播再手動下單的延遲（分鐘）
+
+
 def hybrid_bars(last=260):
     """每個候選日讀一次 1 分 K：{(t, j): {"trig": (觸發分鐘, 下一分鐘收盤價, 當時是否漲停), x: 觸發後第一次漲幅 ≥ x 的 (分鐘, 下一分鐘收盤, 下一分鐘最高, 是否已漲停)}}
     價格都是還原價。盤中不知道最後會不會漲停，所以只要碰到門檻就算一筆"""
@@ -646,6 +649,9 @@ def hybrid_bars(last=260):
                     if len(h):
                         k = min(int(h[0]) + 1, len(B) - 1)
                         e[x] = (int(mi[h[0]]), float(cl[k] * K), float(hi[k] * K), bool(cl[k] >= lu))
+                        for d in LATE:
+                            k = min(int(h[0]) + d, len(B) - 1)
+                            e[x, d] = (int(mi[k]), float(cl[k] * K), bool(cl[k] >= lu))
             out[(t, j)] = e
     return out
 
@@ -685,6 +691,10 @@ def hybrid():
         return {"n": len(r), "avg": float(r.mean()), "med": float(np.median(r)), "win": float((r > 0).mean() * 100), "sum": float(r.sum()),
                 "前段": float(r[y].mean()), "後段": float(r[~y].mean())}
 
+    def nxt(rows):
+        r = np.array([(Oa[k[0] + 1, k[1]] / p - 1 - cst) * 100 for k, p in rows if k[0] + 1 < T and np.isfinite(Oa[k[0] + 1, k[1]])])
+        return {"n": len(r), "avg": float(r.mean()), "med": float(np.median(r)), "win": float((r > 0).mean() * 100)} if len(r) else {"n": 0}
+
     # 進場表：{名稱: {(t, j): (買價, 排序分數)}}；盤中的依時間先到先買，收盤的依當天成交金額（收盤時才知道）
     ent: dict = {"收盤買": {}, "隔天開盤買": {}, "一觸發就買": {}}
     for k, e in X.items():
@@ -717,8 +727,17 @@ def hybrid():
         ent[nm + "（追價買在下一分鐘最高）"] = pes
         ch = L["追到"]
         legs[nm] = {**{a: st(r) for a, r in L.items()}, "碰到門檻但已鎖住": locked, "鎖漲停比例%": len(L["追到後鎖漲停"]) / max(1, len(ch)) * 100,
+                    "追到後收盤不符合→隔天開盤就賣": nxt(L["追到後收盤不符合"]),
                     "同一批改收盤買（沒漲停且符合）": st([(k, A[k]) for k, _ in L["追到後沒鎖、收盤仍符合"]]),
                     "鎖漲停的改隔天開盤買": st([(k, ent["隔天開盤買"][k][0]) for k, _ in L["追到後鎖漲停"] if k in ent["隔天開盤買"]])}
+        for d in LATE:    # 晚幾分鐘才買到；那時已鎖漲停就買不到，收盤沒漲停且符合再收盤買
+            g = {}
+            for k, e in X.items():
+                if (x, d) in e and not e[x, d][2]:
+                    g[k] = (e[x, d][1], 1e15 - e[x, d][0] * 1e9)
+                elif fin[k] and not lu[k]:
+                    g[k] = (A[k], G["VAL"][k])
+            ent[f"{nm}（晚 {d} 分鐘）"] = g
     # 只在收漲停時改隔天開盤買、其他收盤買（不用盤中盯盤的替代做法）
     alt = dict(ent["收盤買"])
     res["替代_每筆"] = st([(k, v[0]) for k, v in alt.items()] + [(k, v[0]) for k, v in ent["隔天開盤買"].items() if lu[k]])
