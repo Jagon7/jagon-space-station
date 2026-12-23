@@ -6,11 +6,15 @@
   85g      09:01 推：開盤價在 lo～hi（85g.json 的開高區間）而且 < 停損價 → 09:01～09:05 市價放空
   高當沖比 09:01 推：開盤跳空在 gapMin～gapMax% 而且 < 停損價 → 開盤掛單已成交（沒掛到的 09:01～09:05 不追高，回測是開盤價）
   空族群弱勢 09:19 推：開盤 ≥ 昨收 ×(1＋gapMin%)、< 昨收 ×(1＋gapMax%)、現價還沒碰停損 → 09:20 市價放空
-  停損：做的那幾檔成交到昨收 +7.5% → 推停損（每檔一次），13:25 後不推
+  停損：做的那幾檔最高價碰到昨收 +7.5% → 推停損（每檔一次），13:25 後不推
+價格：開盤價、現價、最高價一律用永豐快照（不靠逐筆訂閱，名單晚到也看得到）
+名單晚到（08:30 推播排隊、flow_live 08:40 啟動時還沒提交）：08:50 起每分鐘重抓 origin/main 的 dt_morning.json；
+  到 09:01／09:19 還是沒有 → 推「今天沒有 08:30 名單，無法判斷」（2026-12-23 使用者要求）
 """
 from __future__ import annotations
 
 import json
+import subprocess
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -24,9 +28,13 @@ END = (13, 25)
 
 
 class OpenWatch:
-    def __init__(self, doc: dict, send=None, log=print):
-        self.c = {k: {x["code"]: x for x in doc.get(k) or []} for k in STRATS}
-        self.send, self.log = send, log
+    def __init__(self, doc: dict | None, send=None, log=print, path: Path | None = None, today: str = ""):
+        self.doc = doc
+        self.c = {k: {x["code"]: x for x in (doc or {}).get(k) or []} for k in STRATS}
+        self.send, self.log, self.path, self.today = send, log, path, today
+        self.api = None
+        self.last_try = None
+        self.none_sent = False
         self.lock = threading.Lock()
         self.open: dict[str, float] = {}
         self.last: dict[str, float] = {}
@@ -36,14 +44,38 @@ class OpenWatch:
 
     @classmethod
     def load(cls, path: Path, today: str, **kw):
+        doc = cls._read(path, today)
+        if doc is None:
+            (kw.get("log") or print)("當沖開盤推播：還沒有今天的 dt_morning.json，08:50 起每分鐘重抓")
+        return cls(doc, path=path, today=today, **kw)
+
+    @staticmethod
+    def _read(path: Path, today: str, remote: bool = False):
         try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            if remote:   # 重抓 main 上最新的（08:30 推播晚提交）
+                root = path.resolve().parents[2]
+                subprocess.run(["git", "-C", str(root), "fetch", "-q", "origin", "main"], timeout=30, check=False)
+                rel = path.resolve().relative_to(root).as_posix()
+                out = subprocess.run(["git", "-C", str(root), "show", f"origin/main:{rel}"], capture_output=True, text=True, timeout=30)
+                doc = json.loads(out.stdout) if out.returncode == 0 else None
+            else:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, subprocess.SubprocessError):
             return None
-        if doc.get("date") != today:
-            (kw.get("log") or print)(f"當沖開盤推播：dt_morning.json 是 {doc.get('date')} 的，不是今天")
-            return None
-        return cls(doc, **kw)
+        return doc if doc and doc.get("date") == today else None
+
+    def _snap(self, codes):
+        """{code: (開盤, 現價, 最高)}；永豐快照"""
+        if not self.api or not codes:
+            return {}
+        out = {}
+        try:
+            cons = [self.api.Contracts.Stocks[c] for c in codes]
+            for s in self.api.snapshots([k for k in cons if k is not None]):
+                out[s.code] = (float(s.open or 0), float(s.close or 0), float(s.high or 0))
+        except Exception as e:  # noqa: BLE001
+            self.log(f"當沖開盤推播快照失敗：{e}")
+        return out
 
     def codes(self):
         return sorted({c for v in self.c.values() for c in v})
@@ -58,14 +90,31 @@ class OpenWatch:
     def check(self, now: datetime):
         hm = (now.hour, now.minute)
         todo, hits = [], []
+        if self.doc is None and (8, 50) <= hm < (9, 25) and self.path and (self.last_try is None or (now - self.last_try).total_seconds() >= 55):
+            self.last_try = now
+            doc = self._read(self.path, self.today, remote=True)
+            if doc is not None:
+                self.doc = doc
+                with self.lock:
+                    self.c = {k: {x["code"]: x for x in doc.get(k) or []} for k in STRATS}
+                self.log(f"當沖開盤推播：{now:%H:%M} 重抓到今天的名單 {len(self.codes())} 檔")
+        if self.doc is None:
+            if hm >= (9, 1) and not self.none_sent:
+                self.none_sent = True
+                self._push_none(now)
+            return
+        snap = self._snap(self.codes()) if (any(k not in self.pushed and hm >= c["at"] for k, c in STRATS.items())
+                                             or (self.go and hm < END)) else {}
         with self.lock:
+            for c, (o, last, hi) in snap.items():
+                if o:
+                    self.open[c] = o
+                if last:
+                    self.last[c] = max(last, hi or 0) if any(k[1] == c for k in self.go) else last
             for k, cfg in STRATS.items():
                 if k in self.pushed or hm < cfg["at"]:
                     continue
                 self.pushed.add(k)
-                if hm >= (9, 10) and not self.open:
-                    self.log(f"{cfg['title']}：盤中才啟動、沒有開盤價，不推")
-                    continue
                 todo.append(k)
             if hm < END:
                 for key, g in self.go.items():
@@ -139,6 +188,19 @@ class OpenWatch:
             self.send(m)
         except Exception as e:  # noqa: BLE001
             self.log(f"{cfg['title']} 推播失敗：{e}")
+
+    def _push_none(self, now):
+        self.log("當沖開盤推播：到 09:01 還沒有今天的 08:30 名單")
+        if not self.send:
+            return
+        try:
+            from line_flex import Msg
+            m = Msg("⚠️ 85g／高當沖比／空族群弱勢：今天沒有名單，無法判斷", f"{now:%m/%d %H:%M}", accent="#DC2626")
+            m.line("08:30 正式版的名單到現在還沒存進系統（多半是 GitHub 排程排隊），盤中程式無法判斷哪幾檔開在進場區間；"
+                   "09:25 前會繼續重抓，抓到就補推（標⏰補發、不要追）。請以 08:30 的推播自行判斷開盤區間", bold=True)
+            self.send(m)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"當沖開盤推播失敗：{e}")
 
     def _push_stop(self, hits):
         self.log("當沖停損：" + "、".join(f"{STRATS[k]['title']} {self.c[k][c]['name']} {t} 碰 {g['stop']:g}" for (k, c), g, px, t in hits))
