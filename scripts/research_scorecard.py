@@ -423,8 +423,10 @@ def exdiv_trades(skip_tw_drop: float | None = -1.0):
 
 
 def newhigh_trades():
-    """新高法（scan_new_high）：放量長紅突破一年新高＋龍頭＋加權 > MA60，1～3 天內收黑／十字星、守住前高、在 5 日線上 → 隔天開盤買、
-    第 11 個交易日收盤賣；營收加速（最新月年增 − 前 3 月平均）≥ −3.1 才買（沒營收資料不擋）；成本 0.47%"""
+    """新高法（scan_new_high）：放量長紅突破一年新高＋龍頭＋加權 > MA60，1～3 天內 13:15 收黑／十字星、守住前高、在 5 日線上 → 當天收盤買、
+    訊號日 +12 個交易日開盤賣（2026-12-23 使用者決定，原本隔天開盤買、第 11 天收盤賣）；營收加速（最新月年增 − 前 3 月平均）≥ −3.1 才買
+    （沒營收資料不擋；截止日當天盤中還不算知道）；成本 0.47%
+    13:15 的價格：有 1 分 K 用真的（entry_timing/px1315.json，2020-03 起），沒有的用收盤價代替（稍微樂觀，見 docs/research/entry_timing.md）"""
     import research_new_high as nh
     px_, mk = nh.load()
     sec = nh.sector_map()
@@ -439,12 +441,16 @@ def newhigh_trades():
         doc = json.loads(fp.read_text(encoding="utf-8"))
         rev[fp.stem] = {c: [v[3], v[4]] for c, v in doc.items() if isinstance(v, list) and len(v) > 4}
     months = sorted(rev)
+    try:
+        r1315 = json.loads((DATA / "research" / "entry_timing" / "px1315.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        r1315 = {}
 
-    import research_revtime as RT   # 2026-12-22：截止日＝10 日（含）後第一個交易日（遇假日順延）；訊號日收盤決定、隔天開盤買 → d ≥ 截止日就算知道
+    import research_revtime as RT   # 2026-12-22：截止日＝10 日（含）後第一個交易日（遇假日順延）；2026-12-23 改 13:15 決定、當天收盤買 → d > 截止日才算知道
     _dl = RT.deadlines(mkt)
 
     def accel(c, day):
-        lm = RT.latest_known(day, _dl, decide_close=True)
+        lm = RT.latest_known(day, _dl, decide_close=False)
         ks = [k for k in months if k <= lm][-4:]
         if not ks or ks[-1] != lm:
             return None
@@ -479,20 +485,24 @@ def newhigh_trades():
                 continue
             for k in (1, 2, 3):
                 b = i + k
-                if b + 11 >= len(cl) or b in f["bad"] or cl[b] < prior:
+                if b + 12 >= len(cl) or b in f["bad"]:
                     break
-                m5 = nh.ma(cl, b, 5)
-                if (cl[b] <= o[b] or abs(cl[b] / o[b] - 1) <= 0.003) and m5 and cl[b] > m5:
+                p = cl[b] * r1315.get(f"{d[b]}|{c}", 1.0)
+                if p >= prior and (p <= o[b] or abs(p / o[b] - 1) <= 0.003) and p > (sum(cl[b - 4:b]) + p) / 5:
                     if (c, b) in seen:
                         break
                     seen.add((c, b))
                     a = accel(c, d[b])
                     if a is not None and a < -3.1:
                         break
-                    E = o[b + 1]
-                    path = [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, b + 12)]
-                    path[-1] = (path[-1][0], path[-1][1] - 0.47)
+                    if cl[b] / cl[b - 1] - 1 >= (0.065 if d[b] < "2015-06-01" else 0.095):   # 收盤漲停買不到
+                        break
+                    E = cl[b]
+                    path = [(d[b], 0.0)] + [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, b + 12)]
+                    path.append((d[b + 12], (o[b + 12] / E - 1) * 100 - 0.47))
                     out.append({"code": c, "path": path})
+                    break
+                if cl[b] < prior:
                     break
     return out
 
@@ -564,7 +574,8 @@ def bottom_trades():
 
 def theme_trades(top: int | None = 3):
     """族群點火（build_theme_ignite）強訊號：RS（族群等權÷全市場等權）第一次創 250 日新高（之前 120 天沒創過），
-    且量比 ≥ 1.5 或成員站上 MA50 ≥ 80% → 當天收盤買、拿 120 個交易日；成本 0.47%；族群成員用現在的（有偏差）
+    且量比 ≥ 1.5 或成員站上 MA50 ≥ 80% → 隔天收盤買（21:00 才推播，當天收盤買不到）、
+    訊號日 +121 個交易日開盤賣（2026-12-23 使用者決定，原本寫當天收盤買、第 120 天收盤賣）；成本 0.47%；族群成員用現在的（有偏差）
     top：只買族群裡點火日前 60 天漲最多的 top 檔等權（2026-12-13 使用者同意採用，第六輪：夏普 0.95 → 1.05）；None＝買族群等權"""
     import numpy as np
     import research_theme_start as ts
@@ -573,6 +584,14 @@ def theme_trades(top: int | None = 3):
     days = [d for d in sorted(tw) if d >= "2011-06"]
     G = tg.groups(filter_only=True)   # 跟上線一致（2026-12-14）
     px_ = ts.load_px(sorted({c for cs in G.values() for c in cs}))
+    opens = {}
+
+    def op(c, d):
+        """還原開盤價"""
+        if c not in opens:
+            doc = json.loads((DATA / "research" / "yahoo_adj" / f"{c}.json").read_text(encoding="utf-8"))["d"]
+            opens[c] = {r[0]: r[1] * r[6] / r[4] for r in doc if all(r[1:5]) and r[6]}
+        return opens[c].get(d)
     T = ts.group_frame(sorted(px_), px_, days, {})["idx"]
     out = []
     for g, cs in G.items():
@@ -602,18 +621,26 @@ def theme_trades(top: int | None = 3):
                 pick = [c for _, c in sc[:top]]
                 if not pick:
                     continue
-                path = []
-                for k in range(1, n + 1):
-                    vals = [px_[c][days[i + k]][0] / px_[c][days[i]][0] for c in pick if days[i + k] in px_[c]]
-                    if vals:
-                        path.append((days[i + k], (st.mean(vals) - 1) * 100))
-                if not path:
+                e = i + 1                                        # 隔天收盤買；收盤漲停的那一檔買不到
+                lim = 0.065 if days[e] < "2015-06-01" else 0.095
+                pick = [c for c in pick if days[e] in px_[c] and px_[c][days[e]][0] / px_[c][days[i]][0] - 1 < lim]
+                if not pick:
                     continue
+                path = [(days[e], 0.0)]
+                for k in range(1, min(119, len(days) - 1 - e) + 1):
+                    vals = [px_[c][days[e + k]][0] / px_[c][days[e]][0] for c in pick if days[e + k] in px_[c]]
+                    if vals:
+                        path.append((days[e + k], (st.mean(vals) - 1) * 100))
+                if e + 120 < len(days):
+                    vals = [op(c, days[e + 120]) / px_[c][days[e]][0] for c in pick if op(c, days[e + 120])]
+                    path.append((days[e + 120], ((st.mean(vals) - 1) * 100 if vals else path[-1][1]) - 0.47))
+                out.append({"code": g, "path": path, "picks": pick, "sig": days[i], "done": e + 120 < len(days)})
+                continue
             else:
                 path = [(days[i + k], (idx[i + k] / idx[i] - 1) * 100) for k in range(1, n + 1)]
             if n == 120:
                 path[-1] = (path[-1][0], path[-1][1] - 0.47)
-            out.append({"code": g, "path": [(days[i], 0.0)] + path, "picks": pick if top else None})
+            out.append({"code": g, "path": [(days[i], 0.0)] + path, "picks": None, "sig": days[i], "done": n == 120})
     return out
 
 
@@ -787,9 +814,9 @@ def main():
         "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中，只做藍燈散戶擁擠）"),
         "euphoria": lambda: intraday_report(euphoria_trades(), "狂歡開盤放空（09:00 開盤空、收盤補）"),
         "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),
-        "newHigh": lambda: swing_report(newhigh_trades(), "新高法（隔天開盤買、拿 10 天）"),
+        "newHigh": lambda: swing_report(newhigh_trades(), "新高法（13:15 判斷、當天收盤買，第 13 天開盤賣）"),
         "bottom": lambda: (lambda r: swing_report(r[0], "抄底訊號（加權指數，拿 20 天）", days=r[1]))(bottom_trades()),
-        "theme": lambda: swing_report(theme_trades(), "族群點火（買族群最強 3 檔，拿 120 天）"),
+        "theme": lambda: swing_report(theme_trades(), "族群點火（買族群最強 3 檔，隔天收盤買、第 121 天開盤賣）"),
         "volsurge": lambda: swing_report(volsurge_trades(), "十日波段・出量做多 試行版（10 檔＋放量Z≥2＋大盤濾網，T 收盤買、第 11 天開盤賣）"),
         "climb": lambda: swing_report(climb_trades(), "量價齊揚（一年新高起漲，漲停前追／收盤前確認買，跌破 20 日線賣；10 檔，2020-03 起）"),
         "txRegime": tx_regime,
