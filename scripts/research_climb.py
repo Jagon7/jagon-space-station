@@ -128,14 +128,14 @@ def market_gate():
     return np.r_[False, g[:-1]]
 
 
-def sim(p, cost_mult=1.0, seed=None, start=START, sig=None, px=None, slip=0.0):
+def sim(p, cost_mult=1.0, seed=None, start=START, sig=None, px=None, slip=0.0, sc=None):
     """N 格等權複利。entry=open：t+1 開盤買（開盤漲停買不到）；close：t 收盤買（收漲停買不到）；px={(t,j): 盤中還原價} 時用該價
     exit：'H10' 抱到第 10 天收盤；'ma10' 收盤跌破 10 日線 → 隔天開盤賣（最多抱 60 天）；stop：進場價 −x 盤中觸價，跳空用開盤價
     跌停賣不掉就順延。slip：進出場各多付的滑價"""
     O, Lw, C, A, K, BAD = G["O"], G["L"], G["C"], G["A"], G["K"], G["BAD"]
     F = N.feats()
     sig = signal(p) if sig is None else sig
-    sc = score(p["rank"])
+    sc = score(p["rank"]) if sc is None else sc
     gate = market_gate() if p["gate"] else None
     cst = costs.cost("stock_swing", cost_mult) + 2 * slip
     days = G["days"]
@@ -610,6 +610,145 @@ def scan2():
     print(len(need), best["p"], bl["p"], flush=True)
 
 
+XS = (0.05, 0.06, 0.07, 0.08, 0.085, 0.09)
+
+
+def hybrid_bars(last=260):
+    """每個候選日讀一次 1 分 K：{(t, j): {"trig": (觸發分鐘, 下一分鐘收盤價, 當時是否漲停), x: 觸發後第一次漲幅 ≥ x 的 (分鐘, 下一分鐘收盤, 下一分鐘最高, 是否已漲停)}}
+    價格都是還原價。盤中不知道最後會不會漲停，所以只要碰到門檻就算一筆"""
+    q, thr, lv = need_mask()
+    F = N.feats()
+    ci = {c: j for j, c in enumerate(G["codes"])}
+    t0 = next(i for i, d in enumerate(G["days"]) if d >= "2020-03-02")
+    want = {(int(t), int(j)) for t, j in zip(*np.nonzero(q)) if t >= t0}
+    out = {}
+    for f in sorted((N.P.DATA / "research" / "intraday_1m").glob("*.json.gz")):
+        for key, v in json.loads(gzip.decompress(f.read_bytes())).items():
+            d, c = key.split("|")
+            t, j = G["di"].get(d), ci.get(c)
+            if (t, j) not in want or not v or not v[1]:
+                continue
+            B = np.array(v[1], float)
+            raw = lambda x: v[0] * (1 + x / 1e4)  # noqa: E731
+            sc = G["O"][t, j] / raw(B[0, 1])
+            cv = np.cumsum(B[:, 5]) * 1000 / sc
+            if not (0.5 <= cv[-1] / G["V"][t, j] <= 1.2) or not (0.2 < sc < 5):
+                continue
+            cl, hi, mi, K, lu = raw(B[:, 4]) * sc, raw(B[:, 2]) * sc, B[:, 0], G["K"][t, j], F["lu"][t, j] - 1e-9
+            e: dict = {}
+            hit = np.flatnonzero((cv >= thr[t, j]) & (cl > lv[t, j]) & (np.cumsum(B[:, 5] * 1000 * raw(B[:, 4])) >= 5e7) & (mi <= last))
+            if len(hit):
+                a = int(hit[0])
+                k = min(a + 1, len(B) - 1)
+                e["trig"] = (int(mi[a]), float(cl[k] * K), bool(cl[k] >= lu))
+                for x in XS:
+                    h = np.flatnonzero((np.arange(len(B)) >= a) & (cl >= G["REF"][t, j] * (1 + x)) & (mi <= last))
+                    if len(h):
+                        k = min(int(h[0]) + 1, len(B) - 1)
+                        e[x] = (int(mi[h[0]]), float(cl[k] * K), float(hi[k] * K), bool(cl[k] >= lu))
+            out[(t, j)] = e
+    return out
+
+
+def exit_px():
+    """最終版出場（進場隔天起收盤跌破 20 日線 → 再隔天開盤賣，最多 60 天）：每個 (t, j) 的賣價；所有進場方式用同一個賣價，差別只在買價"""
+    A, Oa, ma = G["A"], G["O"] * G["K"], N.feats()["ma20"]
+    T = len(A)
+
+    def f(t, j):
+        z = min(T - 1, t + 60)
+        c = np.flatnonzero(A[t + 1:z + 1, j] < ma[t + 1:z + 1, j])
+        u = t + 2 + int(c[0]) if len(c) else t + 61
+        return Oa[u, j] if u < T else np.nan
+    return f
+
+
+def hybrid():
+    """混合進場（2026-12-23 使用者提出）：觸發後先不買；漲幅到 x 就在漲停前追（下一分鐘成交，已鎖漲停買不到）；其他的收盤仍符合條件就收盤買
+    對照：收盤買、隔天開盤買、一觸發就買；同一批有 1 分 K 的候選日"""
+    X = hybrid_bars()
+    F, A, C, Oa = N.feats(), G["A"], G["C"], G["O"] * G["K"]
+    T, S = A.shape
+    fin = raw_signal(FINAL)
+    lu = b(C >= F["lu"])
+    cst = costs.cost("stock_swing")
+    ex = exit_px()
+    res: dict = {"候選日": len(X), "有觸發": sum("trig" in e for e in X.values()), "收盤符合": sum(bool(fin[k]) for k in X),
+                 "收盤符合且收漲停": sum(bool(fin[k] and lu[k]) for k in X)}
+    exv = {k: ex(*k) for k in X if k[0] + 2 < T}
+
+    def st(rows):
+        r = np.array([(exv[k] / p - 1 - cst) * 100 for k, p in rows if k in exv and np.isfinite(exv[k])])
+        y = np.array([G["days"][k[0]] < "2023-07-01" for k, p in rows if k in exv and np.isfinite(exv[k])], bool)
+        if len(r) < 20:
+            return {"n": len(r)}
+        return {"n": len(r), "avg": float(r.mean()), "med": float(np.median(r)), "win": float((r > 0).mean() * 100), "sum": float(r.sum()),
+                "前段": float(r[y].mean()), "後段": float(r[~y].mean())}
+
+    # 進場表：{名稱: {(t, j): (買價, 排序分數)}}；盤中的依時間先到先買，收盤的依當天成交金額（收盤時才知道）
+    ent: dict = {"收盤買": {}, "隔天開盤買": {}, "一觸發就買": {}}
+    for k, e in X.items():
+        t, j = k
+        if fin[k] and not lu[k]:
+            ent["收盤買"][k] = (A[k], G["VAL"][k])
+        if fin[k] and t + 1 < T and not G["BAD"][t + 1, j] and G["O"][t + 1, j] < F["lu"][t + 1, j] - 1e-9:
+            ent["隔天開盤買"][k] = (Oa[t + 1, j], G["VAL"][k])
+        if "trig" in e and not e["trig"][2]:
+            ent["一觸發就買"][k] = (e["trig"][1], 1e15 - e["trig"][0] * 1e9)
+    legs = {}
+    for x in XS:
+        h, pes = {}, {}
+        L: dict = {"追到": [], "追到後鎖漲停": [], "追到後沒鎖、收盤仍符合": [], "追到後收盤不符合": [], "收盤買": []}
+        locked = 0
+        for k, e in X.items():
+            if x in e and not e[x][3]:
+                p = e[x][1]
+                h[k] = (p, 1e15 - e[x][0] * 1e9)
+                pes[k] = (min(e[x][2], F["lu"][k] / 0.995 * G["K"][k]), h[k][1])
+                L["追到"].append((k, p))
+                L["追到後鎖漲停" if lu[k] else "追到後沒鎖、收盤仍符合" if fin[k] else "追到後收盤不符合"].append((k, p))
+                continue
+            locked += x in e
+            if fin[k] and not lu[k]:
+                h[k] = pes[k] = (A[k], G["VAL"][k])
+                L["收盤買"].append((k, A[k]))
+        nm = f"混合 +{x * 100:g}%"
+        ent[nm] = h
+        ent[nm + "（追價買在下一分鐘最高）"] = pes
+        ch = L["追到"]
+        legs[nm] = {**{a: st(r) for a, r in L.items()}, "碰到門檻但已鎖住": locked, "鎖漲停比例%": len(L["追到後鎖漲停"]) / max(1, len(ch)) * 100,
+                    "同一批改收盤買（沒漲停且符合）": st([(k, A[k]) for k, _ in L["追到後沒鎖、收盤仍符合"]]),
+                    "鎖漲停的改隔天開盤買": st([(k, ent["隔天開盤買"][k][0]) for k, _ in L["追到後鎖漲停"] if k in ent["隔天開盤買"]])}
+    # 只在收漲停時改隔天開盤買、其他收盤買（不用盤中盯盤的替代做法）
+    alt = dict(ent["收盤買"])
+    res["替代_每筆"] = st([(k, v[0]) for k, v in alt.items()] + [(k, v[0]) for k, v in ent["隔天開盤買"].items() if lu[k]])
+    res["每筆"] = {nm: st([(k, v[0]) for k, v in d.items()]) for nm, d in ent.items()}
+    res["兩段"] = legs
+
+    def port(nm, d, keep=None, slip=0.0):
+        sg, px, sc = np.zeros((T, S), bool), {}, np.full((T, S), -1e18)
+        for k, (p, z) in d.items():
+            if keep is None or keep[k]:
+                sg[k], px[k], sc[k] = True, p, z
+        if nm == "隔天開盤買":
+            return sim({**FINAL, "entry": "open"}, sig=sg, sc=sc, start="2020-03-02", slip=slip)
+        return sim({**FINAL, "entry": "intraday"}, sig=sg, px=px, sc=sc, start="2020-03-02", slip=slip)
+
+    main_ = [n for n in ent if "最高" not in n]
+    res["組合"], res["組合_滑價0.3%"], res["組合_抽樣"] = {}, {}, {}
+    masks = [np.random.default_rng(sd).random((T, S)) < 0.8 for sd in range(12)]    # 每次隨機拿掉 20% 訊號，各種進場用同一組遮罩
+    for nm, d in ent.items():
+        r = port(nm, d)
+        res["組合"][nm] = {**stats(r), "前段夏普": stats(r, None, "2023-06-30")["sharpe"], "後段夏普": stats(r, "2023-07-01")["sharpe"]}
+        if nm in main_:
+            res["組合_滑價0.3%"][nm] = stats(port(nm, d, slip=0.003))
+            z = [stats(port(nm, d, keep=m)) for m in masks]
+            res["組合_抽樣"][nm] = {q: [float(np.percentile([y[q] for y in z], c)) for c in (0, 50, 100)] for q in ("sharpe", "ann", "mdd")}
+            res["組合_抽樣"][nm]["sharpes"] = [y["sharpe"] for y in z]
+        print(nm, {a: round(v or 0, 2) for a, v in res["組合"][nm].items()}, {a: round(v, 2) for a, v in res["每筆"][nm].items()}, flush=True)
+    (OUTD / "hybrid.json").write_text(json.dumps(res, ensure_ascii=False, default=float, indent=1), encoding="utf-8")
+
+
 BENCH: dict = {}
 SPEC = Spec(
     id="sw_climb", name="量價階梯＋一年新高（起漲波段）", kind="swing",
@@ -800,5 +939,5 @@ def report():
 
 
 if __name__ == "__main__":
-    {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report,
+    {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report, "hybrid": hybrid,
      "luck": lambda: (OUTD / "luck.json").write_text(json.dumps(luck(FINAL), ensure_ascii=False), encoding="utf-8")}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
