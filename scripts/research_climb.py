@@ -613,6 +613,7 @@ def scan2():
 XS = (0.05, 0.06, 0.07, 0.08, 0.085, 0.09)
 
 
+CHECK = (240, 250, 255, 260)    # 收盤前確認的時點：13:00、13:10、13:15、13:20
 LATE = (3, 5)    # 看到推播再手動下單的延遲（分鐘）
 
 
@@ -639,6 +640,10 @@ def hybrid_bars(last=260):
                 continue
             cl, hi, mi, K, lu = raw(B[:, 4]) * sc, raw(B[:, 2]) * sc, B[:, 0], G["K"][t, j], F["lu"][t, j] - 1e-9
             e: dict = {}
+            for m in CHECK:    # 收盤前 m 分鐘時看到的樣子：(條件成立, 已漲停)
+                a = int(np.searchsorted(mi, m, "right")) - 1
+                if a >= 0:
+                    e["c", m] = (bool(cv[a] >= thr[t, j] and cl[a] > lv[t, j] and np.sum(B[:a + 1, 5] * 1000 * raw(B[:a + 1, 4])) >= 5e7), bool(cl[a] >= lu))
             hit = np.flatnonzero((cv >= thr[t, j]) & (cl > lv[t, j]) & (np.cumsum(B[:, 5] * 1000 * raw(B[:, 4])) >= 5e7) & (mi <= last))
             if len(hit):
                 a = int(hit[0])
@@ -778,6 +783,75 @@ def hybrid():
     V.LAST_CURVE["sw_climb_hybrid"] = {"rets": r.rets(), "trades": r.trades, "open": r.extra["open"], "extra_curves": cv}
     RP.charts({"spec": {"id": "sw_climb_hybrid", "name": "量價階梯・混合進場（+8.5% 追）", "is_end": "2023-06-30", "split_label": " 後段 →"}})
     (OUTD / "hybrid.json").write_text(json.dumps(res, ensure_ascii=False, default=float, indent=1), encoding="utf-8")
+
+
+def live_entries(X, x=0.085, m=260):
+    """上線版進場：觸發後漲幅到 x 且還沒鎖漲停 → 下一分鐘追；其他的在 m 分鐘（260＝13:20）時條件仍成立、還沒漲停 → 掛收盤價買。
+    m=None：用收盤資料判斷（回測版）。收盤漲停＝沒買到。回傳 {(t, j): (還原買價, 排序分數)}、收盤前判斷的對錯筆數"""
+    F, A, C = N.feats(), G["A"], G["C"]
+    fin, lu = raw_signal(FINAL), b(C >= F["lu"])
+    ent, chk = {}, {k: [] for k in ("兩邊都買", "13:20 判斷買、收盤其實不符合", "收盤符合、但 13:20 還不符合")}
+    for k, e in X.items():
+        if x in e and not e[x][3]:
+            ent[k] = (e[x][1], 1e15 - e[x][0] * 1e9)
+            continue
+        ok, lk = (bool(fin[k]), False) if m is None else e.get(("c", m), (False, False))
+        if ok and not lk and not lu[k]:
+            ent[k] = (A[k], G["VAL"][k])
+        if m is not None and not lu[k] and not lk and (ok or fin[k]):
+            chk["兩邊都買" if ok and fin[k] else "13:20 判斷買、收盤其實不符合" if ok else "收盤符合、但 13:20 還不符合"].append(k)
+    return ent, chk
+
+
+def live_port(ent, keep=None):
+    T, S = G["A"].shape
+    sg, sc = np.zeros((T, S), bool), np.full((T, S), -1e18)
+    for k, (_, z) in ent.items():
+        if keep is None or keep[k]:
+            sg[k], sc[k] = True, z
+    return sim({**FINAL, "entry": "intraday"}, sig=sg, px={k: v[0] for k, v in ent.items()}, sc=sc, start="2020-03-02")
+
+
+def watch(t):
+    """第 t 天的盤中觀察名單，只用 t−1 收盤以前的資料：昨天收漲且量比前一天大、昨天還沒成立過訊號、今天漲停以內碰得到一年新高
+    回傳 [(代號, 參考價, 新高門檻價, 量門檻張, 漲停價)]；價格是當天的實際價格"""
+    q, thr, lv = need_mask()
+    L1 = feats()["L"][t - 1]
+    up, _ = N.P.limits(G["REF"], G["LIM"])
+    with np.errstate(invalid="ignore"):
+        ok = (L1 >= FINAL["k"] - 1) & (G["REF"][t] >= 10) & ~G["BAD"][t - 1] & ~raw_signal(FINAL)[t - 1] & (lv[t] < up[t]) & np.isfinite(thr[t])
+    return [(G["codes"][j], round(float(G["REF"][t, j]), 2), round(float(lv[t, j]), 2), int(thr[t, j] // 1000), round(float(up[t, j]), 2)) for j in np.flatnonzero(ok)]
+
+
+def live():
+    """上線規格檢查：收盤前就判斷和回測「收盤買」差多少、每天要盯幾檔、近 15 天對照答案（給營運核對程式）"""
+    X = hybrid_bars()
+    T, S = G["A"].shape
+    ex, cst, res = exit_px(), costs.cost("stock_swing"), {}
+    masks = [np.random.default_rng(sd).random((T, S)) < 0.8 for sd in range(12)]
+    for nm, m in [("回測版：收盤才判斷", None), ("13:20 判斷", 260), ("13:15 判斷", 255), ("13:10 判斷", 250), ("13:00 判斷", 240)]:
+        ent, chk = live_entries(X, m=m)
+        z = [stats(live_port(ent, k)) for k in masks]
+        res[nm] = {**stats(live_port(ent)), "抽樣中位": {q: float(np.median([y[q] for y in z])) for q in ("sharpe", "ann", "mdd")}, "抽樣最差DD": min(y["mdd"] for y in z)}
+        for a, ks in chk.items():
+            v = np.array([(ex(*k) / G["A"][k] - 1 - cst) * 100 for k in ks if k[0] + 2 < T])
+            v = v[np.isfinite(v)]
+            res[nm][a.replace("13:20", nm[:5])] = {"n": len(ks), "avg": float(v.mean()) if len(v) else None}
+        print(nm, res[nm], flush=True)
+    raw_signal(FINAL)
+    t0 = next(i for i, d in enumerate(G["days"]) if d >= "2025-12-01")
+    n = [len(watch(t)) for t in range(t0, T, 5)]
+    res["每天要盯幾檔（近一年抽樣）"] = {"中位": float(np.median(n)), "九成": float(np.percentile(n, 90)), "最多": max(n)}
+    fin, lu = raw_signal(FINAL), b(G["C"] >= N.feats()["lu"])
+    day = {}
+    for t in range(T - 15, T):
+        a = [k for k in X if k[0] == t]
+        day[G["days"][t]] = {
+            "觀察名單": watch(t), "有觸發": [[G["codes"][k[1]], X[k]["trig"][0]] for k in sorted(a) if "trig" in X[k]],
+            "漲8.5%可追": [[G["codes"][k[1]], X[k][0.085][0]] for k in sorted(a) if 0.085 in X[k] and not X[k][0.085][3]],
+            "收盤符合": [[G["codes"][j], bool(lu[t, j])] for j in np.flatnonzero(fin[t] & ~fin[t - 1])]}
+    res["近15天對照"] = day
+    (OUTD / "live_check.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
 
 BENCH: dict = {}
@@ -971,4 +1045,5 @@ def report():
 
 if __name__ == "__main__":
     {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report, "hybrid": hybrid,
+     "live": live,
      "luck": lambda: (OUTD / "luck.json").write_text(json.dumps(luck(FINAL), ensure_ascii=False), encoding="utf-8")}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()

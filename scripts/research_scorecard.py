@@ -518,6 +518,26 @@ def volsurge_trades():
     return out
 
 
+def climb_trades():
+    """量價齊揚（2026-12-23 使用者上線）：量價階梯＋一年新高；盤中觸發後漲到 8.5% 且還沒鎖漲停就追，其他的 13:20 仍符合才掛收盤價買；
+    10 格、跌破 20 日線隔天開盤賣（最多 60 天）、不設固定停損；成本 0.471%（research_climb.py live_entries 同一套；1 分 K 2020-03 起）"""
+    import numpy as np
+    import research_climb as CL
+    ent, _ = CL.live_entries(CL.hybrid_bars())
+    res = CL.live_port(ent)
+    G = CL.G
+    di, A = G["di"], G["A"]
+    ci = {c: j for j, c in enumerate(G["codes"])}
+    out = []
+    for t in res.trades:
+        a, b, j = di[t["in"]], di[t["out"]], ci[t["code"]]
+        px = ent[(a, j)][0]
+        path = [(G["days"][k], float((A[k, j] / px - 1) * 100)) for k in range(a, b) if np.isfinite(A[k, j])]
+        path.append((G["days"][b], float(t["ret"] * 100)))
+        out.append({"code": t["code"], "path": path})
+    return out
+
+
 def _twii():
     return {r[0]: r[4] for r in json.loads((DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"] if r[4]}
 
@@ -771,6 +791,7 @@ def main():
         "bottom": lambda: (lambda r: swing_report(r[0], "抄底訊號（加權指數，拿 20 天）", days=r[1]))(bottom_trades()),
         "theme": lambda: swing_report(theme_trades(), "族群點火（買族群最強 3 檔，拿 120 天）"),
         "volsurge": lambda: swing_report(volsurge_trades(), "十日波段・出量做多 試行版（10 檔＋放量Z≥2＋大盤濾網，T 收盤買、第 11 天開盤賣）"),
+        "climb": lambda: swing_report(climb_trades(), "量價齊揚（一年新高起漲，漲停前追／收盤前確認買，跌破 20 日線賣；10 檔，2020-03 起）"),
         "txRegime": tx_regime,
         "txS21": lambda: tx_col("S21", "台指期 2:1 當沖（09:15 型態挑 BO／MR 訊號）"),
         "txMomo": lambda: tx_col("MOMO", "台指期日內順勢（MOMO，09:00 起）"),
