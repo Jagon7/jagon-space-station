@@ -1533,9 +1533,9 @@
   "lowerTail": 0.01,
   "vix": 17.0,
   "vixOff": 35.19,
-  "credit20": 0.45,
-  "spx1": -0.42,
-  "soxDD": -26.65,
+  "credit20": 0.47,
+  "spx1": 0.66,
+  "soxDD": -22.92,
   "margin": null,
   "fedCut30": false
  }
