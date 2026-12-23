@@ -1561,6 +1561,8 @@
    "oosSharpe": null,
    "from": "2020-03-02",
    "sharpeMedian": 1.45,
+   "annTo2025": 41.75,
+   "sharpeTo2025": 1.25,
    "annMedian": 53.42,
    "mddMedian": -36.71,
    "mddWorst": -52.55,
