@@ -45,7 +45,13 @@ const PLAN = [
   ["19:45", WD, "broker-evening.yml"],   // 重點分點大額進出，等到 20:00 才發
   ["20:25", WD, "broker-evening.yml"],   // 分點資料晚出來時的備援
   ["20:20", ALL, "fetch-intel.yml"],
-  ["20:55", ALL, "dt-evening.yml"],      // 當沖清單前一晚預覽（明天是交易日才發，含週日晚上）
+  ["19:00", ALL, "dt-evening.yml"],      // 當沖清單前一晚預覽（明天是交易日才發，含週日晚上）：19:00 初版（還沒剔除暫停先賣後買）
+  ["19:30", WD, "dt-evening.yml"],       // 19:30～22:00 每 30 分鐘：探當沖量（記公布時間）、補漲停隔日黑K、到了就發定案
+  ["20:00", WD, "dt-evening.yml"],
+  ["20:30", WD, "dt-evening.yml"],
+  ["21:00", ALL, "dt-evening.yml"],
+  ["21:30", WD, "dt-evening.yml"],
+  ["22:00", WD, "dt-evening.yml"],
   ["22:20", ALL, "dt-evening.yml"],      // 備援：當沖資料晚到
   ["21:10", WD, "grouprb-paper.yml"],     // 類股反彈紙上追蹤（只記錄，2026-12-24 起）
   ["20:50", WD, "momo-rotation.yml"],    // 動能輪動（試行）：週二週檢查＋到期／補股才推 Telegram
