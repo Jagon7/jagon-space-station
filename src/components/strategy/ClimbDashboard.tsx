@@ -2,15 +2,15 @@
 
 import { useStaticJson } from "@/lib/static-json";
 
-type Watch = { code: string; name?: string; close?: number; hi250?: number; volX?: number; steps?: number; valueYi?: number; chasePx?: number; note?: string };
-type Intra = { code: string; name?: string; time?: string; px?: number; ret?: number; kind?: string; locked?: boolean | null; note?: string };
-type Cand = { code: string; name?: string; close?: number; ret?: number; volX?: number; steps?: number; valueYi?: number; kind?: string; buy?: boolean | null; note?: string };
-type Pos = { code: string; name?: string; entryDate?: string; entry?: number; kind?: string; last?: number; ret?: number; ma20?: number; exitTomorrow?: boolean | null; day?: number };
+type Watch = { code: string; name?: string; close?: number; ref?: number; pxThr?: number; dist?: number; volThrLots?: number; limitUp?: number; chasePx?: number; volX?: number; steps?: number; valueYi?: number; note?: string };
+type Intra = { code: string; name?: string; time?: string; px?: number; action?: string; kind?: string; late?: boolean; note?: string };
+type Cand = { code: string; name?: string; px?: number; amountYi?: number; buy?: boolean | null; note?: string };
+type Pos = { code: string; name?: string; entryDate?: string; entry?: number; kind?: string; last?: number; ret?: number; ma20?: number; exitTomorrow?: boolean | null; exitOn?: string; exitWhy?: string; day?: number };
 type Trade = { code: string; name?: string; entryDate?: string; entry?: number; exitDate?: string; exit?: number; ret?: number; kind?: string; why?: string };
 type BtTr = { code: string; name: string; in: string; out: string; days: number; ret: number; why?: string };
 type Data = {
   ready: boolean; asof: string | null; next: string | null; updatedAt: string | null; params: Record<string, unknown> | null;
-  watch: Watch[]; intraday: Intra[]; cand: Cand[]; pos: Pos[]; trades: Trade[];
+  watchN?: number; free?: number | null; nav: [string, number][]; watch: Watch[]; intraday: Intra[]; cand: Cand[]; pos: Pos[]; trades: Trade[];
   bt: { name: string; verdict: string; sharpe: number | null; oosSharpe: number | null; ann: number | null; mdd: number | null; n: number | null; live: string | null;
     from?: string | null; sharpeMedian?: number | null; annMedian?: number | null; mddMedian?: number | null; mddWorst?: number | null; annTo2025?: number | null; sharpeTo2025?: number | null } | null;
   btTrades: { n: number; from: string; to: string; avg: number; med: number; win: number; daysAvg: number; daysMed: number; daysMax: number; byYear: [string, number, number][] } | null;
@@ -22,6 +22,8 @@ const sg = (v: number | null | undefined, n = 2) => (v == null ? "—" : `${v > 
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? "text-[#8b97ab]" : v > 0 ? "text-[#f05252]" : "text-[#22c55e]");
 const box = "rounded-xl border border-[#243247] bg-[#0d1220]";
 const kindTxt = (k?: string) => (k === "chase" ? "盤中追" : k === "close" ? "收盤買" : k ?? "—");
+const ACT: Record<string, string> = { trigger: "觸發（先不買）", locked: "已鎖漲停，不追", full: "格子滿，不列入", late: "⏰ 補發，不要追" };
+const actTxt = (r: Intra) => (r.action === "buy" ? (r.kind === "close" ? "收盤集合競價買" : "追價買") : ACT[r.action ?? ""] ?? r.action ?? "—");
 const name = (code: string, n?: string) => <><span className="text-slate-200">{n ?? code}</span><span className="ml-1.5 font-mono text-[#8b97ab]">{code}</span></>;
 
 function Table({ head, children, min = 560 }: { head: string[]; children: React.ReactNode; min?: number }) {
@@ -94,42 +96,50 @@ export default function ClimbDashboard() {
       ) : (
         <>
           <section className={box}>
-            <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">今天盤中要盯（{data.asof ?? "—"} 收盤後產生{data.next ? `，${data.next} 盤中` : ""}，{data.watch.length} 檔）</div>
+            <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">{data.next ?? "明天"} 觀察名單（{data.asof ?? "—"} 收盤後產生，{data.watchN ?? data.watch.length} 檔；依離新高門檻由近到遠）</div>
+            <div className="px-4 pb-2 text-[11px] text-[#8b97ab]">盤中累積量 &gt; 量門檻、現價 &gt; 新高門檻、累積成交 ≥ 5,000 萬＝觸發（先不買）；觸發後漲到追價價、還沒鎖漲停才追。真正買哪一檔要盤中才知道。</div>
             {data.watch.length ? (
-              <Table head={["股票", "昨收", "+8.5% 追價價位", "一年高點", "量倍數", "連漲連量天數", "成交（億）", "備註"]} min={760}>
+              <Table head={["股票", "參考價", "新高門檻", "離門檻", "量門檻（張）", "+8.5% 追價", "漲停價", "量倍數", "連漲連量", "今天成交（億）"]} min={900}>
                 {data.watch.map((w) => (
                   <tr key={w.code} className="border-b border-[#1a2436]">
-                    <td>{name(w.code, w.name)}</td><td className="font-mono">{num(w.close)}</td>
-                    <td className="font-mono text-[#f59e0b]">{num(w.chasePx ?? (w.close != null ? Math.round(w.close * 1.085 * 100) / 100 : null))}</td>
-                    <td className="font-mono">{num(w.hi250)}</td><td className="font-mono">{w.volX == null ? "—" : `${num(w.volX, 1)} 倍`}</td>
-                    <td className="font-mono">{w.steps ?? "—"}</td><td className="font-mono">{num(w.valueYi, 1)}</td><td className="text-[#a3adbd]">{w.note ?? "—"}</td>
+                    <td>{name(w.code, w.name)}</td><td className="font-mono">{num(w.ref ?? w.close)}</td><td className="font-mono">{num(w.pxThr)}</td>
+                    <td className="font-mono">{w.dist == null ? "—" : sg(w.dist, 1)}</td><td className="font-mono">{num(w.volThrLots, 0)}</td>
+                    <td className="font-mono text-[#f59e0b]">{num(w.chasePx)}</td><td className="font-mono text-[#f05252]">{num(w.limitUp)}</td>
+                    <td className="font-mono">{w.volX == null ? "—" : `${num(w.volX, 1)} 倍`}</td><td className="font-mono">{w.steps == null ? "—" : `${w.steps} 天`}</td>
+                    <td className="font-mono">{num(w.valueYi, 1)}</td>
                   </tr>))}
               </Table>
-            ) : <div className="px-4 pb-3 text-xs text-[#7c8aa0]">0 檔：沒有接近觸發的股票。</div>}
+            ) : <div className="px-4 pb-3 text-xs text-[#7c8aa0]">0 檔：今天沒有收漲且量增、接近一年新高的股票。</div>}
           </section>
 
           <section className={box}>
-            <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">今天觸發（盤中追＋收盤買，{data.intraday.length + data.cand.length} 筆）</div>
-            {data.intraday.length || data.cand.length ? (
-              <Table head={["股票", "方式", "時間", "價格", "漲幅", "量倍數", "買不買", "備註"]} min={720}>
-                {data.intraday.map((r) => (
-                  <tr key={`i-${r.code}-${r.time}`} className="border-b border-[#1a2436]">
-                    <td>{name(r.code, r.name)}</td><td className="text-[#f59e0b]">{kindTxt(r.kind ?? "chase")}</td><td className="font-mono">{r.time ?? "—"}</td>
-                    <td className="font-mono">{num(r.px)}</td><td className={`font-mono ${tone(r.ret)}`}>{sg(r.ret)}</td><td className="font-mono">—</td>
-                    <td>{r.locked ? <span className="text-[#7c8aa0]">已鎖漲停、買不到</span> : "買"}</td><td className="text-[#a3adbd]">{r.note ?? "—"}</td>
+            <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">{data.asof ?? "今天"} 盤中紀錄（{data.intraday.length} 筆）</div>
+            {data.intraday.length ? (
+              <Table head={["時間", "股票", "事件", "價格"]} min={480}>
+                {data.intraday.map((r, i) => (
+                  <tr key={`${r.code}-${r.time}-${i}`} className="border-b border-[#1a2436]">
+                    <td className="font-mono">{r.time ?? "—"}</td><td>{name(r.code, r.name)}</td>
+                    <td className={r.action === "buy" ? "text-[#f59e0b]" : "text-[#a3adbd]"}>{actTxt(r)}</td><td className="font-mono">{num(r.px)}</td>
                   </tr>))}
+              </Table>
+            ) : <div className="px-4 pb-3 text-xs text-[#7c8aa0]">0 筆：沒有觸發。</div>}
+          </section>
+
+          <section className={box}>
+            <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">{data.asof ?? "今天"} 13:15 收盤前確認（{data.cand.length} 檔）</div>
+            {data.cand.length ? (
+              <Table head={["股票", "13:15 價格", "累積成交（億）", "買不買", "備註"]} min={560}>
                 {data.cand.map((c) => (
-                  <tr key={`c-${c.code}`} className="border-b border-[#1a2436]">
-                    <td>{name(c.code, c.name)}</td><td>{kindTxt(c.kind ?? "close")}</td><td className="font-mono">13:30</td>
-                    <td className="font-mono">{num(c.close)}</td><td className={`font-mono ${tone(c.ret)}`}>{sg(c.ret)}</td><td className="font-mono">{c.volX == null ? "—" : `${num(c.volX, 1)} 倍`}</td>
-                    <td>{c.buy === false ? <span className="text-[#7c8aa0]">不買</span> : "買"}</td><td className="text-[#a3adbd]">{c.note ?? "—"}</td>
+                  <tr key={c.code} className="border-b border-[#1a2436]">
+                    <td>{name(c.code, c.name)}</td><td className="font-mono">{num(c.px)}</td><td className="font-mono">{num(c.amountYi, 1)}</td>
+                    <td>{c.buy === false ? <span className="text-[#7c8aa0]">不買</span> : <span className="text-[#f59e0b]">收盤集合競價買</span>}</td><td className="text-[#a3adbd]">{c.note ?? "—"}</td>
                   </tr>))}
               </Table>
-            ) : <div className="px-4 pb-3 text-xs text-[#7c8aa0]">0 筆：今天沒有符合條件的股票。</div>}
+            ) : <div className="px-4 pb-3 text-xs text-[#7c8aa0]">0 檔：13:15 沒有仍符合條件的股票。</div>}
           </section>
 
           <section className={box}>
-            <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">目前持股（{data.pos.length}／10 格）</div>
+            <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">目前持股（{data.pos.length}／10 格{data.free != null ? `，明天空 ${data.free} 格` : ""}{data.nav.length ? `，紙上淨值 ${data.nav[data.nav.length - 1][1].toFixed(3)}` : ""}）</div>
             {data.pos.length ? (
               <Table head={["股票", "進場日", "方式", "進場價", "最新價", "報酬", "20 日線", "明天開盤賣？", "第幾天"]} min={780}>
                 {data.pos.map((p) => (
@@ -137,7 +147,7 @@ export default function ClimbDashboard() {
                     <td>{name(p.code, p.name)}</td><td className="font-mono">{p.entryDate ?? "—"}</td><td>{kindTxt(p.kind)}</td>
                     <td className="font-mono">{num(p.entry)}</td><td className="font-mono">{num(p.last)}</td><td className={`font-mono ${tone(p.ret)}`}>{sg(p.ret)}</td>
                     <td className="font-mono">{num(p.ma20)}</td>
-                    <td>{p.exitTomorrow ? <span className="font-semibold text-[#22c55e]">賣（收盤跌破 20 日線）</span> : p.exitTomorrow === false ? "續抱" : "—"}</td>
+                    <td>{p.exitTomorrow ? <span className="font-semibold text-[#22c55e]">{p.exitOn ?? "明天"} 開盤賣（{p.exitWhy ?? "收盤跌破 20 日線"}）</span> : p.exitTomorrow === false ? "續抱" : "—"}</td>
                     <td className="font-mono">{p.day ?? "—"}</td>
                   </tr>))}
               </Table>
