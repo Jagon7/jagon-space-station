@@ -445,6 +445,16 @@ def newhigh_trades():
         r1315 = json.loads((DATA / "research" / "entry_timing" / "px1315.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         r1315 = {}
+    try:   # 上線後（2026-12-24 起）用實際 13:15 判斷時的快照價，重播才會和推播一致
+        live = json.loads((DATA / "strategy" / "new_high_live.json").read_text(encoding="utf-8")).get("days") or {}
+    except (OSError, ValueError):
+        live = {}
+    for day, x in live.items():
+        fp = DATA / "daily" / f"{day}.json"
+        q = json.loads(fp.read_text(encoding="utf-8")).get("q", {}) if fp.exists() else {}
+        for r in x.get("rows") or []:
+            if r.get("px13") and q.get(r["code"]) and q[r["code"]][5]:
+                r1315[f"{day}|{r['code']}"] = r["px13"] / q[r["code"]][5]
 
     import research_revtime as RT   # 2026-12-22：截止日＝10 日（含）後第一個交易日（遇假日順延）；2026-12-23 改 13:15 決定、當天收盤買 → d > 截止日才算知道
     _dl = RT.deadlines(mkt)
