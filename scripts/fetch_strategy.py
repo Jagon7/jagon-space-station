@@ -150,6 +150,9 @@ def _int(x) -> int:
         return 0
 
 
+DT_MIN = {"tw": 500, "tp": 300}
+
+
 def daytrade(known: dict) -> dict:
     days = sorted(p.stem for p in (DATA_DIR / "daily").glob("20*.json"))[-130:]
     out = {d: dict(known.get(d) or {}) for d in days}
@@ -162,15 +165,20 @@ def daytrade(known: dict) -> dict:
                 continue
             m, x = {}, set(out[d].get("x", []))
             for r in tables[1].get("data") or []:
+                # 2026-12-22 18:24 證交所回了欄位不足的表（還沒公布完整？）→ IndexError 整支當掉；欄位不足的列跳過
+                if not isinstance(r, list) or len(r) < 4:
+                    continue
                 c = str(r[0]).strip()
                 if not re.fullmatch(r"[1-9]\d{3}", c):
                     continue
                 m[c] = _int(r[3])
                 if str(r[2]).strip():
                     x.add(c)
-            if m:
+            if len(m) >= DT_MIN[key]:   # 平常上市約 1,000、上櫃約 740 檔；太少＝還沒公布完整，不存、下次再抓
                 out[d][key] = m
                 out[d]["x"] = sorted(x)
+            elif m:
+                log(f"當沖 {key} {d} 只有 {len(m)} 檔（< {DT_MIN[key]}），當作還沒公布完整")
             time.sleep(2)
     return out
 
@@ -276,8 +284,11 @@ def shares() -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=90)
+    ap.add_argument("--daytrade-only", action="store_true", help="只抓當沖量（晚上探公布時間用），並記錄最後一個交易日第一次抓到的時間")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
+    if a.daytrade_only:
+        return daytrade_only()
     path = OUT / "disposition.json"
     try:
         old = json.loads(path.read_text(encoding="utf-8")).get("items", [])
@@ -323,6 +334,12 @@ def main():
         (OUT / "shares.json").write_text(json.dumps({"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "shares": sh},
                                                     ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     log(f"發行股數：{len(sh)} 檔")
+    _save_daytrade()
+    log(f"鉅額交易：{sum(1 for v in bl.values() if 'tw' in v)}/{len(bl)} 天有上市資料")
+    return 0
+
+
+def _save_daytrade() -> dict:
     dpath = OUT / "daytrade.json"
     try:
         dknown = json.loads(dpath.read_text(encoding="utf-8")).get("days", {})
@@ -332,7 +349,33 @@ def main():
     dpath.write_text(json.dumps({"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "days": dt},
                                 ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     log(f"當沖：上市 {sum(1 for v in dt.values() if 'tw' in v)}、上櫃 {sum(1 for v in dt.values() if 'tp' in v)}／{len(dt)} 天")
-    log(f"鉅額交易：{sum(1 for v in bl.values() if 'tw' in v)}/{len(bl)} 天有上市資料")
+    return dt
+
+
+def daytrade_only() -> int:
+    """晚上 dt-evening 每次先探一次當沖量；記錄最後一個交易日上市／上櫃第一次抓到的時間 → data/strategy/daytrade_pub.json
+    （{日期: {tw: "HH:MM", tp: "HH:MM", miss: [還沒有的探測時間]}}，用來看官方實際幾點公布）"""
+    dt = _save_daytrade()
+    if not dt:
+        return 0
+    d0 = sorted(dt)[-1]
+    now = datetime.now(TPE)
+    if d0 != now.date().isoformat():
+        return 0
+    ppath = OUT / "daytrade_pub.json"
+    try:
+        pub = json.loads(ppath.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pub = {}
+    r = pub.setdefault(d0, {})
+    for k in ("tw", "tp"):
+        if k in dt[d0] and not r.get(k):
+            r[k] = now.strftime("%H:%M")
+    if not (r.get("tw") and r.get("tp")):
+        r.setdefault("miss", []).append(now.strftime("%H:%M"))
+    pub = {k: pub[k] for k in sorted(pub)[-60:]}
+    ppath.write_text(json.dumps(pub, ensure_ascii=False, indent=0), encoding="utf-8")
+    log(f"當沖量公布：{d0} 上市 {r.get('tw') or '還沒'}、上櫃 {r.get('tp') or '還沒'}")
     return 0
 
 

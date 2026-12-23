@@ -803,7 +803,7 @@ def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         return 0
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     al = []   # 「高週轉＋漲停」2026/11 起改成只觀察（2019-22 每筆 −0.44%），由「散戶擁擠＋力竭反轉」取代（85g 卡片裡）
-    m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🔻 高當沖比開高走低", f"{md(nxt)} 開高走低觀察名單・{md(asof)} 收盤", accent="#16A34A", url=f"{SITE}/turnover/", button="開啟週轉率頁")
+    m = Msg(({"final": "【明日預覽・定案】"}.get(EVE_STAGE or "", "【明日預覽】") if eve else "【預覽】" if force else "") + "🔻 高當沖比開高走低", f"{md(nxt)} 開高走低觀察名單・{md(asof)} 收盤", accent="#16A34A", url=f"{SITE}/turnover/", button="開啟週轉率頁")
     size_tier = None if eve else size_section(m, now.date().isoformat(), "tv")
     dal = tv.get("dtAlert") or []
     SS, ctx = _scorer(nxt) if nxt else (None, None)
@@ -851,6 +851,12 @@ def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if not dry:
         if (al or dal) and not late and not send_telegram(m):
             print("（沒有設定任何推播管道，只印出內容）")
+        if not late:
+            try:
+                _dt_morning_save(nxt, "dtFade", [{"code": r["code"], "name": r["name"], "close": r["close"], "gapMin": g_lo, "gapMax": g_hi,
+                                                  "stop": _tick_floor(r["close"] * (1 + DT_STOP / 100))} for r in dal])
+            except Exception as e:  # noqa: BLE001
+                print(f"當沖名單存檔失敗：{e}")
         state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
         TURNOVER_STATE.parent.mkdir(parents=True, exist_ok=True)
         TURNOVER_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
@@ -1111,6 +1117,20 @@ def morning_brief(dry: bool, force: bool = False) -> int:
 
 
 G85_STATE = ROOT / "data" / "notify" / "g85-sent.json"
+DT_MORNING = ROOT / "data" / "strategy" / "dt_morning.json"   # 早上正式版實際推出的當沖名單 → flow_live 的 dt_open_live 開盤後即時推
+
+
+def _dt_morning_save(day: str, key: str, rows: list[dict]):
+    try:
+        doc = json.loads(DT_MORNING.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    if doc.get("date") != day:
+        doc = {"date": day}
+    doc[key] = rows
+    doc["updatedAt"] = datetime.now(TPE_TZ).isoformat(timespec="seconds")
+    DT_MORNING.parent.mkdir(parents=True, exist_ok=True)
+    DT_MORNING.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 SIZE_SIGNAL = ROOT / "data" / "strategy" / "size_signal.json"
@@ -1161,6 +1181,8 @@ def _scorer(day: str):
         return None, None
 
 
+EVE_STAGE: str | None = None   # 明日預覽：draft 初版／final 定案（dt_eve_alert 設定，g85_alert 標題用）
+EVE_ONLY: set | None = None   # 明日預覽補發：只留這些策略的段落
 DT_PREVIEW: dict | None = None   # 明日預覽時收集各策略候選 → data/strategy/dt_preview.json（網站讀，順序跟推播一樣）
 PV_KEYS = ("close", "chg", "ret", "stop", "stopCap", "limit", "lo", "hi", "openLo", "openHi", "star", "starWhy", "tier", "rank",
            "group", "leaderName", "drop3", "marginChg3", "main", "top1", "dt", "turnover", "gapMax", "hiLo", "hiHi")
@@ -1296,21 +1318,63 @@ def half_note(key: str) -> str | None:
     return f"⚠️ 部位減半：{files[-1].stem} 週復盤判定偏離回測（近 60 天每筆比全期低 2 個標準誤以上），照 SOP 部位減半續推，週六復盤恢復正常才回到全額"
 
 
+THEME_POS = ROOT / "data" / "strategy" / "theme_ignite_pos.json"
+THEME_HOLD, THEME_PICK = 120, 3
+
+
+def _td_known() -> list[str]:
+    data = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
+    return sorted(f.stem for f in (data / "daily").glob("20*.json"))
+
+
 def theme_ignite_alert(dry: bool, force: bool = False) -> int:
-    """族群點火（build_theme_ignite.py）：今天收盤 RS 第一次創一年新高的族群；跟當沖明日預覽一起發，沒有點火就不發"""
+    """族群點火（build_theme_ignite.py）：今天收盤 RS 第一次創一年新高的族群；跟當沖明日預覽一起發
+    買賣時點（2026-12-23 使用者決定，docs/research/entry_timing_live.md 第 3 節）：隔天 13:25～13:30 收盤集合競價買族群裡點火日前 60 天漲最多的 3 檔
+    （隔天收盤漲停那檔不買），抱滿 120 個交易日（隔天算第 1 天）、第 121 天 09:00 開盤賣，第 120 天晚上推「明天開盤賣」；不設停損、部位減半。
+    紀錄 data/strategy/theme_ignite_pos.json（每次點火：族群、點火日、買進日、賣出日、3 檔）；沒有點火也沒有明天要賣的就不發"""
+    import build_margin
+    data = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
     ti = load("theme_ignite.json", {}) or {}
     tdy = ti.get("today") or []
-    if not tdy:
-        print(f"族群點火：{ti.get('asof')} 沒有族群點火")
+    known = _td_known()
+    asof = ti.get("asof") or (known[-1] if known else None)
+    if not asof:
+        return 0
+    tmr = build_margin.add_trading_days(data, asof, 1, known)
+    try:
+        pos = json.loads(THEME_POS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):   # 第一次：用近 120 天的點火補（上線前的部位也照新規則賣）
+        pos = {"items": [{"group": x["group"], "date": x["date"], "buy": build_margin.add_trading_days(data, x["date"], 1, known),
+                          "exit": build_margin.add_trading_days(data, x["date"], THEME_HOLD + 1, known), "codes": [], "seed": True}
+                         for x in ti.get("recent") or [] if x.get("date") and x["date"] < asof]}
+    due = [x for x in pos["items"] if x["exit"] == tmr]
+    if not tdy and not due:
+        print(f"族群點火：{asof} 沒有族群點火，{tmr} 也沒有到期要賣的")
         return 0
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     bt = ti.get("backtest") or {}
-    m = Msg(("【預覽】" if force else "") + "🔥 族群點火（題材起漲點）", f"{md(ti['asof'])} 收盤・{len(tdy)} 個族群相對強弱第一次創一年新高",
+    ex = build_margin.add_trading_days(data, asof, THEME_HOLD + 1, known)
+    m = Msg(("【預覽】" if force else "") + "🔥 族群點火（題材起漲點）",
+            f"{md(asof)} 收盤・{len(tdy)} 個族群相對強弱第一次創一年新高" + (f"・{md(tmr)} 開盤賣 {len(due)} 個" if due else ""),
             accent="#EA580C", url=f"{SITE}/theme-ignite/", button="開啟族群點火")
     if (hn := half_note("theme")):
         m.line(hn, color="#D97706", bold=True)
+    if due:
+        m.section(f"🔔 {md(tmr)} 09:00 開盤賣（抱滿 {THEME_HOLD} 天）", f"{len(due)} 個族群")
+        for x in due:
+            m.line(f"賣出：{x['group']}（{md(x['date'])} 點火、{md(x['buy'])} 收盤買）" + (f"：{'、'.join(x['codes'])}" if x.get("codes") else "") +
+                   "；開盤跌停賣不掉就隔天開盤", bold=True)
+    new_items = []
     for x in tdy:
         m.section(("⭐ " if x["strong"] else "") + x["group"], f"{x['n']} 檔")
+        pick = sorted([s_ for s_ in x["members"] if s_.get("r60") is not None], key=lambda s_: -s_["r60"])[:THEME_PICK]
+        for s_ in pick:
+            m.plan(s_["name"], s_["code"], "做多（部位減半）", f"{md(tmr)} 13:25～13:30 收盤集合競價", "漲停價（收盤漲停那檔不買）",
+                   f"{md(ex)} 09:00 開盤（第 {THEME_HOLD + 1} 天）", "開盤市價", "不設停損",
+                   why=f"點火前 60 天 {s_['r60']:+.1f}%（族群前 {THEME_PICK} 名）")
+        m.line(f"✅ 進場條件：族群相對強弱第一次創一年新高（之前 120 天沒創過）→ 隔天收盤買族群裡前 60 天漲最多的 {THEME_PICK} 檔（等權、部位減半）；"
+               f"不是今天收盤買（21:00 才推，買不到）", color="#64748B")
+        new_items.append({"group": x["group"], "date": asof, "buy": tmr, "exit": ex, "codes": [f"{s_['name']}{s_['code']}" for s_ in pick]})
         m.line(f"族群 20 日 {x['r20']:+.1f}%・60 日 {x['r60']:+.1f}%・量比 {x['vol'] if x['vol'] else '—'}・站上 MA50 {x['ab50']}%・創 60 日高 {x['br60']}%", color=INK)
         m.cols("近 20 日", "日均成交")
         for s_ in x["members"][:6]:
@@ -1323,6 +1387,12 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
     print(m.text())
     if not dry:
         send_telegram(m)   # 策略推播一律 Telegram（2026-12-12：11/13「資訊安全」點火走 LINE 批次，使用者沒看到）
+        if not force:
+            have = {(x["group"], x["date"]) for x in pos["items"]}
+            pos["items"] = [x for x in pos["items"] if x["exit"] >= asof] + [x for x in new_items if (x["group"], x["date"]) not in have]
+            pos["updatedAt"] = datetime.now(TPE_TZ).isoformat(timespec="minutes")
+            THEME_POS.parent.mkdir(parents=True, exist_ok=True)
+            THEME_POS.write_text(json.dumps(pos, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
 
 
@@ -1332,7 +1402,8 @@ DT_EVE_STATE = ROOT / "data" / "notify" / "dt-eve-sent.json"
 def dt_eve_alert(dry: bool, force: bool = False) -> int:
     """當沖清單前一晚預覽（明天是交易日的晚上 21:00，週日晚上也發）：最近一個交易日收盤後就能算出的 85g、空族群弱勢、
     散戶擁擠＋力竭反轉、高當沖比先發一版；隔天 08:30 正式版再依美股收盤（大小型股過濾）與最新公告更新。
-    資料要是最近一個交易日收盤、名單的「下一個交易日」要是明天、當沖資料（暫停先賣後買）要到齊；同一個交易日只發一次"""
+    資料要是最近一個交易日收盤、名單的「下一個交易日」要是明天。2026-12-23 起 19:00 後先發初版（當沖量沒到）、當沖量到了發定案；
+    初版／定案各發一次（data/notify/dt-eve-sent.json 的 draft／sent）"""
     now = datetime.now(TPE_TZ)
     g = load("85g.json", {}) or {}
     tv = load("turnover.json", {}) or {}
@@ -1346,9 +1417,6 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
         if g.get("asof") != last or tv.get("asof") != last:
             print(f"最近交易日 {last} 的收盤資料還沒進來（85g {g.get('asof')}、週轉率 {tv.get('asof')}），不發明日預覽")
             return 0
-        if not tv.get("dtReady"):
-            print("當沖資料（暫停先賣後買）還沒到，晚點再發")
-            return 0
         if now.hour < 19 and now.date().isoformat() == last:
             print("19:00 後才發明日預覽")
             return 0
@@ -1356,10 +1424,65 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
         state = json.loads(DT_EVE_STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {"sent": []}
+    state.setdefault("draft", {})
     if today in state["sent"] and not force:
-        print("今天的明日預覽已發過")
+        print("今天的明日預覽（定案）已發過")
         return 0
-    global DT_PREVIEW
+    # 2026-12-23 起分兩段（使用者問名單能不能早點出來）：當沖量（證交所 TWTB4U／櫃買）晚上才公布，以前整份等到 22:20 才發。
+    # 初版＝19:00 後先發（還沒剔除暫停先賣後買；高當沖比、散戶擁擠力竭要等當沖量）；漲停隔日黑K 分點當時沒到齊的，到齊後補一則；
+    # 定案＝當沖量到了再發：和初版比沒變動只寫一行，有變動才重發完整名單（標出差異）
+    global DT_PREVIEW, EVE_STAGE, EVE_ONLY
+    lu = load_data("strategy/limitup_lock.json", {}) or {}
+    lu_ok = lu.get("next") == today and bool(lu.get("ready"))
+    draft = state["draft"].get(today)
+    stage = "final" if (tv.get("dtReady") or force) else "draft"
+    if stage == "draft":
+        if draft and (draft.get("lu") or not lu_ok):
+            print("初版已發；當沖資料（暫停先賣後買）還沒到，定案版晚點再發" + ("" if draft.get("lu") else "；漲停隔日黑K 分點還沒到齊"))
+            return 0
+        if draft:   # 補漲停隔日黑K（初版時分點沒到齊）
+            EVE_STAGE, EVE_ONLY = "draft", {"luLock"}
+            try:
+                g85_alert(dry, eve=True)
+            finally:
+                EVE_STAGE, EVE_ONLY = None, None
+            if not dry:
+                draft["lu"] = True
+                _dt_eve_save(state)
+            return 0
+    elif draft and not force:   # 定案：先算一次（不發）跟初版比
+        DT_PREVIEW = {"strats": {}}
+        EVE_STAGE = "final"
+        try:
+            g85_alert(True, eve=True)
+            turnover_alert(True, eve=True)
+            _mcpre_preview(today)
+        finally:
+            EVE_STAGE = None
+        new = {k: [r["code"] for r in v if not r.get("belowThreshold")] for k, v in DT_PREVIEW["strats"].items()}
+        diff = _dt_eve_diff(draft.get("sig") or {}, new)
+        if not diff:
+            m = Msg("【明日預覽・定案】當沖名單沒有變動", f"{today[5:].replace('-', '/')}・依 {last[5:].replace('-', '/')} 收盤", accent="#D97706")
+            m.line(f"當沖量資料到了（已剔除暫停先賣後買）：名單跟 {draft.get('at', '')} 初版相同；高當沖比 {len(new.get('dtFade') or [])} 檔、散戶擁擠力竭 {len(new.get('exhaust') or [])} 檔", color=INK)
+            print(m.text())
+            if not dry:
+                send_telegram(m)
+        else:
+            m = Msg("【明日預覽・定案】當沖名單有變動，以這版為準", f"{today[5:].replace('-', '/')}・依 {last[5:].replace('-', '/')} 收盤", accent="#D97706")
+            for ln in diff:
+                m.line(ln, color=INK)
+            m.line("完整名單見下面幾則", color=FLAT)
+            print(m.text())
+            if not dry:
+                send_telegram(m)
+        DT_PREVIEW = None
+        if not diff:
+            if not dry:
+                _dt_preview_write(last, today, now, None)
+                state["sent"] = sorted(set(state["sent"]) | {today})[-60:]
+                _dt_eve_save(state)
+            return 0
+    EVE_STAGE = stage if not force else None
     DT_PREVIEW = {"strats": {}}
 
     def _mcpre():
@@ -1387,29 +1510,96 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
             print(f"連跌開低名單推播失敗：{e}")
     # 發送順序＝strat_ev.json 的 order.daytrade（2026-12-17 起）：連跌開低、85g 那則（漲停隔日黑K／力竭／空族群弱勢／85g）、高當沖比；族群點火是波段，放最後
     sends = {"mcpre": _mcpre, "g85": lambda: g85_alert(dry, eve=True), "dtFade": lambda: turnover_alert(dry, eve=True)}
+    if EVE_STAGE == "draft":
+        sends.pop("dtFade")   # 高當沖比要等當沖量，定案版才發
     grp = {"mcpre": ["mcpre"], "g85": ["luLock", "exhaust", "gWeak", "g85"], "dtFade": ["dtFade"]}   # 一則訊息裡最前面的策略決定這則的位置
     o = _dt_order()
-    for k in sorted(sends, key=lambda k: min(o.index(x) if x in o else len(o) for x in grp[k])):
-        sends[k]()
-    theme_ignite_alert(dry, force=force)
+    try:
+        for k in sorted(sends, key=lambda k: min(o.index(x) if x in o else len(o) for x in grp[k])):
+            sends[k]()
+        if not draft or force:   # 族群點火（波段）只發一次：初版發；沒有初版時跟定案一起發
+            theme_ignite_alert(dry, force=force)
+    finally:
+        EVE_STAGE = None
+    sig = {k: [r["code"] for r in v if not r.get("belowThreshold")] for k, v in DT_PREVIEW["strats"].items()}
     if not dry:
-        try:
-            o = _dt_order()
-            doc = {"asof": last, "next": today, "updatedAt": now.isoformat(timespec="minutes"), "order": o,
-                   "note": "當沖明日預覽的候選（順序同 Telegram 推播；strats 依 order 排，各策略內依因子分數）。belowThreshold＝分數低於門檻、推播沒列；"
-                           "ev＝研究的預期每筆報酬 %（扣成本，data/research/strat_ev.json）；明早 08:30 正式版會依美股與最新公告更新",
-                   "strats": {k: DT_PREVIEW["strats"][k] for k in _by_order(DT_PREVIEW["strats"])}}
-            path = ROOT / "data" / "strategy" / "dt_preview.json"
-            path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-            print(f"明日預覽資料：{path}（{', '.join(f'{k} {len(v)}' for k, v in doc['strats'].items())}）")
-        except Exception as e:  # noqa: BLE001
-            print(f"明日預覽資料寫入失敗：{e}")
+        _dt_preview_write(last, today, now, DT_PREVIEW, stage)
     DT_PREVIEW = None
     if not dry and not force:
-        state["sent"] = sorted(set(state["sent"]) | {today})[-60:]
-        DT_EVE_STATE.parent.mkdir(parents=True, exist_ok=True)
-        DT_EVE_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
+        if stage == "draft":
+            state["draft"][today] = {"at": now.strftime("%H:%M"), "sig": sig, "lu": lu_ok}
+            state["draft"] = {k: v for k, v in state["draft"].items() if k >= (now.date() - timedelta(days=14)).isoformat()}
+        else:
+            state["sent"] = sorted(set(state["sent"]) | {today})[-60:]
+        _dt_eve_save(state)
     return 0
+
+
+def _dt_eve_save(state: dict):
+    DT_EVE_STATE.parent.mkdir(parents=True, exist_ok=True)
+    DT_EVE_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
+
+
+def _mcpre_preview(today: str):
+    """定案比對用：連跌開低名單（同 dt_eve_alert 的 _mcpre 排序），只記進 DT_PREVIEW、不發"""
+    try:
+        import margincall_pre
+        import strat_score as SS_
+        mc = margincall_pre._load(margincall_pre.OUT, {}) or {}
+        if mc.get("next") == today and mc.get("ready"):
+            ctx_ = SS_.Ctx(today)
+            cs = [dict(z) for z in mc.get("cand") or []]
+            for z in cs:
+                z["_score"] = SS_.score("mcpre", z["code"], ctx_)
+            cs.sort(key=lambda z: (-(z.get("_score") or {}).get("hi", 0), z["tier"] != "A", z["drop3"]))
+            _pv("mcpre", [z for z in cs if (z["_score"] or {}).get("status") != "no"], [z for z in cs if (z["_score"] or {}).get("status") == "no"])
+    except Exception as e:  # noqa: BLE001
+        print(f"連跌開低預覽資料失敗：{e}")
+
+
+DT_EVE_NAMES = {"g85": "85g 開高走低", "gWeak": "空族群弱勢", "exhaust": "散戶擁擠力竭反轉", "luLock": "漲停隔日黑K", "dtFade": "高當沖比", "mcpre": "連跌開低"}
+
+
+def _dt_eve_diff(old: dict, new: dict) -> list[str]:
+    """初版 vs 定案：每個策略新增／拿掉的代號（拿掉多半是暫停先賣後買或分數變動）；沒有差異回傳空 list"""
+    nm = {}
+    for f in ("85g.json", "group_weak.json", "exhaust.json"):
+        for c in (load(f, {}) or {}).get("cand") or []:
+            nm[c.get("code")] = c.get("name")
+    for c in (load("turnover.json", {}) or {}).get("today") or []:
+        nm.setdefault(c.get("code"), c.get("name"))
+    out = []
+    for k in sorted(set(old) | set(new), key=lambda k: list(DT_EVE_NAMES).index(k) if k in DT_EVE_NAMES else 99):
+        a, b = old.get(k) or [], new.get(k) or []
+        add, rm = [c for c in b if c not in a], [c for c in a if c not in b]
+        if not add and not rm:
+            continue
+        name = lambda cs: "、".join(f"{nm.get(c) or ''}{c}" for c in cs)  # noqa: E731
+        out.append(f"{DT_EVE_NAMES.get(k, k)}：" + "；".join(x for x in (f"新增 {name(add)}" if add else "", f"拿掉 {name(rm)}（暫停先賣後買或分數變動）" if rm else "") if x))
+    return out
+
+
+def _dt_preview_write(last: str, today: str, now, pv: dict | None, stage: str = "final"):
+    """網站用 data/strategy/dt_preview.json；pv=None（定案沒變動）只更新時間與 stage"""
+    path = ROOT / "data" / "strategy" / "dt_preview.json"
+    try:
+        if pv is None:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            if doc.get("next") != today:
+                return
+            doc.update({"updatedAt": now.isoformat(timespec="minutes"), "stage": "final"})
+        else:
+            o = _dt_order()
+            doc = {"asof": last, "next": today, "updatedAt": now.isoformat(timespec="minutes"), "order": o,
+                   "stage": stage,
+                   "note": "當沖明日預覽的候選（順序同 Telegram 推播；strats 依 order 排，各策略內依因子分數）。belowThreshold＝分數低於門檻、推播沒列；"
+                           "ev＝研究的預期每筆報酬 %（扣成本，data/research/strat_ev.json）；stage＝draft 初版（還沒剔除暫停先賣後買、沒有高當沖比與散戶擁擠）／final 定案；"
+                           "明早 08:30 正式版會依美股與最新公告更新",
+                   "strats": {k: pv["strats"][k] for k in _by_order(pv["strats"])}}
+        path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"明日預覽資料：{path}（{doc.get('stage')}；{', '.join(f'{k} {len(v)}' for k, v in doc['strats'].items())}）")
+    except Exception as e:  # noqa: BLE001
+        print(f"明日預覽資料寫入失敗：{e}")
 
 
 EU_SOX = 1.0   # 狂歡開盤預告：前一晚費半漲 ≥ 1%（docs/research/dt_euphoria.md 優化點 4）
@@ -1464,12 +1654,17 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     blocked = [c for c in g.get("cand", []) if c.get("noShort")]
     disposed = [c for c in g.get("cand", []) if c.get("disposed") and not c.get("noShort")]
     stale = asof and asof != prev_trading_day(today).isoformat()
-    m = Msg(("【明日預覽】" if eve else "【預覽】" if force else "") + "🎯 黑K標的", f"{md(today.isoformat())}（週{WEEK[today.weekday()]}）・依 {md(asof) if asof else '—'} 收盤",
+    stg = {"draft": "【明日預覽・初版】", "final": "【明日預覽・定案】"}.get(EVE_STAGE or "", "【明日預覽】")
+    if eve and EVE_ONLY == {"luLock"}:
+        stg = "【明日預覽・補】漲停隔日黑K（分點到齊）"
+    m = Msg((stg if eve else "【預覽】" if force else "") + ("" if eve and EVE_ONLY else "🎯 黑K標的"), f"{md(today.isoformat())}（週{WEEK[today.weekday()]}）・依 {md(asof) if asof else '—'} 收盤",
             accent="#D97706", url=f"{SITE}/85g/", button="開啟 85g 策略")
     if late:
         m.line(f"⏰ 補發：排程延遲到 {now:%H:%M} 才執行，已過 09:01～09:05 放空時間，不要追；僅供盤中參考", color="#DC2626")
     if stale:
         m.line(f"⚠️ 資料停在 {md(asof)}，昨天的收盤資料還沒抓到，名單僅供參考", color="#D97706")
+    if eve and EVE_STAGE == "draft" and not EVE_ONLY:
+        m.line("初版：還沒剔除暫停先賣後買；散戶擁擠力竭、高當沖比要等證交所／櫃買的當沖量（晚上才公布），到了發定案版（沒變動只發一行）", color="#D97706", bold=True)
     if eve:
         m.line("前一晚預覽：大小型股過濾要等今晚美股收盤，明早 08:30 正式版會更新；暫停先賣後買、處置以今晚公告為準", color=FLAT)
     else:
@@ -1575,6 +1770,9 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         m.note("不要開盤就空（2025/6 起開盤空已不賺）。開高 ≥ 3% 不做；09:45 前開盤後拉高 ≥ 2%、最高在 +3%～+9%，"
                "之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中會即時推 Telegram）；停損昨收 +7.5%、13:25 前回補。"
                + (f"1 分 K 回測（2020/3 起）每筆 {bt['avg']:+.2f}%、勝率 {bt['win']}%、{bt['n']} 筆" if bt else ""))
+    elif eve and EVE_STAGE == "draft":   # 初版：散戶擁擠要當沖比，當沖量還沒公布
+        m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", "等當沖量")
+        m.line("要用今天的當沖比判斷散戶擁擠，證交所／櫃買當沖量還沒公布 → 定案版補上", color=FLAT)
     elif ex.get("next") == today.isoformat():   # 0 檔也寫出來（2026-12-14 起）
         m.section("散戶擁擠＋力竭反轉（盤中訊號才空）", "監看 0 檔")
         m.line("沒有符合條件的候選 → 盤中不盯", color=FLAT)
@@ -1647,6 +1845,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         summ.append(("gWeak", "空族群弱勢", "0 檔", f"候選 {len(gw_low)} 檔分數低於門檻、不推" if gw_low else "沒有符合條件的"))
     if exc:
         summ.append(("exhaust", "散戶擁擠力竭反轉", f"監看 {len(exc)} 檔", "盤中有訊號才推 Telegram"))
+    elif eve and EVE_STAGE == "draft":
+        summ.append(("exhaust", "散戶擁擠力竭反轉", "等當沖量", "定案版補上"))
     elif ex.get("next") == today.isoformat():
         summ.append(("exhaust", "散戶擁擠力竭反轉", "監看 0 檔", f"候選 {len(ex_low)} 檔分數低於門檻、不盯" if ex_low else "沒有符合條件的"))
     if luc:
@@ -1658,9 +1858,18 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     summ.sort(key=lambda x: o.index(x[0]) if x[0] in o else len(o))
     block = [("section", "今日總覽", ""), *[("kv", a_, f"{b_}・{c_}", INK) for _k, a_, b_, c_ in summ],
              ("line", "停損一律昨收 +7.5%；高當沖比開高走低另一則；順序＝各策略整體預期每筆高→低", FLAT, False)]
-    m.items[head_n:head_n] = block
-    for k in _by_order(blocks):
-        m.items.extend(blocks[k])
+    if eve and EVE_STAGE == "draft":
+        summ.append(("dtFade", "高當沖比開高走低", "等當沖量", "定案版另一則"))
+        summ.sort(key=lambda x: o.index(x[0]) if x[0] in o else len(o))
+    if eve and EVE_ONLY:   # 補發：只留指定策略的段落
+        del m.items[head_n:]
+        for k in _by_order(blocks):
+            if k in EVE_ONLY:
+                m.items.extend(blocks[k])
+    else:
+        m.items[head_n:head_n] = block
+        for k in _by_order(blocks):
+            m.items.extend(blocks[k])
     print(m.text())
     if dry:
         return 0
@@ -1677,6 +1886,14 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if not send_telegram(m, split=True):
         print("（沒有設定任何推播管道，只印出內容）")
     if not force:
+        if not late:
+            try:
+                _dt_morning_save(today.isoformat(), "g85", [{"code": c["code"], "name": c["name"], "close": c["close"], "lo": c["lo"], "hi": c["hi"],
+                                                             "stop": _tick_floor(c["close"] * (1 + DT_STOP / 100))} for c in cand])
+                _dt_morning_save(today.isoformat(), "gWeak", [{"code": c["code"], "name": c["name"], "close": c["close"], "gapMin": gmin, "gapMax": gmax,
+                                                               "stop": c["stop"]} for c in gwc] if gwc else [])
+            except Exception as e:  # noqa: BLE001
+                print(f"當沖名單存檔失敗：{e}")
         state["sent"] = sorted(set(state["sent"]) | {today.isoformat()})[-60:]
         G85_STATE.parent.mkdir(parents=True, exist_ok=True)
         G85_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
@@ -2854,8 +3071,8 @@ NEWHIGH_STATE = ROOT / "data" / "notify" / "newhigh-sent.json"
 
 
 def new_high_alert(dry: bool, force: bool = False) -> int:
-    """新高法（scan_new_high.py 每晚 22:00 掃完）：今天出現的合格買點（隔天開盤買、拿 10 個交易日）、等買點的突破龍頭（明天的條件）、
-    明天到期該賣的部位；三種都沒有就不發。只看合格的（龍頭＋大盤在 60 日線上）。回測：scripts/research_new_high.py"""
+    """新高法（scan_new_high.py 每晚 22:00 掃完）：今天 13:15 符合、收盤已買的、等買點的突破龍頭（明天 13:15 的條件）、
+    明天開盤到期該賣的部位；三種都沒有就不發（2026-12-23 使用者決定：13:15 判斷、收盤買，訊號日 +12 個交易日開盤賣）。只看合格的（龍頭＋大盤在 60 日線上）。回測：scripts/research_new_high.py"""
     import build_margin
     data = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
     now = datetime.now(TPE_TZ)
@@ -2891,30 +3108,33 @@ def new_high_alert(dry: bool, force: bool = False) -> int:
     sig, _ = _rank(SS, ctx, "newHigh", sig)       # 只排序（中間分數樣本內外不一致，不設門檻）
     watch, _ = _rank(SS, ctx, "newHigh", watch)
     if sig:
-        m.section("今天出現買點（明天開盤買，拿 10 個交易日）", f"{len(sig)} 檔")
+        m.section("今天 13:15 符合、收盤已買（紙上）", f"{len(sig)} 檔")
         for r in sig:
-            m.plan(r["name"], r["code"], "多（10 天）", f"{md(tmr)} 09:00 開盤", f"開盤市價（今收 {r['buyClose']:g}）", f"{md(r['sell'])} 收盤（第 10 天）", "收盤市價",
+            m.plan(r["name"], r["code"], "多（已買）", f"{md(r['buy'])} 收盤集合競價", f"收盤 {r['buyClose']:g}", f"{md(r['sell'])} 09:00 開盤（訊號日 +12 個交易日）", "開盤市價",
                    "不設停損（回測不設；同時最多 3 檔）", score=_sc(r), star=r["code"] in wl, color="#10B981",
                    why=_join(f"{md(r['date'])} 突破 +{r['chg']}%・量 {r['volX']} 倍", r.get("sector") or "",
                              f"營收加速 {r['accel']:+.0f}" if r.get("accel") is not None else "沒有營收資料", _scwhy(r)))
     if watch:
-        m.section("突破龍頭、等買點（明天收黑或十字、收盤 ≥ 條件價就在收盤前買）", f"{len(watch)} 檔")
+        m.section("突破龍頭、等買點（明天 13:15 判斷，符合會再推）", f"{len(watch)} 檔")
         for r in watch:
-            m.plan(r["name"], r["code"], "多（10 天）", f"{md(tmr)} 13:20～13:25（收黑或十字才買）", f"收盤價（≥ {r['needAbove']:g} 才買）", "買進後第 10 個交易日收盤", "收盤市價",
+            m.plan(r["name"], r["code"], "多（觀察）", f"{md(tmr)} 13:25～13:30 收盤集合競價（13:15 符合才買）",
+                   f"漲停價（條件：13:15 現價 ≥ {r['prior']:g} 前高、> {r.get('avg4', r['needAbove']):g} 4 日均、≤ 開盤 × 1.003、沒漲停）",
+                   f"{md(build_margin.add_trading_days(data, tmr, 12, []))} 09:00 開盤（訊號日 +12 個交易日）", "開盤市價",
                    "不設停損（回測不設）", score=_sc(r), star=r["code"] in wl, color="#10B981",
                    why=_join(f"{md(r['date'])} 突破 +{r['chg']}%・量 {r['volX']} 倍・前高 {r['prior']:g}・剩 {r['daysLeft']} 天", _scwhy(r)))
     if SS and (sig or watch):
         m.note(SS.short_text("newHigh"))
     if due:
-        m.section("明天收盤到期（第 10 天）", f"{len(due)} 檔")
+        m.section("明天 09:00 開盤賣（到期）", f"{len(due)} 檔")
         for r in due:
             m.kv(f"{r['name']} {r['code']}", f"{md(r['buy'])} 買 {r['buyClose']:g}・目前 {r['ret']:+.1f}%")
     if hold:
         m.section("持有中", f"{len(hold)} 檔")
         for r in hold:
-            m.kv(f"{r['name']} {r['code']}", f"{md(r['buy'])} 買・第 {r['day']} 天・{r['ret']:+.1f}%・{md(r['sell'])} 賣")
+            m.kv(f"{r['name']} {r['code']}", f"{md(r['buy'])} 買・第 {r['day']} 天・{r['ret']:+.1f}%・{md(r['sell'])} 開盤賣")
     m.note("規則：成交額前 50、創一年新高、站上 120 日線、放量長紅（漲 ≥ 4%、量 ≥ 2 倍）、同產業龍頭、加權指數在 60 日線上、營收沒有明顯減速；"
-           "突破後 3 天內第一根收黑／十字且守住前高與 5 日線就買，拿 10 個交易日。回測 2012 起每筆平均約 +1.7%、勝率約 5 成，常連虧，同時最多 3 檔。")
+           "突破後 1～3 天 13:15 現價收黑／十字（≤ 開盤 × 1.003）、守住前高、站上 5 日線、沒漲停 → 收盤集合競價買；訊號日 +12 個交易日 09:00 開盤賣。"
+           "回測 2020-03 起（真實 1 分 K）672 筆：夏普 1.32、年化 +28.4%、DD −25.0%、每筆 +3.21%；約 12% 收盤後不符合也照買。同時最多 3 檔。")
     print(m.text())
     if dry:
         return 0

@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""
+當沖空（85g、高當沖比、空族群弱勢）開盤後即時推播 → Telegram（flow_live.py 的逐筆成交餵資料；只看報價、不下單）
+使用者 2026-12-23：「所有當沖策略在盤中觸發訊號都要發即時推播」。以前這三個只有 08:30 推候選＋條件，開盤後哪幾檔真的符合沒有推。
+名單：data/strategy/dt_morning.json（notify.py 08:30 正式版實際推出的名單；date＝今天才用）
+  85g      09:01 推：開盤價在 lo～hi（85g.json 的開高區間）而且 < 停損價 → 09:01～09:05 市價放空
+  高當沖比 09:01 推：開盤跳空在 gapMin～gapMax% 而且 < 停損價 → 開盤掛單已成交（沒掛到的 09:01～09:05 不追高，回測是開盤價）
+  空族群弱勢 09:19 推：開盤 ≥ 昨收 ×(1＋gapMin%)、< 昨收 ×(1＋gapMax%)、現價還沒碰停損 → 09:20 市價放空
+  停損：做的那幾檔最高價碰到昨收 +7.5% → 推停損（每檔一次），13:25 後不推
+價格：開盤價、現價、最高價一律用永豐快照（不靠逐筆訂閱，名單晚到也看得到）
+名單晚到（08:30 推播排隊、flow_live 08:40 啟動時還沒提交）：08:50 起每分鐘重抓 origin/main 的 dt_morning.json；
+  到 09:01／09:19 還是沒有 → 推「今天沒有 08:30 名單，無法判斷」（2026-12-23 使用者要求）
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+from datetime import datetime
+from pathlib import Path
+
+STRATS = {
+    "g85": {"title": "🎯 85g 開高走低", "at": (9, 1), "entry": "09:01～09:05 市價放空", "color": "#D97706"},
+    "dtFade": {"title": "📉 高當沖比＋開高走低", "at": (9, 1), "entry": "開盤掛單已成交；沒掛到的 09:01～09:05 市價放空（回測是開盤價，不追高）", "color": "#B45309"},
+    "gWeak": {"title": "🟣 空族群弱勢", "at": (9, 19), "entry": "09:20 市價放空", "color": "#7C3AED"},
+}
+END = (13, 25)
+
+
+class OpenWatch:
+    def __init__(self, doc: dict | None, send=None, log=print, path: Path | None = None, today: str = ""):
+        self.doc = doc
+        self.c = {k: {x["code"]: x for x in (doc or {}).get(k) or []} for k in STRATS}
+        self.send, self.log, self.path, self.today = send, log, path, today
+        self.api = None
+        self.last_try = None
+        self.none_sent = False
+        self.lock = threading.Lock()
+        self.open: dict[str, float] = {}
+        self.last: dict[str, float] = {}
+        self.pushed: set = set()
+        self.go: dict[tuple, dict] = {}
+        self.stopped: set = set()
+
+    @classmethod
+    def load(cls, path: Path, today: str, **kw):
+        doc = cls._read(path, today)
+        if doc is None:
+            (kw.get("log") or print)("當沖開盤推播：還沒有今天的 dt_morning.json，08:50 起每分鐘重抓")
+        return cls(doc, path=path, today=today, **kw)
+
+    @staticmethod
+    def _read(path: Path, today: str, remote: bool = False):
+        try:
+            if remote:   # 重抓 main 上最新的（08:30 推播晚提交）
+                root = path.resolve().parents[2]
+                subprocess.run(["git", "-C", str(root), "fetch", "-q", "origin", "main"], timeout=30, check=False)
+                rel = path.resolve().relative_to(root).as_posix()
+                out = subprocess.run(["git", "-C", str(root), "show", f"origin/main:{rel}"], capture_output=True, text=True, timeout=30)
+                doc = json.loads(out.stdout) if out.returncode == 0 else None
+            else:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        return doc if doc and doc.get("date") == today else None
+
+    def _snap(self, codes):
+        """{code: (開盤, 現價, 最高)}；永豐快照"""
+        if not self.api or not codes:
+            return {}
+        out = {}
+        try:
+            cons = [self.api.Contracts.Stocks[c] for c in codes]
+            for s in self.api.snapshots([k for k in cons if k is not None]):
+                out[s.code] = (float(s.open or 0), float(s.close or 0), float(s.high or 0))
+        except Exception as e:  # noqa: BLE001
+            self.log(f"當沖開盤推播快照失敗：{e}")
+        return out
+
+    def codes(self):
+        return sorted({c for v in self.c.values() for c in v})
+
+    def feed(self, code: str, tm: datetime, price: float):
+        if not price or tm.hour < 9 or not any(code in v for v in self.c.values()):
+            return
+        with self.lock:
+            self.open.setdefault(code, price)
+            self.last[code] = price
+
+    def check(self, now: datetime):
+        hm = (now.hour, now.minute)
+        todo, hits = [], []
+        if self.doc is None and (8, 50) <= hm < (9, 25) and self.path and (self.last_try is None or (now - self.last_try).total_seconds() >= 55):
+            self.last_try = now
+            doc = self._read(self.path, self.today, remote=True)
+            if doc is not None:
+                self.doc = doc
+                with self.lock:
+                    self.c = {k: {x["code"]: x for x in doc.get(k) or []} for k in STRATS}
+                self.log(f"當沖開盤推播：{now:%H:%M} 重抓到今天的名單 {len(self.codes())} 檔")
+        if self.doc is None:
+            if hm >= (9, 1) and not self.none_sent:
+                self.none_sent = True
+                self._push_none(now)
+            return
+        snap = self._snap(self.codes()) if (any(k not in self.pushed and hm >= c["at"] for k, c in STRATS.items())
+                                             or (self.go and hm < END)) else {}
+        with self.lock:
+            for c, (o, last, hi) in snap.items():
+                if o:
+                    self.open[c] = o
+                if last:
+                    self.last[c] = max(last, hi or 0) if any(k[1] == c for k in self.go) else last
+            for k, cfg in STRATS.items():
+                if k in self.pushed or hm < cfg["at"]:
+                    continue
+                self.pushed.add(k)
+                todo.append(k)
+            if hm < END:
+                for key, g in self.go.items():
+                    if key in self.stopped:
+                        continue
+                    px = self.last.get(key[1])
+                    if px and px >= g["stop"] - 1e-6:
+                        self.stopped.add(key)
+                        hits.append((key, g, px, now.strftime("%H:%M")))
+        for k in todo:
+            self._push_open(k, now)
+        if hits:
+            self._push_stop(hits)
+
+    def _judge(self, k, x):
+        o, last = self.open.get(x["code"]), self.last.get(x["code"])
+        if not o:
+            return None, "還沒成交"
+        gap = round((o / x["close"] - 1) * 100, 2)
+        stop = x["stop"]
+        if o >= stop - 1e-6:
+            return gap, "開盤已過停損價"
+        if k == "g85":
+            if o < x["lo"] - 1e-6:
+                return gap, f"開太低（< {x['lo']:g}）"
+            if o > x["hi"] + 1e-6:
+                return gap, f"開太高（> {x['hi']:g}）"
+        else:
+            lo, hi = x.get("gapMin", -99), x.get("gapMax", 99)
+            if gap < lo:
+                return gap, f"開太低（< {lo:+g}%）"
+            if gap >= hi:
+                return gap, f"開太高（≥ {hi:+g}%）"
+        if k == "gWeak" and last and last >= stop - 1e-6:
+            return gap, "09:20 前已碰停損價"
+        return gap, ""
+
+    def _push_open(self, k, now):
+        cfg = STRATS[k]
+        go, skip = [], []
+        with self.lock:
+            for code, x in self.c[k].items():
+                gap, why = self._judge(k, x)
+                if why:
+                    skip.append((x, gap, why))
+                else:
+                    self.go[(k, code)] = {"open": self.open[code], "gap": gap, "stop": x["stop"]}
+                    go.append((x, self.open[code], gap, self.last.get(code)))
+        late = (now.hour * 60 + now.minute) - (cfg["at"][0] * 60 + cfg["at"][1]) > 5
+        self.log(f"{cfg['title']} 今日標的：" + ("、".join(f"{x['name']} 開 {g:+.1f}%" for x, o, g, _ in go) or "沒有") +
+                 "｜不做：" + "、".join(f"{x['name']}（{w}）" for x, g, w in skip))
+        if not self.send:
+            return
+        try:
+            from line_flex import Msg
+            m = Msg(("⏰ 補發 " if late else "") + f"{cfg['title']}：今日標的 {len(go)} 檔", f"{now:%m/%d %H:%M}・開盤後確認", accent=cfg["color"])
+            if late:
+                m.line(f"⏰ 補發：程式 {now:%H:%M} 才判斷，已過進場時間，不要追", color="#DC2626", bold=True)
+            if go:
+                m.section(f"放空（{cfg['entry']}）", f"{len(go)} 檔")
+                for x, o, gap, last in go:
+                    m.plan(x["name"], x["code"], "空 1 單位（當沖）", cfg["entry"].split("（")[0], f"市價（開盤 {o:g}，{gap:+.1f}%" + (f"、現價 {last:g}" if last else "") + "）",
+                           "13:25 前", "市價回補", f"{x['stop']:g}（昨收 {x['close']:g} +7.5%）", color=cfg["color"])
+            else:
+                m.line(f"0 檔：08:30 名單 {len(self.c[k])} 檔都沒開在進場區間" if self.c[k] else "0 檔：08:30 正式版沒有名單", color="#64748B")
+            if skip:
+                m.section("不做", f"{len(skip)} 檔")
+                for x, gap, why in skip:
+                    m.stock(x["name"], x["code"], "—" if gap is None else f"開 {gap:+.1f}%", why, color="#64748B")
+            m.note("✅ 進場條件：08:30 推的名單裡，開盤落在進場區間、還沒碰停損（昨收 +7.5%）的才做；停損會再即時推。只查行情，不會下單")
+            self.send(m)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"{cfg['title']} 推播失敗：{e}")
+
+    def _push_none(self, now):
+        self.log("當沖開盤推播：到 09:01 還沒有今天的 08:30 名單")
+        if not self.send:
+            return
+        try:
+            from line_flex import Msg
+            m = Msg("⚠️ 85g／高當沖比／空族群弱勢：今天沒有名單，無法判斷", f"{now:%m/%d %H:%M}", accent="#DC2626")
+            m.line("08:30 正式版的名單到現在還沒存進系統（多半是 GitHub 排程排隊），盤中程式無法判斷哪幾檔開在進場區間；"
+                   "09:25 前會繼續重抓，抓到就補推（標⏰補發、不要追）。請以 08:30 的推播自行判斷開盤區間", bold=True)
+            self.send(m)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"當沖開盤推播失敗：{e}")
+
+    def _push_stop(self, hits):
+        self.log("當沖停損：" + "、".join(f"{STRATS[k]['title']} {self.c[k][c]['name']} {t} 碰 {g['stop']:g}" for (k, c), g, px, t in hits))
+        if not self.send:
+            return
+        try:
+            from line_flex import Msg
+            m = Msg("❌ 當沖空單停損（昨收 +7.5%）", f"{hits[0][3]}・{len(hits)} 檔", accent="#64748B")
+            for (k, code), g, px, t in hits:
+                x = self.c[k][code]
+                loss = (g["stop"] / g["open"] - 1) * 100
+                m.stock(x["name"], code, f"空 {g['open']:g}", f"回補 {g['stop']:g}（−{loss:.1f}%）", color="#E5484D", sub=STRATS[k]["title"])
+            self.send(m)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"當沖停損推播失敗：{e}")

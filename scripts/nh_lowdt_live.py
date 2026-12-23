@@ -6,7 +6,9 @@
   t 收盤：普通股（4 碼、非 0 開頭）、收盤 ≥ 10 元、20 日平均成交金額 ≥ 10 億、還原收盤 ≥ 近 60 日最高（含當天）、
           當天當沖比（現股當沖股數 ÷ 成交股數，data/strategy/daytrade.json）< 20%；當沖比低的排前
   t+1 開盤買（開盤漲停買不到 → 換下一檔）；10 格等權、最多同時 10 檔，滿了不推新的
-  出場：第 20 個交易日（買進那天算第 1 天）收盤賣，跌停賣不掉順延；停損＝進場價 × 0.88，盤中碰到就出、跳空跌破用開盤價
+  出場：抱滿 20 個交易日（買進那天算第 1 天），第 21 天 09:00 開盤賣（2026-12-23 使用者決定，docs/research/entry_timing_live.md 第 2 節；
+        原本第 20 天收盤賣），開盤跌停賣不掉順延；停損＝進場價 × 0.88，到第 20 天收盤都有效，盤中碰到就出、跳空跌破用開盤價；
+        賣出當天開盤空出來的格子當天開盤就補
   成本：bt/costs.py 的 stock_swing（買賣各一半）
 推播：每個交易日晚上一則（有訊號推做多名單、沒有寫「0 檔」和原因；出場前一天提醒）；
       盤中停損即時推由 flow_live.py 呼叫本檔的 StopWatch（永豐報價，只看報價、不下單）
@@ -39,7 +41,7 @@ BT = ("回測（2014～2026，研究 sw_nh_lowdt）：夏普 0.98（−12% 停�
       "只有現在還掛牌的股票 → 有存活者偏差。紙上試行、不會下單")
 RULE = (f"✅ 進場條件：普通股、收盤 ≥ {PMIN:g} 元、20 日均成交 ≥ {VAL / 1e8:g} 億、還原收盤創 {HI} 日新高（含今天）、"
         f"今天當沖比 < {DTR * 100:.0f}%（推上新高的是留倉資金），當沖比低的優先；明天開盤買（開盤漲停跳過、換下一檔）、"
-        f"抱 {H} 個交易日、第 {H} 天收盤賣；停損＝進場價 × {1 - STOP:.2f}（盤中碰到就出）；10 格等權、滿 10 檔不買新的")
+        f"抱滿 {H} 個交易日、第 {H + 1} 天 09:00 開盤賣；停損＝進場價 × {1 - STOP:.2f}（盤中碰到就出）；10 格等權、滿 10 檔不買新的")
 
 
 def _load(p: Path, default=None):
@@ -158,6 +160,27 @@ def signal(d: str, q: dict, px: dict, dkeys: list[str]) -> tuple[list[dict] | No
 def step(state: dict, d: str, q: dict, ti: int, sig) -> dict:
     """第 d 天：開盤買前一天的單 → 盤中停損、收盤到期賣、估值 → 收盤訊號"""
     ev = {"date": d, "filled": [], "sold": [], "skipped": []}
+    for c in list(state["hold"]):   # 到期（第 21 天）開盤先賣 → 空出來的格子開盤就能補
+        p = state["hold"][c]
+        if p.get("exitRule") != "open21":   # 上線前買的：改新規則（買進價不改）
+            p["exit"], p["exitRule"] = add_td(p["date"], H), "open21"
+        v = q.get(c)
+        if d < p["exit"] or not v or not v[5] or not v[2]:
+            continue
+        o, prev = v[2], v[5] - (v[6] or 0)
+        if p["lastc"] and prev > 0 and abs(prev / p["lastc"] - 1) > 0.001:
+            p["entryAdj"] = round((p.get("entryAdj") or p["entry"]) * prev / p["lastc"], 2)
+        if prev > 0 and o <= limit_down(prev) + 1e-6:
+            ev.setdefault("held", []).append(c)   # 開盤跌停賣不掉，明天開盤再賣
+            continue
+        val = p["val"] * o / prev
+        cash_in = val * (1 - CST / 2)
+        state["cash"] += cash_in
+        t = {"code": c, "name": p["name"], "in": p["date"], "out": d, "days": ti - p["ti"] + 1, "entry": p["entry"],
+             "exitPx": round(o, 2), "ret": round((cash_in / p["cost"] - 1) * 100, 2), "why": f"持有 {H} 天（第 {H + 1} 天開盤賣）"}
+        state["trades"].append(t)
+        ev["sold"].append(t)
+        del state["hold"][c]
     pend = state.get("pending") or {}
     if pend.get("for") == d and pend.get("buy"):
         tot = state["cash"] + sum(p["val"] for p in state["hold"].values())
@@ -179,7 +202,7 @@ def step(state: dict, d: str, q: dict, ti: int, sig) -> dict:
             if amt <= tot * 0.005:
                 break
             state["cash"] -= amt
-            p = {"name": nm, "date": d, "ti": ti, "entry": v[2], "stop": round(v[2] * (1 - STOP), 2), "exit": add_td(d, H - 1),
+            p = {"name": nm, "date": d, "ti": ti, "entry": v[2], "stop": round(v[2] * (1 - STOP), 2), "exit": add_td(d, H), "exitRule": "open21",
                  "cost": amt, "val": amt * (1 - CST / 2), "ref": v[2], "lastc": None}
             state["hold"][c] = p
             ev["filled"].append({"code": c, "name": nm, "open": v[2], "stop": p["stop"], "exit": p["exit"]})
@@ -204,11 +227,6 @@ def step(state: dict, d: str, q: dict, ti: int, sig) -> dict:
             exitp, why = p["stop"], "停損"
         if exitp is not None and prev > 0 and exitp <= limit_down(prev) + 1e-6 and cl <= limit_down(prev) + 1e-6:
             exitp, why = None, None   # 跌停鎖死賣不掉
-        if exitp is None and d >= p["exit"]:
-            if prev > 0 and cl <= limit_down(prev) + 1e-6:
-                ev.setdefault("held", []).append(c)   # 跌停賣不掉，明天再賣
-            else:
-                exitp, why = cl, f"持有 {H} 天"
         if exitp is not None:
             val = p["val"] * exitp / p["ref"]
             cash_in = val * (1 - CST / 2)
@@ -261,10 +279,10 @@ def card(state: dict, ev: dict, dry: bool):
     if buys and free > 0:
         m.line(f"做多 {min(free, len(buys))} 檔（開盤買）", bold=True)
         for k, r in enumerate(buys[:free + 3]):
-            ex = add_td(d1, H - 1)
+            ex = add_td(d1, H)
             lab = "" if k < free else "備位・"
             m.plan(r["name"], r["code"], "做多" if k < free else "備位", f"{fmt(d1)} 開盤", "市價（開盤漲停跳過）",
-                   f"{fmt(ex)} 收盤", "市價", f"進場價 × {1 - STOP:.2f}（以今天收盤估 {r['close'] * (1 - STOP):.2f}）",
+                   f"{fmt(ex)} 09:00 開盤（第 {H + 1} 天）", "市價", f"進場價 × {1 - STOP:.2f}（以今天收盤估 {r['close'] * (1 - STOP):.2f}）",
                    why=f"{lab}當沖比 {r['dtr']:.0f}%・日均 {r['val20']:g} 億・收盤 {r['close']:g}")
         if len(buys) > free:
             m.line("前面的開盤漲停買不到，才依序買備位", color="#64748B")
@@ -283,27 +301,27 @@ def card(state: dict, ev: dict, dry: bool):
         m.line(f"新進場 0 檔：{reason}", bold=True)
     m.line(RULE, bold=False)
     if exits:
-        m.section(f"🔔 出場提醒：{fmt(d1)} 收盤賣")
+        m.section(f"🔔 出場提醒：{fmt(d1)} 09:00 開盤賣")
         for c, p in exits:
             r = p["val"] / p["cost"] - 1
-            m.plan(p["name"], c, "賣出（多單出場）", f"{fmt(p['date'])} 已買", f"{p['entry']:g}", f"{fmt(d1)} 收盤", "市價",
-                   f"{p['stop']:g}", why=f"第 {H} 天到期・目前 {r * 100:+.1f}%")
+            m.plan(p["name"], c, "賣出（多單出場）", f"{fmt(p['date'])} 已買", f"{p['entry']:g}", f"{fmt(d1)} 09:00 開盤", "市價（開盤跌停賣不掉就隔天開盤）",
+                   "到期開盤直接賣", why=f"抱滿 {H} 天、第 {H + 1} 天開盤賣・目前 {r * 100:+.1f}%")
     if ev["sold"] or ev["filled"] or ev["skipped"]:
         m.section("今天成交（紙上）")
         for t in ev["filled"]:
-            m.stock(t["name"], t["code"], "買進", f"開盤 {t['open']:g}", sub=f"停損 {t['stop']:g}・{fmt(t['exit'])} 收盤賣")
+            m.stock(t["name"], t["code"], "買進", f"開盤 {t['open']:g}", sub=f"停損 {t['stop']:g}・{fmt(t['exit'])} 開盤賣")
         for t in ev["sold"]:
             m.stock(t["name"], t["code"], f"{t['ret']:+.1f}%", t["why"], up=t["ret"] > 0, sub=f"{t['in'][5:]} 買 {t['entry']:g} → 賣 {t['exitPx']:g}")
         for t in ev["skipped"]:
             m.line(f"⏭ {t['name']} {t['code']}：{t['why']}", color="#64748B")
-    m.section(f"持倉（{len(state['pos'])}/{N}）")
+    m.section(f"持倉（{len(state['hold'])}/{N}）")
     if not state["hold"]:
         m.line("空手")
     for c, p in sorted(state["hold"].items(), key=lambda kv: kv[1]["date"]):
         r = p["val"] / p["cost"] - 1
         held = ev["ti"] - p["ti"] + 1
         m.stock(p["name"], c, f"{r * 100:+.1f}%", f"{held}/{H} 天", up=r > 0,
-                sub=f"{p['date'][5:].replace('-', '/')} 買 {p['entry']:g}・停損 {p['stop']:g}・{fmt(p['exit'])} 收盤賣")
+                sub=f"{p['date'][5:].replace('-', '/')} 買 {p['entry']:g}・停損 {p['stop']:g}・{fmt(p['exit'])} 開盤賣")
     tr = state["trades"]
     if tr:
         m.kv("試行累計", f"{len(tr)} 筆・勝率 {sum(t['ret'] > 0 for t in tr) / len(tr) * 100:.0f}%・每筆平均 {st.mean(t['ret'] for t in tr):+.1f}%")
@@ -330,7 +348,7 @@ class StopWatch:
         if not s:
             return None
         hold = s.get("hold") if "hold" in s else (s.get("pos") if isinstance(s.get("pos"), dict) else {})
-        hold = hold or {}
+        hold = {c: p for c, p in (hold or {}).items() if not (p.get("exitRule") == "open21" and p.get("exit", "9") <= today)}   # 今天開盤就賣的不盯停損
         pend = s.get("pending") or {}
         buys = (pend.get("buy") or [])[:max(0, N - len(hold))] if pend.get("for") == today else []
         if not hold and not buys:
@@ -420,7 +438,7 @@ def main():
         ev["ti"] = idx[d]
         state["lastRun"] = d
         rows = ev["rows"]
-        print(f"{d}：淨值 {ev['nav']:.4f}，持倉 {len(state['pos'])}，訊號 {'當沖資料沒到' if rows is None else len(rows)}，"
+        print(f"{d}：淨值 {ev['nav']:.4f}，持倉 {len(state['hold'])}，訊號 {'當沖資料沒到' if rows is None else len(rows)}，"
               f"買 {[t['code'] for t in ev['filled']]}，賣 {[t['code'] for t in ev['sold']]}")
     m = card(state, ev, a.dry_run)
     print(m.text())

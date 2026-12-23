@@ -256,7 +256,7 @@ def build_preview(data_dir: Path, out: Path):
             strats.append({"key": k, "name": e.get("name") or k, "th": e.get("th"), "evAll": _r((e.get("all") or {}).get("avg"), 2), "winAll": (e.get("all") or {}).get("win"),
                            "rows": pv["strats"][k] or []})
     doc = {"ready": pv is not None, "asof": (pv or {}).get("asof"), "next": (pv or {}).get("next"), "updatedAt": (pv or {}).get("updatedAt"),
-           "note": (pv or {}).get("note"), "strats": strats}
+           "stage": (pv or {}).get("stage"), "note": (pv or {}).get("note"), "strats": strats}
     _dump(out / "dt_preview.json", doc)
     print(f"當沖明日預覽：{'有資料 ' + str(doc['next']) if pv else '營運還沒產生 dt_preview.json'}，{len(strats)} 個策略 → public/data/dt_preview.json")
 

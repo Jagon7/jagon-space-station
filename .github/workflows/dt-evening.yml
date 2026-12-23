@@ -2,7 +2,9 @@ name: Day-trade Lists Evening Preview
 
 # 當沖清單前一晚預覽：今天收盤後就能算出的 85g、空族群弱勢、早盤力竭反轉、高週轉＋漲停、高當沖比、連跌開低（開盤前掛單），
 # 明天是交易日的晚上 21:00 先推一版（含週日晚上）（明早 08:30 正式版再依美股收盤的大小型股過濾與最新公告更新）。
-# 由 Cloudflare 排程每天 20:55、22:20（備援）觸發；資料沒到齊就不發；發過的日期記在 data/notify/dt-eve-sent.json
+# 2026-12-23 起分兩段：19:00 後先發「初版」（還沒剔除暫停先賣後買、沒有高當沖比與散戶擁擠力竭）；每次先探一次證交所／櫃買當沖量
+# （記錄公布時間 data/strategy/daytrade_pub.json），到了就發「定案」（沒變動只發一行）。Cloudflare 排程 19:00～22:20 每 30 分鐘觸發；
+# 初版／定案的日期記在 data/notify/dt-eve-sent.json（draft／sent）
 on:
   workflow_dispatch:
     inputs:
@@ -35,6 +37,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install requests
+      - name: Probe day-trade volume (TWSE TWTB4U / TPEx; records publish time)
+        run: TZ=Asia/Taipei python3 -u scripts/fetch_strategy.py --daytrade-only
+        continue-on-error: true
       - name: Build data views
         run: TZ=Asia/Taipei python3 scripts/build_views.py > /dev/null
       - name: Limit-up lock candidates (brokers of today's locked limit-ups → tomorrow's short list)
@@ -66,6 +71,9 @@ jobs:
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add data/notify/ data/strategy/limitup_lock.json data/strategy/margincall_pre.json data/strategy/daytrade_journal.json data/research/limitup_brokers
           [ -e data/strategy/dt_preview.json ] && git add data/strategy/dt_preview.json
+          git add data/strategy/daytrade.json
+          [ -e data/strategy/daytrade_pub.json ] && git add data/strategy/daytrade_pub.json
+          [ -e data/strategy/theme_ignite_pos.json ] && git add data/strategy/theme_ignite_pos.json
           git diff --staged --quiet && exit 0
           git commit -m "notify: day-trade evening preview sent"
           for i in 1 2 3 4 5; do

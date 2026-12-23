@@ -66,6 +66,7 @@ class Flow:
         self.votes = {True: 0, False: 0}  # True＝trade_ask_vol_sum 是外盤
         self.ex = None   # 早盤力竭反轉偵測（exhaust_live.Exhaust）
         self.lu = None   # 漲停隔日黑K 開盤即時通知（limitup_live.LimitupLive）
+        self.dto = None  # 85g／高當沖比／空族群弱勢 開盤即時通知（dt_open_live.OpenWatch）
         self.pre = None  # 開盤前試撮判斷：恐慌開盤、連跌開低（preopen_live.PreopenLive）
         self.nh = None   # 大型低當沖比新高（試行）盤中停損（nh_lowdt_live.StopWatch）
         self.wap = None  # 疑似投信連續賣（wap_live.WapWatch）：每 5 分鐘主動買賣金額，11:30 推參考名單
@@ -100,6 +101,11 @@ class Flow:
         if self.lu is not None:
             try:
                 self.lu.feed(code, t.datetime, float(t.close or 0))
+            except Exception:  # noqa: BLE001
+                pass
+        if self.dto is not None:
+            try:
+                self.dto.feed(code, t.datetime, float(t.close or 0))
             except Exception:  # noqa: BLE001
                 pass
         if self.pre is not None:
@@ -265,6 +271,13 @@ def main():
         log(f"漲停隔日黑K：開盤判斷 {len(lu.codes())} 檔" if lu else "漲停隔日黑K：沒有今天的候選（data/strategy/limitup_lock.json）")
     except Exception as e:  # noqa: BLE001
         log(f"漲停隔日黑K 開盤通知沒啟動：{e}")
+    dto = None
+    try:   # 85g、高當沖比、空族群弱勢：開盤後推今日標的＋停損（2026-12-23 使用者要所有當沖策略都即時推）
+        import dt_open_live
+        dto = dt_open_live.OpenWatch.load(DATA / "strategy" / "dt_morning.json", today.isoformat(), send=send, log=log)
+        log(f"當沖開盤推播：盯 {len(dto.codes())} 檔")
+    except Exception as e:  # noqa: BLE001
+        log(f"當沖開盤推播沒啟動：{e}")
     mc = None
     try:   # 連跌開低（開盤前掛單版）昨晚名單：開盤前試撮檢查要訂閱
         mc = json.loads((DATA / "strategy" / "margincall_pre.json").read_text(encoding="utf-8"))
@@ -280,11 +293,12 @@ def main():
         log(f"大型低當沖比新高停損監控：{len(nh.codes())} 檔" if nh else "大型低當沖比新高：沒有持倉或今天要買的")
     except Exception as e:  # noqa: BLE001
         log(f"大型低當沖比新高停損監控沒啟動：{e}")
-    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []) + mc_codes + (nh.codes() if nh else []))
+    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []) + (dto.codes() if dto else []) + mc_codes + (nh.codes() if nh else []))
     log(f"訂閱成交金額前 {len(codes)} 名，約占全市場成交 {cover * 100:.0f}%")
     flow = Flow(names, sectors)
     flow.ex = ex
     flow.lu = lu
+    flow.dto = dto
     flow.nh = nh
     wap = None
     try:
@@ -298,6 +312,8 @@ def main():
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     api.set_on_tick_stk_v1_callback(flow.on_tick)
+    if dto is not None:
+        dto.api = api
     for _ in range(120):  # 等登入後背景下載的商品檔
         try:
             if api.Contracts.Stocks["2330"] is not None:
@@ -323,6 +339,13 @@ def main():
             log("量價齊揚：沒有今天的觀察名單（data/strategy/climb_live.json）")
     except Exception as e:  # noqa: BLE001
         log(f"量價齊揚盤中監控沒啟動：{e}")
+    try:   # 創新高動能：13:15 看一次觀察名單，符合就推收盤集合競價買（2026-12-24 起）
+        import newhigh_intraday
+        nhw = newhigh_intraday.NewHighWatch.load(today.isoformat(), send=send, log=log)
+        if nhw is not None:
+            nhw.run(api, {c: api.Contracts.Stocks[c] for c in nhw.codes()})
+    except Exception as e:  # noqa: BLE001
+        log(f"創新高動能 13:15 判斷沒啟動：{e}")
     try:   # 開盤前試撮判斷（恐慌開盤、連跌開低）：參考價、跌停價用永豐商品檔（除權息日也對）
         import preopen_live
         ref, ldn = {}, {}
@@ -376,6 +399,11 @@ def main():
                 lu.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"漲停隔日黑K 檢查失敗：{e}")
+        if dto is not None:
+            try:
+                dto.check(now)
+            except Exception as e:  # noqa: BLE001
+                log(f"當沖開盤推播檢查失敗：{e}")
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
         publish(doc, not a.no_push)
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")

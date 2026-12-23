@@ -79,6 +79,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
+          [ -e data/strategy/dt_morning.json ] && git add data/strategy/dt_morning.json
           git add data/notify/ data/strategy/size_signal.json data/strategy/size_journal.json data/strategy/limitup_lock.json data/strategy/daytrade_journal.json data/research/limitup_brokers
           git diff --staged --quiet && exit 0
           git commit -m "notify: morning day-trade picks sent"
