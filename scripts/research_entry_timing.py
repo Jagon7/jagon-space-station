@@ -10,7 +10,7 @@
   3 樣本內 ≤ 2019-12-31（動能輪動沿用原研究 ≤ 2018-12-31），用樣本內選、樣本外只驗證
 策略：newHigh 創新高動能、nhLowdt 大型低當沖比創 60 日新高、momo 動能輪動、theme 族群點火、volsurge 出量做多、bottom 底部訊號
   （量價齊揚 sw_climb_hybrid 已經是收盤前買、隔天開盤賣，不重做）
-用法：python scripts/research_entry_timing.py calc（要 yahoo_adj，只有 Actions 有）→ data/research/entry_timing/result.json、curves.json.gz、<策略>_trades.csv
+用法：python scripts/research_entry_timing.py calc｜charts（calc 要 yahoo_adj，只有 Actions 有）→ data/research/entry_timing/result.json、curves.json.gz、<策略>_trades.csv
 """
 from __future__ import annotations
 
@@ -257,6 +257,7 @@ def unit(orders, cap, cost_mult=1.0, stop=None, start=None):
     tr.sort(key=lambda x: x["in"])
     r = Result(pnl={DAYS[t]: pnl.get(t, 0.0) for t in range(t0, T)}, capital=float(cap), trades=tr, expo={DAYS[t]: conc.get(t, 0) / cap for t in range(t0, T)})
     r.extra["maxConc"] = max(conc.values())
+    r.extra["open"] = [{"code": "+".join(G["codes"][j] for j in dict.fromkeys(e["js"])), "in": DAYS[e["in"]], "ret": e["r"] / e["w"]} for e in ev.values() if not e["done"]]
     return r
 
 
@@ -500,6 +501,77 @@ def rnd_sig(sig, seed, vmin=5e7):
     return out
 
 
+def preclose(lab, sigf, H, sim, stop, cur, names, M1, thr=None):
+    """13:15 判斷、訊號日收盤買（可執行版）＋到期隔天開盤賣：完整驗證與 10 個優化點
+    sigf(ratio, thr) → [(t, j, 分數)]；ratio＝判斷當下看到的價格 ÷ 收盤價"""
+    big = b(F["val20p"] >= 1e9)
+    real, sds = {}, {}
+    for m in (240, 254, 264):
+        x, i = np.full((T, S), np.nan), MARKS.index(m)
+        for k, v in M1.items():
+            x[k] = v[i] / C[k]
+        real[m], sds[m] = x, float(np.nanstd(np.clip(np.log(x[big & np.isfinite(x)]), -.05, .05)))
+
+    def ratio(m=254, seed=0):
+        return np.where(np.isfinite(real[m]), real[m], np.exp(-np.random.default_rng(seed).normal(0, sds[m], (T, S))))
+    R0 = ratio()
+    p0 = sigf(R0, thr)
+    od = lambda q=p0, x="next", h=H, **k: sig_orders(q, h, "same", x, start="2012-01-02" if lab == "newHigh" else "2014-01-06", **k)  # noqa: E731
+    base = sim(od(), stop=stop)
+    z = [base] + [sim(od(sigf(ratio(seed=k), thr)), stop=stop) for k in range(1, 5)]
+    zs = [st(x) for x in z]
+    out = {"主結果（抽樣 0）": zs[0], "五次抽樣": {q: [x[q] for x in zs] for q in ("夏普", "年化", "DD", "每筆", "勝率", "n")}, "五次抽樣IS": [x["IS"]["夏普"] for x in zs],
+           "五次抽樣OOS": [x["OOS"]["夏普"] for x in zs], "新減舊": bdiff(cur, base), "判斷誤差標準差%": {str(k): v * 100 for k, v in sds.items()}}
+    opt = {}
+
+    def o(nm, r):
+        opt[nm] = st(r)
+        print("  13:15 優化", lab, nm, opt[nm]["夏普"], opt[nm]["IS"]["夏普"], opt[nm]["OOS"]["夏普"], opt[nm]["每筆"], opt[nm]["DD"], flush=True)
+    for nm, x in (("到期收盤賣", "close"), ("到期日開盤賣", "open"), ("到期隔天開盤賣（採用）", "next")):
+        o(f"1 賣出：{nm}", sim(od(x=x), stop=stop))
+    for v in (None, .08, .12):
+        o(f"2 停損 {'不設' if not v else f'−{v:.0%}'}", sim(od(), stop=v))
+    for h in (H // 2, H * 3 // 2, H * 2):
+        o(f"3 持有 {h} 天", sim(od(h=h), stop=stop))
+    g = np.r_[False, b(G["TW"] > F["tw_ma60"])[:-1]]
+    o("4 前一天加權在季線上才買", sim(od(gate=g), stop=stop))
+    r1 = F["r1"]
+    for c in (.03, .05, .08):
+        o(f"5 當天漲超過 {c:.0%} 不買", sim(od([x for x in p0 if r1[x[0], x[1]] <= c]), stop=stop))
+    o("6 13:00 就判斷", sim(od(sigf(ratio(240), thr)), stop=stop))
+    o("6 13:24 才判斷", sim(od(sigf(ratio(264), thr)), stop=stop))
+    o("7 13:15 馬上買，不等收盤競價", sim([{**x, "px": x["px"] * R0[x["t"], x["j"]]} for x in od()], stop=stop))
+    half = [{**x, "w": .5} for x in od()] + [{**x, "w": .5} for x in sig_orders(p0, H, "open", "next", start="2012-01-02" if lab == "newHigh" else "2014-01-06")]
+    o("8 一半當天收盤、一半隔天開盤", sim(half, stop=stop))
+    if lab == "newHigh":
+        o("9 只做 20 日均成交 ≥ 10 億", sim(od([x for x in p0 if big[x[0], x[1]]]), stop=stop))
+        o("9 只做 20 日均成交 < 10 億", sim(od([x for x in p0 if not big[x[0], x[1]]]), stop=stop))
+    else:
+        for v in (.1, .3):
+            o(f"9 前一天當沖比 < {v:.0%}", sim(od(sigf(R0, v)), stop=stop))
+        for v in (5, 8, 15):
+            o(f"9 同時最多 {v} 檔", port(od(), v, stop=stop))
+    o("10 成本加倍（每筆多 0.47%）", sim(od(), stop=stop, cost_mult=2))
+    out["優化"] = opt
+    sg = np.zeros((T, S), bool)
+    for t, j, _ in p0:
+        sg[t, j] = True
+    rz = [st(sim(od(pts(rnd_sig(sg, k, 5e7 if lab == "newHigh" else 1e9))), stop=stop)) for k in range(5)]
+    out["隨機"] = {"年化": [x["年化"] for x in rz], "夏普": [x["夏普"] for x in rz]}
+    if lab != "newHigh":
+        z = [st(port(od(), 10, stop=stop, keep=np.random.default_rng(k).random((T, S)) < .8)) for k in range(12)]
+        out["抽樣"] = {k: [float(np.median([y[k] for y in z])), float(min(y[k] for y in z)), float(max(y[k] for y in z))] for k in ("夏普", "年化", "DD")}
+    v20 = [F["val20p"][G["di"][x["in"]], CI[x["code"]]] for x in base.trades]
+    why = defaultdict(list)
+    for x in base.trades:
+        why[x["why"]].append(x["ret"])
+    out["實務"] = {"20日均成交中位": float(np.nanmedian(v20)), "20日均成交P10": float(np.nanpercentile(v20, 10)), "訊號": len(p0), "收盤漲停買不到": sum(bool(LU_C[t, j]) for t, j, _ in p0),
+                 "出場原因": {k: [len(v), float(np.mean(v) * 100)] for k, v in why.items()}, "目前持股": base.extra.get("open")}
+    keep_curve(lab, "13:15 判斷、訊號日收盤買、到期隔天開盤賣", base)
+    save_trades(lab, "1315收盤買早盤賣", base, names)
+    RES[lab + "_1315"] = out
+
+
 def newhigh_signal(dec=None):
     """創新高動能的買點日 b（規則和 research_scorecard.newhigh_trades 相同）；dec(t, j)＝判斷當下看到的還原價（None＝用收盤）"""
     import research_new_high as nh
@@ -587,6 +659,8 @@ def theme_mk(ev, entry, exit, H, seed=None, **kw):
     rng = np.random.default_rng(seed) if seed is not None else None
     for n, (t, js, _) in enumerate(ev):
         if rng is not None:
+            if pool[t].sum() < len(js):
+                continue
             js = [int(x) for x in rng.choice(np.flatnonzero(pool[t]), size=len(js), replace=False)]
         out += [{**x, "w": x["w"] / len(js), "eid": (n, 0)} for x in sig_orders([(t, j, 0.0) for j in js], H, entry, exit, **kw)]
     return out
@@ -895,7 +969,9 @@ def calc():
     # 創新高動能：每個訊號 1 單位、本金 11 單位（總表口徑）
     sg = G["SIG_NH"] = newhigh_signal()
     mk = lambda e, x, H, seed=None, **k: sig_orders(pts(sg if seed is None else rnd_sig(sg, seed)), H, e, x, **k)  # noqa: E731
-    study("newHigh", mk, lambda o, cost_mult=1.0, stop=None, keep=None: unit(o, 11, cost_mult, stop), 11, None, names, rnd=1, M1=M1)
+    runs = study("newHigh", mk, lambda o, cost_mult=1.0, stop=None, keep=None: unit(o, 11, cost_mult, stop), 11, None, names, rnd=1, M1=M1)
+    dump()
+    preclose("newHigh", lambda q, _: pts(newhigh_signal(lambda t, j: q[t, j])), 11, lambda o, cost_mult=1.0, stop=None: unit(o, 11, cost_mult, stop), None, runs[CUR], names, M1)
     dump()
     # 大型低當沖比新高
     import research_nh_lowdt as NL
@@ -904,7 +980,15 @@ def calc():
     RES["nhLowdt對帳（原程式 −12% 停損）"] = st(r)
     print("對帳", {k: RES["nhLowdt對帳（原程式 −12% 停損）"][k] for k in ("夏普", "年化", "DD", "n", "每筆")}, flush=True)
     mk = lambda e, x, H, seed=None, **k: sig_orders(pts(s2 if seed is None else rnd_sig(s2, seed, 1e9), sc2), H, e, x, start="2014-01-06", **k)  # noqa: E731
-    study("nhLowdt", mk, lambda o, cost_mult=1.0, stop=None, keep=None: port(o, 10, cost_mult, stop, keep=keep), 20, .12, names, rnd=1, M1=M1, luck=True)
+    runs = study("nhLowdt", mk, lambda o, cost_mult=1.0, stop=None, keep=None: port(o, 10, cost_mult, stop, keep=keep), 20, .12, names, rnd=1, M1=M1, luck=True)
+    dump()
+    R1 = lag(NL.PH.dt_ratio())                                  # 當天的當沖比晚上才公布 → 盤中只能用前一天的
+    pre = b(F["val20p"] >= 1e9) & N.liquid(True) & ~BAD
+
+    def low_sig(q, thr):
+        with np.errstate(invalid="ignore"):
+            return pts(b((A * q >= F["hi60"] - 1e-9) & (R1 < thr)) & pre, -np.nan_to_num(R1, nan=1.0))
+    preclose("nhLowdt", low_sig, 20, lambda o, cost_mult=1.0, stop=None: port(o, 10, cost_mult, stop), .12, runs[CUR], names, M1, thr=.2)
     dump()
     sd = same_close(M1)
     dump()
@@ -927,5 +1011,74 @@ def calc():
     dump()
 
 
+# ---------------- 圖 ----------------
+LABS = {"newHigh": "創新高動能（11 天）", "nhLowdt": "大型低當沖比創 60 日新高（20 天）", "momo": "動能輪動（5 檔，40% 波動控制）", "theme": "族群點火（120 天）"}
+_S = [("現行", CUR), ("只改賣出：到期隔天開盤賣", "隔天開盤買、到期隔天開盤賣"), ("13:15 判斷當天收盤買＋隔天開盤賣", "13:15 判斷、訊號日收盤買、到期隔天開盤賣")]
+SERIES = {"newHigh": _S, "nhLowdt": _S,
+          "momo": [("現行", "現行：隔天開盤買、隔天開盤賣"), ("隔天開盤賣、隔天收盤買", "隔天開盤賣、隔天收盤買"), ("13:15 判斷當天收盤買、隔天開盤賣", "訊號日收盤買、隔天開盤賣（13:15 判斷）")],
+          "theme": [("隔天開盤買、到期收盤賣", CUR), ("隔天收盤買＋到期隔天開盤賣", NEW), ("回測寫法：訊號日收盤買（買不到）", "回測口徑：訊號日收盤買、到期收盤賣（推播晚上才發，買不到）")]}
+
+
+def charts():
+    """每個策略一張：權益曲線（現行／收盤買早盤賣／0050 含息）、回撤、逐年報酬 → docs/research/img/entry_timing_<策略>.png"""
+    import datetime as dt
+    from bt.report import DOCS, logfmt, plt_setup
+    plt = plt_setup()
+    cv = json.loads(gzip.decompress((OUTD / "curves.json.gz").read_bytes()))
+    b50 = cv.get("基準|0050（還原含息）")
+    ink, mute, grid = "#191919", "#666666", "#e4e4e4"
+    for lab, name in LABS.items():
+        ser = [(x, cv[f"{lab}|{y}"], col) for (x, y), col in zip(SERIES[lab], ("#257de0", "#f47230", "#6a4ce2"))]
+        if b50:
+            ser.append(("0050 含息", b50, "#00b894"))
+        d0 = min(ser[0][1])
+        fig, ax = plt.subplots(3, 1, figsize=(10, 9.5), gridspec_kw={"height_ratios": [3, 1.4, 1.6]}, facecolor="white")
+        yr = {}
+        for k, (nm, c, col) in enumerate(ser):
+            ds = sorted(d for d in c if d >= d0)
+            v = np.array([c[d] for d in ds]) / c[ds[0]]
+            x = [dt.date.fromisoformat(d) for d in ds]
+            ax[0].plot(x, v, color=col, lw=1.8 if k < 3 else 1.3, label=nm)
+            add = lab in ("newHigh", "theme") and k < 3           # 固定金額：回撤、逐年都用占本金 %，和總表同口徑
+            pk = np.maximum.accumulate(v)
+            dd = (v - pk if add else v / pk - 1) * 100
+            ax[1].plot(x, dd, color=col, lw=1.3, label=f"{nm} {dd.min():.1f}%")
+            last, y = 1.0, {}
+            for d, q in zip(ds, v):
+                y[d[:4]] = q
+            for q in sorted(y):
+                yr.setdefault(q, []).append((y[q] - last if add else y[q] / last - 1) * 100)
+                last = y[q]
+        fixed = lab in ("newHigh", "theme")
+        if not fixed:
+            ax[0].set_yscale("log")
+            logfmt(ax[0])
+        ax[0].set_title(f"{name}：權益曲線（起點＝1 倍{'，策略每筆固定金額不複利' if fixed else '，對數刻度'}）", color=ink, loc="left")
+        ax[1].set_title("回撤 %（離高點；圖例是最深的一次）", color=ink, loc="left")
+        ax[2].set_title("逐年報酬 %", color=ink, loc="left")
+        ys = sorted(yr)
+        w = .8 / len(ser)
+        for k, (_, _, col) in enumerate(ser):
+            ax[2].bar([i + (k - (len(ser) - 1) / 2) * w for i in range(len(ys))], [yr[y][k] for y in ys], w * .86, color=col)
+        ax[2].set_xticks(range(len(ys)), ys)
+        ax[2].axhline(0, color=mute, lw=.8)
+        cut = dt.date.fromisoformat("2018-12-31" if lab == "momo" else IS_END)
+        for q in ax[:2]:
+            q.axvline(cut, color=mute, ls=":", lw=1)
+        ax[0].text(cut, .02, " 樣本外 →", color=mute, fontsize=9, transform=ax[0].get_xaxis_transform())
+        ax[0].legend(loc="upper left", fontsize=10, frameon=False)
+        ax[1].legend(loc="lower left", fontsize=8, frameon=False, ncol=2)
+        for q in ax:
+            q.grid(color=grid, lw=.6, axis="y")
+            q.set_axisbelow(True)
+            q.tick_params(colors=mute)
+            for sp in ("top", "right"):
+                q.spines[sp].set_visible(False)
+        fig.tight_layout()
+        (DOCS / "img").mkdir(parents=True, exist_ok=True)
+        fig.savefig(DOCS / "img" / f"entry_timing_{lab}.png", dpi=130)
+        plt.close(fig)
+
+
 if __name__ == "__main__":
-    calc()
+    charts() if sys.argv[1:] == ["charts"] else calc()
