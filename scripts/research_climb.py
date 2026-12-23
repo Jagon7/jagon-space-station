@@ -879,6 +879,88 @@ def volx():
     (OUTD / "volx.json").write_text(json.dumps(res, ensure_ascii=False, default=float, indent=1), encoding="utf-8")
 
 
+THEMES = {"資安": "資安|資訊安全", "低軌衛星": "衛星(?!導航晶片)", "機器人": "^機器人|協作機器人|減速機|自動化設備", "網通": "網通設備|無線網路設備|區域網路|網路交換器|光通訊$"}
+
+
+def why(days=60):
+    """2026-12-23 使用者問：為什麼沒有資安、低軌衛星、機器人、網通。近 days 天逐檔看：創一年新高的日子卡在哪個條件、有沒有訊號
+    再測量門檻放寬會不會比較好（隔天開盤買版，2012 起；同樣訊號隨機抽 80% 做 12 次）"""
+    import re
+    ind = json.loads((N.P.DATA / "industry" / "moneydj.json").read_text(encoding="utf-8"))["industries"]
+    grp = {n: sorted({c for g in ind.values() for x in g["leaves"].values() if re.search(p, x["name"]) for c in x["codes"]}) for n, p in THEMES.items()}
+    F, X, A, C, V = N.feats(), feats(), G["A"], G["C"], G["V"]
+    T, S = A.shape
+    fin, lu = raw_signal(FINAL), b(C >= F["lu"])
+    first = signal(FINAL)
+    nh = b(A > F["hi250"]) & ~G["BAD"]
+    liq = b((G["VAL"] >= 5e7) & (C >= 10))
+    t0 = T - days
+    ci = {c: j for j, c in enumerate(G["codes"])}
+    fl = lambda x, n=2: None if not np.isfinite(x) else round(float(x), n)  # noqa: E731
+    st = {}
+    for j, c in enumerate(G["codes"]):
+        seg = A[t0 - 1:T, j]
+        if not np.isfinite(seg).any() or not np.isfinite(A[T - 1, j]):
+            continue
+        ev = [[G["days"][t], fl(F["r1"][t, j] * 100), int(X["L"][t, j]), fl(V[t, j] / F["v20p"][t, j]), fl(X["vr"][t, j]), fl(G["VAL"][t, j] / 1e8), bool(first[t, j]), bool(lu[t, j])]
+              for t in range(t0, T) if nh[t, j]]
+        lo = int(np.nanargmin(seg))
+        st[c] = {"r20": fl((A[T - 1, j] / A[T - 21, j] - 1) * 100, 1), "r60": fl((A[T - 1, j] / A[t0 - 1, j] - 1) * 100, 1),
+                 "low2max": fl((np.nanmax(seg[lo:]) / seg[lo] - 1) * 100, 1), "離一年高": fl((A[T - 1, j] / np.nanmax(A[T - 250:T, j]) - 1) * 100, 1),
+                 "val20": fl(F["val20"][T - 1, j] / 1e8), "新高日": ev, "觀察日": 0}
+    for t in range(T - 20, T):
+        for r in watch(t):
+            if r[0] in st:
+                st[r[0]]["觀察日"] += 1
+    res = {"asOf": G["days"][-1], "from": G["days"][t0], "grp": grp, "stocks": st}
+    # 各條件在「創一年新高而且成交 ≥ 5000 萬」的日子裡過關比例：四類股 vs 全市場，近期 vs 2020 起
+    pas = {}
+    for n, cs in {**grp, "全市場": G["codes"]}.items():
+        m = np.zeros(S, bool)
+        m[[ci[c] for c in cs if c in ci]] = True
+        for lab, a in (("近60天", t0), ("2020起", next(i for i, d in enumerate(G["days"]) if d >= "2020-01-01"))):
+            z = nh & liq & m
+            z[:a] = False
+            k = int(z.sum())
+            w = lambda y: round(float((y & z).sum() / max(1, k) * 100), 1)  # noqa: E731
+            pas[f"{n}・{lab}"] = {"檔數": int(m.sum()), "新高日": k, "收漲且量增": w(X["L"] >= 1), "連2天": w(X["L"] >= 2), "量≥1.5倍": w(X["vr"] >= 1.5), "量≥2倍": w(X["vr"] >= 2), "量≥3倍": w(X["vr"] >= 3),
+                                "全過": w(fin), "訊號數": int((first & m[None, :])[a:].sum())}
+    res["過關%"] = pas
+    # 放寬量門檻的回測
+    v60 = N.P.rmean(V, 60)
+    s0 = np.maximum(np.arange(T)[:, None] - X["L"], 0)
+    b60 = v60[s0, np.arange(S)[None, :]]
+    core = b((X["L"] >= 2) & (G["VAL"] >= 5e7) & (C >= 10)) & nh
+    with np.errstate(invalid="ignore", divide="ignore"):
+        raws = {f"連2天＋量≥{m}倍": core & b(X["vr"] >= m) for m in (1, 1.5, 2, 2.5, 3, 4)}
+        raws["連2天＋量≥2倍（60 日均量當基期）"] = core & b(V / b60 >= 2)
+        raws["連2天＋量≥3倍（60 日均量當基期）"] = core & b(V / b60 >= 3)
+    anyg = np.zeros(S, bool)
+    anyg[[ci[c] for cs in grp.values() for c in cs if c in ci]] = True
+    masks = [np.random.default_rng(sd).random((T, S)) < 0.8 for sd in range(12)]
+    ex = exit_px()
+    cst = costs.cost("stock_swing")
+    Oa = G["O"] * G["K"]
+    a20 = next(i for i, d in enumerate(G["days"]) if d >= "2020-01-01")
+    fix = {}
+    for nm, raw in raws.items():
+        sg = raw.copy()
+        sg[1:] &= ~raw[:-1]
+        z = [stats(sim(FINAL, sig=sg & k)) for k in masks]
+        only = raw & ~raws["連2天＋量≥3倍"]
+        only[1:] &= ~raw[:-1]
+        ev = {}
+        for lab, q in (("全市場多出來的", only), ("四類股多出來的", only & anyg), ("四類股全部", sg & anyg)):
+            for p, a, e in (("全期", 0, T), ("2020起", a20, T), ("近60天", t0, T)):
+                r = np.array([(ex(t, j) / Oa[t + 1, j] - 1 - cst) * 100 for t, j in zip(*np.nonzero(q)) if a <= t < e - 2 and t >= 260 and G["O"][t + 1, j] < F["lu"][t + 1, j]])
+                r = r[np.isfinite(r)]
+                ev[f"{lab}・{p}"] = [len(r), fl(r.mean()) if len(r) else None, fl((r > 0).mean() * 100, 1) if len(r) else None]
+        fix[nm] = {**tri(sim(FINAL, sig=sg)), "抽樣中位": {q: float(np.median([y[q] for y in z])) for q in ("sharpe", "ann", "mdd")}, "每筆": ev}
+        print(nm, fix[nm], flush=True)
+    res["放寬"] = fix
+    (OUTD / "why.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+
+
 BENCH: dict = {}
 SPEC = Spec(
     id="sw_climb", name="量價階梯＋一年新高（起漲波段）", kind="swing",
@@ -1070,5 +1152,5 @@ def report():
 
 if __name__ == "__main__":
     {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report, "hybrid": hybrid,
-     "live": live, "volx": volx,
+     "live": live, "volx": volx, "why": why,
      "luck": lambda: (OUTD / "luck.json").write_text(json.dumps(luck(FINAL), ensure_ascii=False), encoding="utf-8")}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
