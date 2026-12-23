@@ -617,10 +617,11 @@ CHECK = (240, 250, 255, 260)    # 收盤前確認的時點：13:00、13:10、13:
 LATE = (3, 5)    # 看到推播再手動下單的延遲（分鐘）
 
 
-def hybrid_bars(last=260):
+def hybrid_bars(last=260, volx=1.0):
     """每個候選日讀一次 1 分 K：{(t, j): {"trig": (觸發分鐘, 下一分鐘收盤價, 當時是否漲停), x: 觸發後第一次漲幅 ≥ x 的 (分鐘, 下一分鐘收盤, 下一分鐘最高, 是否已漲停)}}
     價格都是還原價。盤中不知道最後會不會漲停，所以只要碰到門檻就算一筆"""
     q, thr, lv = need_mask()
+    thr = thr * volx                                  # 量門檻放大（檢查證交所與 Yahoo 成交量口徑不同的影響）
     F = N.feats()
     ci = {c: j for j, c in enumerate(G["codes"])}
     t0 = next(i for i, d in enumerate(G["days"]) if d >= "2020-03-02")
@@ -865,6 +866,19 @@ def live():
     (OUTD / "live_check.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
 
+def volx():
+    """上線用證交所日線的量算門檻，比 Yahoo 高（12-23 營運核對：中位 1.036 倍、九成 ≤ 1.15 倍）→ 門檻放大後成績差多少"""
+    T, S = G["A"].shape
+    masks = [np.random.default_rng(sd).random((T, S)) < 0.8 for sd in range(12)]
+    res = {}
+    for m in (1.0, 1.036, 1.15):
+        ent, _ = live_entries(hybrid_bars(volx=m))
+        z = [stats(live_port(ent, k)) for k in masks]
+        res[str(m)] = {**stats(live_port(ent)), "可進場": len(ent), "抽樣中位": {q: float(np.median([y[q] for y in z])) for q in ("sharpe", "ann", "mdd")}}
+        print(m, res[str(m)], flush=True)
+    (OUTD / "volx.json").write_text(json.dumps(res, ensure_ascii=False, default=float, indent=1), encoding="utf-8")
+
+
 BENCH: dict = {}
 SPEC = Spec(
     id="sw_climb", name="量價階梯＋一年新高（起漲波段）", kind="swing",
@@ -1056,5 +1070,5 @@ def report():
 
 if __name__ == "__main__":
     {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report, "hybrid": hybrid,
-     "live": live,
+     "live": live, "volx": volx,
      "luck": lambda: (OUTD / "luck.json").write_text(json.dumps(luck(FINAL), ensure_ascii=False), encoding="utf-8")}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
