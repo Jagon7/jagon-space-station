@@ -70,12 +70,14 @@ def is_stock(c: str) -> bool:
     return len(c) == 4 and c.isdigit() and c[0] != "0" and not c.startswith("91")
 
 
-def watch_at(days: list, ti: int, adj: dict) -> list[dict]:
-    """days[ti] 收盤後算「下一個交易日」的觀察名單（只用 days[..ti]）"""
+def watch_at(days: list, ti: int, adj: dict, why: dict | None = None) -> list[dict]:
+    """days[ti] 收盤後算「下一個交易日」的觀察名單（只用 days[..ti]）；why＝{代號: 沒列入的原因}（核對用）"""
     d, q = days[ti]
     out = []
+    why = {} if why is None else why
     for c, v in q["q"].items():
         if not is_stock(c) or not v or not v[5] or v[6] is None:
+            why[c] = "今天沒有收盤／漲跌"
             continue
         # 每天：收盤、參考價、量（股）、金額
         rows = []
@@ -83,6 +85,7 @@ def watch_at(days: list, ti: int, adj: dict) -> list[dict]:
             x = days[k][1]["q"].get(c)
             rows.append((x[5], x[5] - x[6], (x[7] or 0) * 1000, x[8] or 0) if x and x[5] and x[6] is not None else None)
         if rows[-1] is None or rows[-2] is None:
+            why[c] = "今天或昨天沒有日線"
             continue
         n = len(rows) - 1
         step = [False] * len(rows)
@@ -93,31 +96,37 @@ def watch_at(days: list, ti: int, adj: dict) -> list[dict]:
         while L < n and step[n - L]:
             L += 1
         if L < K_STEPS - 1:
+            why[c] = "今天沒有收漲且量增"
             continue                       # 今天要收漲而且量 > 昨天
         cl, rf, vol, val = rows[n]
         if cl < PMIN:
+            why[c] = "股價 < 10"
             continue
         s0 = n - L                         # 階梯開始前最後一天
         win = [r[2] for r in rows[max(0, s0 - 19):s0 + 1] if r]
         if s0 < 19 or len(win) < 15:
+            why[c] = f"階梯前 20 日量不足（s0={s0}、{len(win)} 天）"
             continue
         v20 = sum(win) / len(win)
         s = adj.get(c)
         if s and s[-1][0] > d:              # 核對過去的日子：只用到那天
             s = [x for x in s if x[0] <= d]
         if not s or s[-1][0] != d or len(s) < int(BO * 0.9) + 1:
+            why[c] = f"還原價不足（{len(s) if s else 0} 天、最後 {s[-1][0] if s else None}）"
             continue
         lvl = s[-1][1]
         prior = [x[1] for x in s[-BO - 1:-1]]
         hi_prev = max(prior)                     # 到昨天為止 250 日最高還原收盤
         sig_today = L >= K_STEPS and vol / v20 >= VOL_X and val >= VMIN and lvl > hi_prev
         if sig_today:
+            why[c] = "今天已成立訊號"
             continue                       # 今天完整條件已成立（今天已經是訊號，不算明天的新訊號）
-        hi_inc = max(hi_prev, lvl)               # 到今天為止 250 日最高（含今天）
+        hi_inc = max(x[1] for x in s[-BO:])      # 到今天為止 250 日最高（含今天，和研究 rmax(250) 一樣 250 天）
         f = cl / lvl                             # 還原 → 今天價格基準
         pthr = max(hi_inc * f, cl)
         lu = limit_up(cl)
         if pthr >= lu:
+            why[c] = f"新高門檻 {pthr:.2f} ≥ 漲停 {lu}"
             continue
         vthr = max(vol, VOL_X * v20)
         out.append({"code": c, "name": v[0], "close": cl, "ref": cl, "pxThr": round(pthr, 2), "volThr": int(vthr), "limitUp": lu,
@@ -146,7 +155,8 @@ def check(days: list, adj: dict) -> int:
         if i is None or i < 1:
             print(f"{d}：沒有日線，略過")
             continue
-        mine = {w["code"]: w for w in watch_at(days, i - 1, adj)}
+        why: dict = {}
+        mine = {w["code"]: w for w in watch_at(days, i - 1, adj, why)}
         want = {r[0]: r for r in ans.get("觀察名單", [])}
         miss, extra = sorted(set(want) - set(mine)), sorted(set(mine) - set(want))
         diff = []
@@ -155,7 +165,9 @@ def check(days: list, adj: dict) -> int:
             if abs(w["pxThr"] - r[2]) > max(0.011, r[2] * 0.002) or abs(w["volThr"] // 1000 - r[3]) > max(1, r[3] * 0.02):
                 diff.append(f"{c}（價 {w['pxThr']} vs {r[2]}、量 {w['volThr'] // 1000} vs {r[3]} 張）")
         bad += len(miss) + len(extra) + len(diff)
-        print(f"{d}：研究 {len(want)} 檔、我 {len(mine)} 檔；少 {len(miss)} {miss[:12]}；多 {len(extra)} {extra[:12]}；門檻不同 {len(diff)} {diff[:6]}")
+        print(f"{d}：研究 {len(want)} 檔、我 {len(mine)} 檔；少 {len(miss)}；多 {len(extra)} {extra[:12]}；門檻不同 {len(diff)} {diff[:6]}")
+        for c in miss:
+            print(f"   少 {c}：{why.get(c, '不在當天行情')}；研究 {want[c]}")
     return bad
 
 
