@@ -2,97 +2,69 @@
 """
 大戶／散戶／股東人數能不能預測股票高點（2026-12-23 使用者，起因是經濟日報航海王、記憶體三雄的籌碼文章）
 
-  python scripts/research_holders_peak.py fetch    抓集保股權分散每週歷史（norway.twsthr.info 公開頁，原始資料是集保；robots 沒有禁止規則）
-      股池：2023-09 起每月底「當時」20 日均成交值前 300 名的聯集（避免用今天的熱門股回頭看）；一檔一頁、間隔 2 秒，遇到 403／429 就停、不繞過
-      → data/research/holders_peak/pyramid.json.gz {代號: [[日期, 儲存格...], ...]}
+  python scripts/research_holders_peak.py fill [--minutes 75]
+      補集保官方查詢（qryStock，最近約 52 週）缺的格子：曾經進過「當週成交值前 300 名」的股票，其他週也要有，
+      不然剛變熱門的股票（最需要看的）沒有 4～13 週前的資料可以比。先補每 4 週一格，再補中間的週。
+      → data/research/holders_peak/fill.json.gz {資料日: {代號: [股東人數, 千張%, 400張以上%, 50張以下%, 千張人數, 集保總股數]}}
 """
 from __future__ import annotations
 
 import gzip
 import json
-import re
 import sys
 import time
 from pathlib import Path
 
-import numpy as np
-
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 OUT = ROOT / "data" / "research" / "holders_peak"
-RAW = OUT / "pyramid.json.gz"
+FILL = OUT / "fill.json.gz"
+FULL_FROM = "2026-10-08"      # 這週起 data/holders 有全市場
 
 
 def _dump(p: Path, doc):
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(gzip.compress(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode(), mtime=0))
+    p.write_bytes(gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), mtime=0))
 
 
-def pool(top=300, start="2023-09-01"):
-    """每月最後一個交易日、當時 20 日均成交值前 top 名的聯集"""
-    import research_px as P
-    G = P.load()
-    v20 = np.nan_to_num(P.rmean(G["VAL"], 20, 15))
-    days = G["days"]
-    ends = [t for t in range(len(days) - 1) if days[t] >= start and days[t][:7] != days[t + 1][:7]] + [len(days) - 1]
-    s = set()
-    for t in ends:
-        s |= {G["codes"][j] for j in np.argsort(-v20[t])[:top]}
-    return sorted(s | {"2603", "2609", "2615", "2408", "2344", "2337"})
+def _load(p: Path) -> dict:
+    return json.loads(gzip.decompress(p.read_bytes())) if p.exists() else {}
 
 
-def fetch(minutes=100):
-    import requests
-    codes = pool()
-    doc = json.loads(gzip.decompress(RAW.read_bytes())) if RAW.exists() else {}
-    todo = [c for c in codes if c not in doc]
-    print(f"股池 {len(codes)} 檔、待抓 {len(todo)}", flush=True)
-    s = requests.Session()
-    s.headers["User-Agent"] = "Mozilla/5.0 (compatible; python-requests)"
-    end, bad = time.time() + minutes * 60, 0
-    for i, c in enumerate(todo):
-        if time.time() > end:
-            break
-        try:
-            r = s.get("https://norway.twsthr.info/StockHolders.aspx", params={"stock": c}, timeout=60)
-        except requests.RequestException as e:
-            print(c, type(e).__name__, flush=True)
-            bad += 1
-            if bad > 8:
-                break
-            time.sleep(10)
+def fill(minutes: float):
+    import fetch_holders as FH
+    import research_holders_whale as W
+    w, doc = W.weeks(), _load(FILL)
+    tok, dates = FH.qry_session()
+    state = {"tok": tok, "first": dates[0]}
+    ds = list(w)
+    pool = sorted({c for d in ds if d < FULL_FROM for c in w[d]})
+    order = [d for k in (0, 2, 1, 3) for i, d in enumerate(ds) if i % 4 == k]
+    end, n, miss = time.time() + minutes * 60, 0, 0
+    for d in order:
+        wk = d.replace("-", "")
+        if wk not in dates:
             continue
-        if r.status_code in (403, 429, 503):
-            print(f"{c}：網站回 {r.status_code}，停止（不繞過）", flush=True)
-            break
-        rows = []
-        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.S | re.I):
-            if "<tr" in tr.lower():
-                tr = tr[tr.lower().rfind("<tr"):]
-            cell = [re.sub(r"<[^>]+>|&nbsp;|\s", "", x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
-            cell = [x for x in cell if x]
-            if cell and re.fullmatch(r"20\d{6}", cell[0]) and len(cell) >= 6:
-                rows.append(cell)
-        if i < 3:
-            print(c, r.status_code, len(r.text), len(rows), rows[:1], rows[-1:], flush=True)
-            print([re.sub(r"<[^>]+>|\s", "", x) for x in re.findall(r"<t[hd][^>]*>([^<]*(?:張|人數|比)[^<]*)<", r.text)][:40], flush=True)
-        if not rows:
-            bad += 1
-            if bad > 8:
-                print("連續沒有資料，停止", flush=True)
-                break
-        else:
-            bad = 0
-        doc[c] = rows
-        if i % 50 == 49:
-            _dump(RAW, doc)
-            print(i + 1, "檔", flush=True)
-        time.sleep(2)
-    _dump(RAW, doc)
-    print(f"共 {len(doc)} 檔", flush=True)
+        cur = doc.setdefault(d, {})
+        for c in pool:
+            if c in w[d] or c in cur:
+                continue
+            if time.time() > end or miss > 40:
+                _dump(FILL, doc)
+                print(f"停止：抓了 {n} 筆，連續沒資料 {miss}", flush=True)
+                return
+            lv = FH.qry(c, wk, state, raw=True)
+            if lv:
+                cur[c] = FH.summarize({k: (x[0], x[2]) for k, x in lv.items()}) + [int(lv.get(17, (0, 0, 0))[1])]
+                n, miss = n + 1, 0
+            else:
+                cur[c] = None       # 那週還沒掛牌
+                miss += 1
+            time.sleep(0.6)
+        _dump(FILL, doc)
+        print(d, len(cur), f"累計 {n}", flush=True)
 
 
 if __name__ == "__main__":
-    a = sys.argv[1] if len(sys.argv) > 1 else ""
-    if a == "fetch":
-        fetch()
+    if sys.argv[1:2] == ["fill"]:
+        fill(float(sys.argv[sys.argv.index("--minutes") + 1]) if "--minutes" in sys.argv else 75)
