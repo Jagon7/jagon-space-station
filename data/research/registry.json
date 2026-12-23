@@ -1569,6 +1569,30 @@
    "script": "scripts/research_climb.py",
    "doc": "docs/research/sw_climb_live.md",
    "live": "上線（2026-12-23 使用者決定，13:15 確認版；推播交給營運）"
+  },
+  "sw_grouprb": {
+   "name": "類股一起轉強的跌深反彈",
+   "kind": "swing",
+   "verdict": "不建議",
+   "date": "2026-12-23",
+   "sharpe": 0.22884695565564034,
+   "ann": 2.4208161299654973,
+   "mdd": -48.992964390836846,
+   "n": 703,
+   "oosSharpe": 0.25175871165960517,
+   "script": "scripts/research_rebound_group.py",
+   "doc": "docs/research/sw_grouprb.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
