@@ -851,6 +851,12 @@ def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if not dry:
         if (al or dal) and not late and not send_telegram(m):
             print("（沒有設定任何推播管道，只印出內容）")
+        if not late:
+            try:
+                _dt_morning_save(nxt, "dtFade", [{"code": r["code"], "name": r["name"], "close": r["close"], "gapMin": g_lo, "gapMax": g_hi,
+                                                  "stop": _tick_floor(r["close"] * (1 + DT_STOP / 100))} for r in dal])
+            except Exception as e:  # noqa: BLE001
+                print(f"當沖名單存檔失敗：{e}")
         state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
         TURNOVER_STATE.parent.mkdir(parents=True, exist_ok=True)
         TURNOVER_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
@@ -1111,6 +1117,20 @@ def morning_brief(dry: bool, force: bool = False) -> int:
 
 
 G85_STATE = ROOT / "data" / "notify" / "g85-sent.json"
+DT_MORNING = ROOT / "data" / "strategy" / "dt_morning.json"   # 早上正式版實際推出的當沖名單 → flow_live 的 dt_open_live 開盤後即時推
+
+
+def _dt_morning_save(day: str, key: str, rows: list[dict]):
+    try:
+        doc = json.loads(DT_MORNING.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    if doc.get("date") != day:
+        doc = {"date": day}
+    doc[key] = rows
+    doc["updatedAt"] = datetime.now(TPE_TZ).isoformat(timespec="seconds")
+    DT_MORNING.parent.mkdir(parents=True, exist_ok=True)
+    DT_MORNING.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 SIZE_SIGNAL = ROOT / "data" / "strategy" / "size_signal.json"
@@ -1725,6 +1745,14 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if not send_telegram(m, split=True):
         print("（沒有設定任何推播管道，只印出內容）")
     if not force:
+        if not late:
+            try:
+                _dt_morning_save(today.isoformat(), "g85", [{"code": c["code"], "name": c["name"], "close": c["close"], "lo": c["lo"], "hi": c["hi"],
+                                                             "stop": _tick_floor(c["close"] * (1 + DT_STOP / 100))} for c in cand])
+                _dt_morning_save(today.isoformat(), "gWeak", [{"code": c["code"], "name": c["name"], "close": c["close"], "gapMin": gmin, "gapMax": gmax,
+                                                               "stop": c["stop"]} for c in gwc] if gwc else [])
+            except Exception as e:  # noqa: BLE001
+                print(f"當沖名單存檔失敗：{e}")
         state["sent"] = sorted(set(state["sent"]) | {today.isoformat()})[-60:]
         G85_STATE.parent.mkdir(parents=True, exist_ok=True)
         G85_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
