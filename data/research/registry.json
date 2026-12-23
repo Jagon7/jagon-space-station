@@ -1583,6 +1583,30 @@
    "script": "scripts/research_entry_timing.py",
    "doc": "docs/research/entry_timing.md",
    "live": "未上線（研究；各策略上線設定沒改）"
+  },
+  "sw_grouprb": {
+   "name": "類股一起轉強的跌深反彈（大盤大跌後才做）",
+   "kind": "swing",
+   "verdict": "只適合紙上追蹤",
+   "date": "2026-12-23",
+   "sharpe": 0.895530742812453,
+   "ann": 5.958925282367633,
+   "mdd": -10.866198764077527,
+   "n": 113,
+   "oosSharpe": 1.156840330335914,
+   "script": "scripts/research_rebound_group.py",
+   "doc": "docs/research/sw_grouprb.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
