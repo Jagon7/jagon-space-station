@@ -66,6 +66,7 @@ jobs:
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add data/notify/ data/strategy/limitup_lock.json data/strategy/margincall_pre.json data/strategy/daytrade_journal.json data/research/limitup_brokers
           [ -e data/strategy/dt_preview.json ] && git add data/strategy/dt_preview.json
+          [ -e data/strategy/theme_ignite_pos.json ] && git add data/strategy/theme_ignite_pos.json
           git diff --staged --quiet && exit 0
           git commit -m "notify: day-trade evening preview sent"
           for i in 1 2 3 4 5; do

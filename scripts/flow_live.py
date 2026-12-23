@@ -323,6 +323,13 @@ def main():
             log("量價齊揚：沒有今天的觀察名單（data/strategy/climb_live.json）")
     except Exception as e:  # noqa: BLE001
         log(f"量價齊揚盤中監控沒啟動：{e}")
+    try:   # 創新高動能：13:15 看一次觀察名單，符合就推收盤集合競價買（2026-12-24 起）
+        import newhigh_intraday
+        nhw = newhigh_intraday.NewHighWatch.load(today.isoformat(), send=send, log=log)
+        if nhw is not None:
+            nhw.run(api, {c: api.Contracts.Stocks[c] for c in nhw.codes()})
+    except Exception as e:  # noqa: BLE001
+        log(f"創新高動能 13:15 判斷沒啟動：{e}")
     try:   # 開盤前試撮判斷（恐慌開盤、連跌開低）：參考價、跌停價用永豐商品檔（除權息日也對）
         import preopen_live
         ref, ldn = {}, {}

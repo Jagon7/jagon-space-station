@@ -1296,21 +1296,63 @@ def half_note(key: str) -> str | None:
     return f"⚠️ 部位減半：{files[-1].stem} 週復盤判定偏離回測（近 60 天每筆比全期低 2 個標準誤以上），照 SOP 部位減半續推，週六復盤恢復正常才回到全額"
 
 
+THEME_POS = ROOT / "data" / "strategy" / "theme_ignite_pos.json"
+THEME_HOLD, THEME_PICK = 120, 3
+
+
+def _td_known() -> list[str]:
+    data = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
+    return sorted(f.stem for f in (data / "daily").glob("20*.json"))
+
+
 def theme_ignite_alert(dry: bool, force: bool = False) -> int:
-    """族群點火（build_theme_ignite.py）：今天收盤 RS 第一次創一年新高的族群；跟當沖明日預覽一起發，沒有點火就不發"""
+    """族群點火（build_theme_ignite.py）：今天收盤 RS 第一次創一年新高的族群；跟當沖明日預覽一起發
+    買賣時點（2026-12-23 使用者決定，docs/research/entry_timing_live.md 第 3 節）：隔天 13:25～13:30 收盤集合競價買族群裡點火日前 60 天漲最多的 3 檔
+    （隔天收盤漲停那檔不買），抱滿 120 個交易日（隔天算第 1 天）、第 121 天 09:00 開盤賣，第 120 天晚上推「明天開盤賣」；不設停損、部位減半。
+    紀錄 data/strategy/theme_ignite_pos.json（每次點火：族群、點火日、買進日、賣出日、3 檔）；沒有點火也沒有明天要賣的就不發"""
+    import build_margin
+    data = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
     ti = load("theme_ignite.json", {}) or {}
     tdy = ti.get("today") or []
-    if not tdy:
-        print(f"族群點火：{ti.get('asof')} 沒有族群點火")
+    known = _td_known()
+    asof = ti.get("asof") or (known[-1] if known else None)
+    if not asof:
+        return 0
+    tmr = build_margin.add_trading_days(data, asof, 1, known)
+    try:
+        pos = json.loads(THEME_POS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):   # 第一次：用近 120 天的點火補（上線前的部位也照新規則賣）
+        pos = {"items": [{"group": x["group"], "date": x["date"], "buy": build_margin.add_trading_days(data, x["date"], 1, known),
+                          "exit": build_margin.add_trading_days(data, x["date"], THEME_HOLD + 1, known), "codes": [], "seed": True}
+                         for x in ti.get("recent") or [] if x.get("date") and x["date"] < asof]}
+    due = [x for x in pos["items"] if x["exit"] == tmr]
+    if not tdy and not due:
+        print(f"族群點火：{asof} 沒有族群點火，{tmr} 也沒有到期要賣的")
         return 0
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     bt = ti.get("backtest") or {}
-    m = Msg(("【預覽】" if force else "") + "🔥 族群點火（題材起漲點）", f"{md(ti['asof'])} 收盤・{len(tdy)} 個族群相對強弱第一次創一年新高",
+    ex = build_margin.add_trading_days(data, asof, THEME_HOLD + 1, known)
+    m = Msg(("【預覽】" if force else "") + "🔥 族群點火（題材起漲點）",
+            f"{md(asof)} 收盤・{len(tdy)} 個族群相對強弱第一次創一年新高" + (f"・{md(tmr)} 開盤賣 {len(due)} 個" if due else ""),
             accent="#EA580C", url=f"{SITE}/theme-ignite/", button="開啟族群點火")
     if (hn := half_note("theme")):
         m.line(hn, color="#D97706", bold=True)
+    if due:
+        m.section(f"🔔 {md(tmr)} 09:00 開盤賣（抱滿 {THEME_HOLD} 天）", f"{len(due)} 個族群")
+        for x in due:
+            m.line(f"賣出：{x['group']}（{md(x['date'])} 點火、{md(x['buy'])} 收盤買）" + (f"：{'、'.join(x['codes'])}" if x.get("codes") else "") +
+                   "；開盤跌停賣不掉就隔天開盤", bold=True)
+    new_items = []
     for x in tdy:
         m.section(("⭐ " if x["strong"] else "") + x["group"], f"{x['n']} 檔")
+        pick = sorted([s_ for s_ in x["members"] if s_.get("r60") is not None], key=lambda s_: -s_["r60"])[:THEME_PICK]
+        for s_ in pick:
+            m.plan(s_["name"], s_["code"], "做多（部位減半）", f"{md(tmr)} 13:25～13:30 收盤集合競價", "漲停價（收盤漲停那檔不買）",
+                   f"{md(ex)} 09:00 開盤（第 {THEME_HOLD + 1} 天）", "開盤市價", "不設停損",
+                   why=f"點火前 60 天 {s_['r60']:+.1f}%（族群前 {THEME_PICK} 名）")
+        m.line(f"✅ 進場條件：族群相對強弱第一次創一年新高（之前 120 天沒創過）→ 隔天收盤買族群裡前 60 天漲最多的 {THEME_PICK} 檔（等權、部位減半）；"
+               f"不是今天收盤買（21:00 才推，買不到）", color="#64748B")
+        new_items.append({"group": x["group"], "date": asof, "buy": tmr, "exit": ex, "codes": [f"{s_['name']}{s_['code']}" for s_ in pick]})
         m.line(f"族群 20 日 {x['r20']:+.1f}%・60 日 {x['r60']:+.1f}%・量比 {x['vol'] if x['vol'] else '—'}・站上 MA50 {x['ab50']}%・創 60 日高 {x['br60']}%", color=INK)
         m.cols("近 20 日", "日均成交")
         for s_ in x["members"][:6]:
@@ -1323,6 +1365,12 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
     print(m.text())
     if not dry:
         send_telegram(m)   # 策略推播一律 Telegram（2026-12-12：11/13「資訊安全」點火走 LINE 批次，使用者沒看到）
+        if not force:
+            have = {(x["group"], x["date"]) for x in pos["items"]}
+            pos["items"] = [x for x in pos["items"] if x["exit"] >= asof] + [x for x in new_items if (x["group"], x["date"]) not in have]
+            pos["updatedAt"] = datetime.now(TPE_TZ).isoformat(timespec="minutes")
+            THEME_POS.parent.mkdir(parents=True, exist_ok=True)
+            THEME_POS.write_text(json.dumps(pos, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
 
 
@@ -2854,8 +2902,8 @@ NEWHIGH_STATE = ROOT / "data" / "notify" / "newhigh-sent.json"
 
 
 def new_high_alert(dry: bool, force: bool = False) -> int:
-    """新高法（scan_new_high.py 每晚 22:00 掃完）：今天出現的合格買點（隔天開盤買、拿 10 個交易日）、等買點的突破龍頭（明天的條件）、
-    明天到期該賣的部位；三種都沒有就不發。只看合格的（龍頭＋大盤在 60 日線上）。回測：scripts/research_new_high.py"""
+    """新高法（scan_new_high.py 每晚 22:00 掃完）：今天 13:15 符合、收盤已買的、等買點的突破龍頭（明天 13:15 的條件）、
+    明天開盤到期該賣的部位；三種都沒有就不發（2026-12-23 使用者決定：13:15 判斷、收盤買，訊號日 +12 個交易日開盤賣）。只看合格的（龍頭＋大盤在 60 日線上）。回測：scripts/research_new_high.py"""
     import build_margin
     data = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
     now = datetime.now(TPE_TZ)
@@ -2891,30 +2939,33 @@ def new_high_alert(dry: bool, force: bool = False) -> int:
     sig, _ = _rank(SS, ctx, "newHigh", sig)       # 只排序（中間分數樣本內外不一致，不設門檻）
     watch, _ = _rank(SS, ctx, "newHigh", watch)
     if sig:
-        m.section("今天出現買點（明天開盤買，拿 10 個交易日）", f"{len(sig)} 檔")
+        m.section("今天 13:15 符合、收盤已買（紙上）", f"{len(sig)} 檔")
         for r in sig:
-            m.plan(r["name"], r["code"], "多（10 天）", f"{md(tmr)} 09:00 開盤", f"開盤市價（今收 {r['buyClose']:g}）", f"{md(r['sell'])} 收盤（第 10 天）", "收盤市價",
+            m.plan(r["name"], r["code"], "多（已買）", f"{md(r['buy'])} 收盤集合競價", f"收盤 {r['buyClose']:g}", f"{md(r['sell'])} 09:00 開盤（訊號日 +12 個交易日）", "開盤市價",
                    "不設停損（回測不設；同時最多 3 檔）", score=_sc(r), star=r["code"] in wl, color="#10B981",
                    why=_join(f"{md(r['date'])} 突破 +{r['chg']}%・量 {r['volX']} 倍", r.get("sector") or "",
                              f"營收加速 {r['accel']:+.0f}" if r.get("accel") is not None else "沒有營收資料", _scwhy(r)))
     if watch:
-        m.section("突破龍頭、等買點（明天收黑或十字、收盤 ≥ 條件價就在收盤前買）", f"{len(watch)} 檔")
+        m.section("突破龍頭、等買點（明天 13:15 判斷，符合會再推）", f"{len(watch)} 檔")
         for r in watch:
-            m.plan(r["name"], r["code"], "多（10 天）", f"{md(tmr)} 13:20～13:25（收黑或十字才買）", f"收盤價（≥ {r['needAbove']:g} 才買）", "買進後第 10 個交易日收盤", "收盤市價",
+            m.plan(r["name"], r["code"], "多（觀察）", f"{md(tmr)} 13:25～13:30 收盤集合競價（13:15 符合才買）",
+                   f"漲停價（條件：13:15 現價 ≥ {r['prior']:g} 前高、> {r.get('avg4', r['needAbove']):g} 4 日均、≤ 開盤 × 1.003、沒漲停）",
+                   f"{md(build_margin.add_trading_days(data, tmr, 12, []))} 09:00 開盤（訊號日 +12 個交易日）", "開盤市價",
                    "不設停損（回測不設）", score=_sc(r), star=r["code"] in wl, color="#10B981",
                    why=_join(f"{md(r['date'])} 突破 +{r['chg']}%・量 {r['volX']} 倍・前高 {r['prior']:g}・剩 {r['daysLeft']} 天", _scwhy(r)))
     if SS and (sig or watch):
         m.note(SS.short_text("newHigh"))
     if due:
-        m.section("明天收盤到期（第 10 天）", f"{len(due)} 檔")
+        m.section("明天 09:00 開盤賣（到期）", f"{len(due)} 檔")
         for r in due:
             m.kv(f"{r['name']} {r['code']}", f"{md(r['buy'])} 買 {r['buyClose']:g}・目前 {r['ret']:+.1f}%")
     if hold:
         m.section("持有中", f"{len(hold)} 檔")
         for r in hold:
-            m.kv(f"{r['name']} {r['code']}", f"{md(r['buy'])} 買・第 {r['day']} 天・{r['ret']:+.1f}%・{md(r['sell'])} 賣")
+            m.kv(f"{r['name']} {r['code']}", f"{md(r['buy'])} 買・第 {r['day']} 天・{r['ret']:+.1f}%・{md(r['sell'])} 開盤賣")
     m.note("規則：成交額前 50、創一年新高、站上 120 日線、放量長紅（漲 ≥ 4%、量 ≥ 2 倍）、同產業龍頭、加權指數在 60 日線上、營收沒有明顯減速；"
-           "突破後 3 天內第一根收黑／十字且守住前高與 5 日線就買，拿 10 個交易日。回測 2012 起每筆平均約 +1.7%、勝率約 5 成，常連虧，同時最多 3 檔。")
+           "突破後 1～3 天 13:15 現價收黑／十字（≤ 開盤 × 1.003）、守住前高、站上 5 日線、沒漲停 → 收盤集合競價買；訊號日 +12 個交易日 09:00 開盤賣。"
+           "回測 2020-03 起（真實 1 分 K）672 筆：夏普 1.32、年化 +28.4%、DD −25.0%、每筆 +3.21%；約 12% 收盤後不符合也照買。同時最多 3 檔。")
     print(m.text())
     if dry:
         return 0
