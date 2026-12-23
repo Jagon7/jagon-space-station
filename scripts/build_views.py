@@ -40,6 +40,7 @@ import build_bottom  # noqa: E402
 import build_dual_momentum  # noqa: E402
 import build_daytrade_review  # noqa: E402
 import build_dt_extra  # noqa: E402
+import build_ohlc  # noqa: E402
 import build_scorecard  # noqa: E402
 import build_home  # noqa: E402
 
@@ -388,6 +389,7 @@ if __name__ == "__main__":
     build_scorecard.build(DATA_DIR, ROOT / "public" / "data")
     build_bottom.build(DATA_DIR, ROOT / "public" / "data")
     build_dt_extra.build(DATA_DIR, ROOT / "public" / "data")
+    build_ohlc.build(DATA_DIR, ROOT / "public" / "data")
     build_preopen_journal()
     build_ideas_index()
     build_dual_momentum.build(DATA_DIR, ROOT / "public" / "data")
