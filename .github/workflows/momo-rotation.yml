@@ -44,6 +44,14 @@ jobs:
         if: hashFiles('data/research/momo_px.json.gz') == ''
         timeout-minutes: 30
         run: YAHOO_PERIOD1=$(date -d '2 years ago' +%s) python3 -u scripts/fetch_yahoo_adj.py
+      - name: Fill codes missing from the price cache (Yahoo, last 2 years)
+        if: hashFiles('data/research/momo_px.json.gz') != ''
+        timeout-minutes: 15
+        continue-on-error: true
+        run: |
+          M=$(python3 scripts/momo_rotation_live.py --missing)
+          echo "快取缺 $(echo "$M" | tr ',' '\n' | grep -c .) 檔"
+          [ -n "$M" ] && YAHOO_CODES="$M" YAHOO_PERIOD1=$(date -d '2 years ago' +%s) python3 -u scripts/fetch_yahoo_adj.py || true
       - name: OTC index
         run: python3 -u scripts/fetch_otc_index.py
         continue-on-error: true
