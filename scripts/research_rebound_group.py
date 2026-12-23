@@ -632,5 +632,65 @@ def layer():
     (OUTD / "layer.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
 
+# ------------------------------------------------------------------ 第三輪：類股轉強有沒有用？該買同類裡跌最深的，還是離高點最近的？
+BANDS = {"離高≤5%": (-0.05, 9), "離高5～15%": (-0.15, -0.05), "離高15～25%": (-0.25, -0.15), "離高25～35%": (-0.35, -0.25), "離高>35%": (-9, -0.35)}
+
+
+def band(lo, hi, vmin=5e7):
+    d = G["A"] / feats()["hi250_y"] - 1
+    with np.errstate(invalid="ignore"):
+        return b((d > lo) & (d <= hi) & (G["VAL"] >= vmin) & (G["C"] >= 10)) & ~G["BAD"]
+
+
+def turn(p):
+    """類股剛轉強：gcond 成立的第一天（前 5 天都沒成立）"""
+    return first(gcond(p)[0], 5)
+
+
+def round3():
+    F, X = N.feats(), feats()
+    res = {"asOf": G["days"][-1]}
+    p = {**BASE, "br": 0.6, "gx": 0.03}
+    ev3 = {}
+    for h in ("c10", "c20", "c40"):
+        E = daily_ex(h)
+        for kd in ("peer", "mdj", "off", "shuf"):
+            tu, st = turn({**p, "kind": kd}), gcond({**p, "kind": kd, "fresh": 0})[0]
+            for bn, bd in BANDS.items():
+                m = band(*bd)
+                ev3[f"{h}｜{kd}｜{bn}｜剛轉強第一天"] = cell(E, m & tu)
+                if h == "c20":
+                    ev3[f"{h}｜{kd}｜{bn}｜類股強（不限剛轉）"] = cell(E, m & st)
+                    ev3[f"{h}｜{kd}｜{bn}｜類股不強"] = cell(E, m & ~st)
+    res["ev"] = ev3
+    # 近年熱門大型跌深股：逐年看，避免只看樣本外就下結論
+    E, D = daily_ex(), deep({**BASE, "dd": 0.25})
+    yr = {}
+    for nm, s in (("跌深＋類股轉強＋20日均成交≥10億", D & gcond(p)[0] & b(F["val20"] >= 1e9)), ("跌深＋類股轉強＋自己轉強", D & gcond(p)[0] & own({**BASE, "m": 0, "up": 0.1}))):
+        s = first(s)
+        yr[nm] = {}
+        for y in range(2012, 2027):
+            q = s & np.isfinite(E) & np.array([d[:4] == str(y) for d in DAYS])[:, None]
+            yr[nm][y] = [int(q.sum()), float(E[q].mean()) if q.sum() else None, float(np.median(E[q])) if q.sum() else None]
+    res["逐年"] = yr
+    rows = []
+    for bn, own_, br, fr, ex in itertools.product(((-0.05, 9), (-0.15, 9), (-0.25, -0.1)), (0, 1), (0.6, 0.8), (0, 1), ("ma20", "none20", "none40")):
+        q = fix({**p, "br": br, "fresh": fr, "exit": ex, "rank": "near"})
+        m = band(*bn) & gcond(q)[0]
+        if own_:
+            m &= own({**q, "m": 1.5, "up": 0, "bo": 20})
+        r = sim(q, sig=first(m), sc=np.nan_to_num(G["A"] / X["hi250_y"], nan=-1e18))
+        rows.append({"v": {"band": list(bn), "own": own_, "br": br, "fresh": fr, "exit": ex}, **tri(r)})
+    # 對照：同樣離高點位置、同樣自己轉強，但不看類股
+    ctl = []
+    for bn, own_, ex in itertools.product(((-0.05, 9), (-0.15, 9), (-0.25, -0.1)), (0, 1), ("ma20", "none20", "none40")):
+        q = fix({**p, "exit": ex})
+        m = band(*bn) & (own({**q, "m": 1.5, "up": 0, "bo": 20}) if own_ else True)
+        r = sim(q, sig=first(m), sc=np.random.default_rng(1).random((T, S)))
+        ctl.append({"v": {"band": list(bn), "own": own_, "exit": ex}, **tri(r)})
+    res["grid"], res["不看類股"] = rows, ctl
+    (OUTD / "round3.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+
+
 if __name__ == "__main__":
-    {"scan": scan, "layer": layer}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
+    {"scan": scan, "layer": layer, "round3": round3}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
