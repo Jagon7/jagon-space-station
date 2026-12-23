@@ -14,6 +14,7 @@
   scan    ① 事件統計、拆條件、同型態失敗比例 ② 樣本內（≤ 2019）選參數
   layer   第二輪：17 層條件單層＋兩兩交叉，找哪一種跌深反彈會續漲
   round3  第三輪：類股轉強時，買跌深的還是離一年高近的
+  round4  第四輪：把第二輪最壞的三個條件反過來當濾網，整套驗證
   report  採用版跑八步驗證、10 個優化點、十輪攻防數字 → docs/research/sw_grouprb.md
 用法：python scripts/research_rebound_group.py scan（yahoo_adj 只有 Actions 有：research.yml job=study）
 """
@@ -787,6 +788,7 @@ def report():
     OUTD.mkdir(parents=True, exist_ok=True)
     _R["bench"] = {k: v for k, v in CL.bench().items() if "0050" in k}
     F, X = N.feats(), feats()
+    _R["bench"]["加濾網版（第四輪）"] = run(V2).eq
     base = run(P)
     res = {"asOf": G["days"][-1], "P": P, "base": tri(base), "miss": base.extra["miss"], "bench": {k: tri(Result(eq=v, trades=[])) for k, v in _R["bench"].items()}}
     opt = {}
@@ -877,5 +879,35 @@ def report():
     N.main_for(spec, run, texts, N.data_check_px, "只有現在還掛牌的股票（沒有下市股資料）→ 跌深後下市的不在裡面，做多會偏樂觀；同類股票用當時的走勢算，沒有用現在的概念股名單", walk=True, live_check="沒有實盤紀錄")
 
 
+# ------------------------------------------------------------------ 第四輪：加上第二輪「樣本內最明顯的三個壞條件」反過來當濾網
+V2 = {**FINAL, "f": ["營收年增≥0", "不追大漲爆量"]}
+
+
+def round4():
+    """第二輪樣本內 t 值最負的三層：營收年減、今天量 ≥ 2 倍、今天漲 ≥ 5% → 全部排除；整套驗證＋類股轉強到底有沒有貢獻"""
+    from bt import Spec
+    from bt.validate import run_pipeline
+    sp = Spec(id="sw_grouprb_v2", name="跌深反彈・加濾網版", kind="swing", hypothesis="", universe="", entry="", exit="", stop="", sizing="", execution="", data=[], start=START, is_end=IS_END,
+              params=dict(V2), grid={"dd": [0.25, 0.35], "up": [0.1, 0.2], "br": [0.6, 0.8], "H": [10, 20, 40]}, cost="stock_swing", oos_clean=False)
+    out = run_pipeline(sp, run, n_random=5, walk_forward=True)
+    st = out["steps"]
+    res = {"gate": out["gate"], **{k: st[k] for k in ("full", "is", "oos", "parts", "cost2", "grid", "random", "walk")}}
+    base = run(V2)
+    res["base"], res["open"] = tri(base), base.extra["open"]
+    c = {}
+    for nm, ch in [("不看類股", {"nogrp": 1}), ("隨機同類", {"kind": "shuf"}), ("MoneyDJ 同類", {"kind": "mdj"}), ("官方產業", {"kind": "off"}), ("類股門檻放寬到 6 成、超額 3%", {"br": 0.6, "gx": 0.03}),
+                   ("隔天開盤買", {"entry": "open"}), ("晚一天收盤買", {"entry": "lag"}), ("20 檔", {"N": 20}), ("只排除大漲爆量", {"f": ["不追大漲爆量"]}), ("只排除營收年減", {"f": ["營收年增≥0"]}),
+                   ("再加大盤離高 10% 以上", {"f": V2["f"] + ["大盤離高≤-10%"]}), ("再加成交 10 億以上", {"f": V2["f"] + ["成交≥10億"]})]:
+        c[nm] = tri(run({**V2, **ch}))
+        print(nm, {a: round(c[nm][a]["sharpe"] or 0, 2) for a in ("all", "IS", "OOS")}, flush=True)
+    res["對照"] = c
+    z = [tri(sim({**V2, "rank": f"rand{i}"}, sig=sig_of(V2))) for i in range(20)]
+    res["luck"] = {a: {q: [float(np.percentile([y[a][q] for y in z], k)) for k in (0, 50, 100)] for q in ("sharpe", "ann", "mdd")} for a in ("all", "IS", "OOS")}
+    res["ev"], res["ev不看類股"] = ev(sig_of(V2), V2), ev(sig_of({**V2, "nogrp": 1}), V2)
+    s = sig_of(V2)
+    res["近60天"] = [(G["days"][t], G["codes"][j], float(G["A"][T - 1, j] / G["A"][t, j] * 100 - 100)) for t in range(T - 60, T - 1) for j in np.flatnonzero(s[t])]
+    (OUTD / "round4.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+
+
 if __name__ == "__main__":
-    {"scan": scan, "layer": layer, "round3": round3, "report": report}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
+    {"scan": scan, "layer": layer, "round3": round3, "round4": round4, "report": report}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()
