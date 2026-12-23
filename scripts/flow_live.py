@@ -275,7 +275,7 @@ def main():
     try:   # 85g、高當沖比、空族群弱勢：開盤後推今日標的＋停損（2026-12-23 使用者要所有當沖策略都即時推）
         import dt_open_live
         dto = dt_open_live.OpenWatch.load(DATA / "strategy" / "dt_morning.json", today.isoformat(), send=send, log=log)
-        log(f"當沖開盤推播：盯 {len(dto.codes())} 檔" if dto else "當沖開盤推播：沒有今天的名單（data/strategy/dt_morning.json）")
+        log(f"當沖開盤推播：盯 {len(dto.codes())} 檔")
     except Exception as e:  # noqa: BLE001
         log(f"當沖開盤推播沒啟動：{e}")
     mc = None
@@ -312,6 +312,8 @@ def main():
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     api.set_on_tick_stk_v1_callback(flow.on_tick)
+    if dto is not None:
+        dto.api = api
     for _ in range(120):  # 等登入後背景下載的商品檔
         try:
             if api.Contracts.Stocks["2330"] is not None:
