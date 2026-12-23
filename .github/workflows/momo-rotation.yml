@@ -5,6 +5,7 @@ name: Momentum Rotation Trial
 # 新買進只在加權與櫃買都站上季線（MA60）時；跌破季線不強制出清，照原規則（持有 20 天到期、週檢查掉出前 20 名）出場。
 # 雙動能試行 2026-12-12 使用者取消（dual_momentum_live.py 不再排程，研究報告保留）。
 # 由 Cloudflare 排程平日 20:50、22:25（備援）觸發；已處理過的日期不會重算。
+# 另跑「處置中下跌・出關前 3 天做多」紙上追蹤（disprule_paper.py，2026-12-23 起；只記錄、不推播）。
 # 同一個 workflow 也跑「大型低當沖比新高」試行（nh_lowdt_live.py，2026-12-17 起；當沖資料 22:00 前還沒到就等備援那次）。
 on:
   workflow_dispatch:
@@ -58,6 +59,10 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Disposal-decline paper tracking (處置中下跌，只紙上記錄、不推播)
+        if: always()
+        run: TZ=Asia/Taipei python3 -u scripts/disprule_paper.py ${{ inputs.dry_run && '--dry-run' || '' }}
+        continue-on-error: true
       - name: Save momentum price cache
         if: always() && hashFiles('data/research/momo_px.json.gz') != ''
         uses: actions/cache/save@v4
@@ -71,6 +76,7 @@ jobs:
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add data/strategy/momo_rotation_live.json data/research/otc_index.json
           [ -e data/strategy/nh_lowdt_live.json ] && git add data/strategy/nh_lowdt_live.json
+          [ -e data/strategy/disprule_paper.json ] && git add data/strategy/disprule_paper.json
           git diff --staged --quiet && exit 0
           git commit -m "strategy: momentum rotation / nh_lowdt trial update"
           for i in 1 2 3 4 5; do
