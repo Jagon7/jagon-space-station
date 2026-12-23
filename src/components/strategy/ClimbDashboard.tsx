@@ -12,7 +12,7 @@ type Data = {
   ready: boolean; asof: string | null; next: string | null; updatedAt: string | null; params: Record<string, unknown> | null;
   watch: Watch[]; intraday: Intra[]; cand: Cand[]; pos: Pos[]; trades: Trade[];
   bt: { name: string; verdict: string; sharpe: number | null; oosSharpe: number | null; ann: number | null; mdd: number | null; n: number | null; live: string | null;
-    from?: string | null; sharpeMedian?: number | null; annMedian?: number | null; mddMedian?: number | null; mddWorst?: number | null; annTo2025?: number | null } | null;
+    from?: string | null; sharpeMedian?: number | null; annMedian?: number | null; mddMedian?: number | null; mddWorst?: number | null; annTo2025?: number | null; sharpeTo2025?: number | null } | null;
   btTrades: { n: number; from: string; to: string; avg: number; med: number; win: number; daysAvg: number; daysMed: number; daysMax: number; byYear: [string, number, number][] } | null;
   btRecent: BtTr[];
 };
@@ -37,6 +37,8 @@ function Table({ head, children, min = 560 }: { head: string[]; children: React.
 
 export default function ClimbDashboard() {
   const { data, error } = useStaticJson<Data>("climb.json");
+  const { data: sc } = useStaticJson<{ rows: { key: string; sharpe?: number | null; mdd?: number | null }[] }>("scorecard.json");
+  const scRow = sc?.rows.find((r) => r.key === "climb");
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
   const t = data.btTrades;
   const b = data.bt;
@@ -71,6 +73,8 @@ export default function ClimbDashboard() {
       </section>
       <p className="text-[11px] leading-relaxed text-[#8b97ab]">
         上面是上線的 13:15 確認版（研究 registry sw_climb_hybrid{b?.live ? `，${b.live}` : ""}）：10 檔等權、扣成本 0.471%；每筆平均 +4.48%、中位 −3.50%、勝率 38.3%、平均持有 18.8 天、資金使用率 93%（docs/research/sw_climb_live.md 第 7 節）。
+        {b?.annTo2025 != null && <>算到 2025 年底（不含今年大漲）：年化 {sg(b.annTo2025, 1)}、夏普 {b.sharpeTo2025?.toFixed(2) ?? "不知道"}。</>}
+        {scRow && <>策略總表的夏普 {scRow.sharpe ?? "不知道"}、回撤 {scRow.mdd ?? "不知道"}% 是每日損益、不複利的口徑，跟這裡（複利）不同。</>}
         抽樣＝隨機拿掉 20% 訊號重做 12 次。只有 2020-03 起的 1 分 K，+8.5% 門檻也是用同一段挑的，所以沒有乾淨的樣本外。
         勝率不到四成、靠少數大賺撐；實際請用回撤 −40% 以上準備。
       </p>
@@ -79,7 +83,7 @@ export default function ClimbDashboard() {
           {t.byYear.map(([y, n, a]) => (
             <span key={y} className="rounded-md bg-[#141c2e] px-2 py-1"><span className="text-[#8b97ab]">{y}</span> <span className={`font-mono ${tone(a)}`}>{sg(a)}</span><span className="text-[#7c8aa0]">（{n} 筆）</span></span>
           ))}
-          <span className="self-center text-[#7c8aa0]">每筆平均，依進場年（收盤判斷版回測逐筆 {t.n} 筆，跟上線版不完全相同）</span>
+          <span className="self-center text-[#7c8aa0]">每筆平均，依進場年（上線 13:15 版回測逐筆 {t.n} 筆）</span>
         </div>
       )}
 
@@ -158,7 +162,7 @@ export default function ClimbDashboard() {
 
       {data.btRecent.length > 0 && (
         <section className={box}>
-          <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">回測最近 {data.btRecent.length} 筆（收盤判斷版 +8.5%，已出場；完整 {t?.n ?? "—"} 筆在研究報告）</div>
+          <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">回測最近 {data.btRecent.length} 筆（13:15 版，已出場；完整 {t?.n ?? "—"} 筆在研究報告）</div>
           <Table head={["股票", "進場日", "出場日", "持有天數", "報酬（扣成本）", "出場原因"]} min={600}>
             {data.btRecent.map((r) => (
               <tr key={`${r.code}-${r.in}`} className="border-b border-[#1a2436]">
