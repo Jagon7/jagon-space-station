@@ -99,6 +99,8 @@ def raw_signal(p):
         s = s & (G["VAL"] >= p["vmin"]) & (G["C"] >= 10) & ~G["BAD"]
         if p["bo"]:
             s &= G["A"] > F[f"hi{p['bo']}"]
+        if p.get("near"):                             # 離一年高點在 near 以內（0.1＝還差 10% 以內）
+            s &= G["A"] >= (1 - p["near"]) * F["hi250"]
         if p["pre"]:
             s &= X["pre"] <= p["pre"]
         if p["acc"]:
@@ -128,10 +130,13 @@ def market_gate():
     return np.r_[False, g[:-1]]
 
 
-def sim(p, cost_mult=1.0, seed=None, start=START, sig=None, px=None, slip=0.0, sc=None):
+def sim(p, cost_mult=1.0, seed=None, start=START, sig=None, px=None, slip=0.0, sc=None, add=None):
     """N 格等權複利。entry=open：t+1 開盤買（開盤漲停買不到）；close：t 收盤買（收漲停買不到）；px={(t,j): 盤中還原價} 時用該價
     exit：'H10' 抱到第 10 天收盤；'ma10' 收盤跌破 10 日線 → 隔天開盤賣（最多抱 60 天）；stop：進場價 −x 盤中觸價，跳空用開盤價
-    跌停賣不掉就順延。slip：進出場各多付的滑價"""
+    跌停賣不掉就順延。slip：進出場各多付的滑價
+    add：遮罩（收盤過一年新高）；給了就分兩次買：進場時還沒過一年高只買半份，之後某天收盤過了 → 隔天開盤補另一半；
+    給 (每天收盤, 進場當下) 兩張遮罩時，進場當天用第二張（盤中追價只知道買價，不知道收盤）"""
+    add, addE = add if isinstance(add, tuple) else (add, add)
     O, Lw, C, A, K, BAD = G["O"], G["L"], G["C"], G["A"], G["K"], G["BAD"]
     F = N.feats()
     sig = signal(p) if sig is None else sig
@@ -151,11 +156,12 @@ def sim(p, cost_mult=1.0, seed=None, start=START, sig=None, px=None, slip=0.0, s
     def buy(j, t, px_, tin):
         nonlocal cash
         tot = cash + sum(q["val"] for q in pos.values())
-        amt = min(cash, tot / p["N"])
+        full = add is None or bool(addE[t, j] if p["entry"] != "open" else add[t - 1, j])
+        amt = min(cash, tot / p["N"] * (1 if full else 0.5))
         if amt <= tot * 0.005:
             return
         cash -= amt
-        pos[j] = {"t": tin, "px": px_, "amt": amt, "val": amt * (1 - cst / 2), "last": px_, "out": None}
+        pos[j] = {"t": tin, "px": px_, "amt": amt, "val": amt * (1 - cst / 2), "last": px_, "out": None, "full": full}
 
     for t in range(t0, T):
         for j in pend:                                 # 昨天收盤的訊號 → 今天開盤買
@@ -174,6 +180,12 @@ def sim(p, cost_mult=1.0, seed=None, start=START, sig=None, px=None, slip=0.0, s
             if BAD[t, j] or not np.isfinite(A[t, j]):
                 continue
             oa, la, a = O[t, j] * K[t, j], Lw[t, j] * K[t, j], A[t, j]
+            if not q["full"] and not q["out"] and t > q["t"] and add[t - 1, j] and O[t, j] < F["lu"][t, j] - 1e-9:
+                x = min(cash, (cash + sum(z["val"] for z in pos.values())) / p["N"] * 0.5)
+                cash -= x
+                q["amt"] += x
+                q["val"] += x * (1 - cst / 2) * q["last"] / oa      # 換成昨收基準，跟原部位一起往前算
+                q["full"] = True
             ex = why = None
             held = t - q["t"] + 1
             late = p["entry"] != "open"               # 收盤或盤中買 → 進場當天不判斷停損與出場
@@ -443,6 +455,8 @@ def need_mask(p=None):
     prev = np.vstack([np.zeros((1, S), bool), raw[:-1]])
     with np.errstate(invalid="ignore", divide="ignore"):
         lv = np.fmax(F[f"hi{p['bo']}"] / G["K"], G["REF"]) if p["bo"] else G["REF"]
+        if p.get("near"):
+            lv = np.fmax(lv, (1 - p["near"]) * F["hi250"] / G["K"])
         if p.get("trig", "ladder") == "ladder":
             L1 = np.vstack([np.zeros((1, S), int), X["L"][:-1]])
             s0 = np.maximum(np.arange(T)[:, None] - 1 - L1, 0)
@@ -617,10 +631,10 @@ CHECK = (240, 250, 255, 260)    # 收盤前確認的時點：13:00、13:10、13:
 LATE = (3, 5)    # 看到推播再手動下單的延遲（分鐘）
 
 
-def hybrid_bars(last=260, volx=1.0):
+def hybrid_bars(last=260, volx=1.0, p=None):
     """每個候選日讀一次 1 分 K：{(t, j): {"trig": (觸發分鐘, 下一分鐘收盤價, 當時是否漲停), x: 觸發後第一次漲幅 ≥ x 的 (分鐘, 下一分鐘收盤, 下一分鐘最高, 是否已漲停)}}
     價格都是還原價。盤中不知道最後會不會漲停，所以只要碰到門檻就算一筆"""
-    q, thr, lv = need_mask()
+    q, thr, lv = need_mask(p)
     thr = thr * volx                                  # 量門檻放大（檢查證交所與 Yahoo 成交量口徑不同的影響）
     F = N.feats()
     ci = {c: j for j, c in enumerate(G["codes"])}
@@ -789,11 +803,11 @@ def hybrid():
 LIVE_M = 255    # 上線的收盤前確認時點（13:15）；13:20 成績差不多，選早 5 分鐘是為了留下單時間
 
 
-def live_entries(X, x=0.085, m=LIVE_M):
+def live_entries(X, x=0.085, m=LIVE_M, p=None):
     """上線版進場：觸發後漲幅到 x 且還沒鎖漲停 → 下一分鐘追；其他的在 m 分鐘（255＝13:15）時條件仍成立、還沒漲停 → 掛收盤價買。
     m=None：用收盤資料判斷（回測版）。收盤漲停＝沒買到。回傳 {(t, j): (還原買價, 排序分數)}、收盤前判斷的對錯筆數"""
     F, A, C = N.feats(), G["A"], G["C"]
-    fin, lu = raw_signal(FINAL), b(C >= F["lu"])
+    fin, lu = raw_signal(p or FINAL), b(C >= F["lu"])
     ent, chk = {}, {k: [] for k in ("兩邊都買", "13:20 判斷買、收盤其實不符合", "收盤符合、但 13:20 還不符合")}
     for k, e in X.items():
         if x in e and not e[x][3]:
@@ -807,13 +821,13 @@ def live_entries(X, x=0.085, m=LIVE_M):
     return ent, chk
 
 
-def live_port(ent, keep=None):
+def live_port(ent, keep=None, P=None, **kw):
     T, S = G["A"].shape
     sg, sc = np.zeros((T, S), bool), np.full((T, S), -1e18)
     for k, (_, z) in ent.items():
         if keep is None or keep[k]:
             sg[k], sc[k] = True, z
-    return sim({**FINAL, "entry": "intraday"}, sig=sg, px={k: v[0] for k, v in ent.items()}, sc=sc, start="2020-03-02")
+    return sim({**FINAL, **(P or {}), "entry": "intraday"}, sig=sg, px={k: v[0] for k, v in ent.items()}, sc=sc, start="2020-03-02", **kw)
 
 
 def watch(t):
@@ -959,6 +973,232 @@ def why(days=60):
         print(nm, fix[nm], flush=True)
     res["放寬"] = fix
     (OUTD / "why.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+
+
+def short_variants():
+    """2026-12-23 使用者問「一年新高會不會太嚴格、較短天期或長短結合會不會更即時」。先寫死的組合（只動突破位置，其他照上線版）"""
+    v = {"A 一年新高（現行）": {}}
+    for n in (20, 60, 120):
+        v[f"A {n} 日新高"] = {"bo": n}
+    for n in (20, 60, 120):
+        for x in (0.05, 0.1, 0.2):
+            v[f"B {n} 日新高＋離一年高 {x * 100:g}% 內"] = {"bo": n, "near": x}
+    for n in (20, 60, 120):
+        v[f"C {n} 日新高先買一半，過一年高補一半"] = {"bo": n, "staged": 1}
+        v[f"C {n} 日新高＋離一年高 10% 內先買一半，過一年高補一半"] = {"bo": n, "near": 0.1, "staged": 1}
+    for n in (60, 120):
+        v[f"D {n} 日新高或一年新高，各算一次訊號"] = {"bo": n, "near": 0.1, "union": 1}
+    for n in (60, 120):
+        v[f"E {n} 日新高＋量≥5倍"] = {"bo": n, "m": 5}
+    return v
+
+
+def short_sig(ch):
+    q = {k: x for k, x in ch.items() if k not in ("staged", "union")}
+    sg = signal({**FINAL, **q})
+    return sg | signal(FINAL) if ch.get("union") else sg
+
+
+def early(sg, sb, win=60):
+    """比一年新高訊號早多少：每個一年新高訊號 sb，往前 win 天內、最早的一次 sg（中間沒有收盤跌破 20 日線）→ (早幾天, 早買便宜幾 %)；另回傳 sg 之後 win 天內沒等到 sb 的比例"""
+    A, Oa, ma = G["A"], G["O"] * G["K"], N.feats()["ma20"]
+    T = len(A)
+    d0 = DAYS >= START
+    lead, sv, have = [], [], 0
+    for t, j in zip(*np.nonzero(sb)):
+        if not d0[t] or t + 1 >= T:
+            continue
+        have += 1
+        k = t
+        best = t if sg[t, j] else None
+        while k > max(0, t - win) and A[k, j] >= ma[k, j]:
+            if sg[k, j]:
+                best = k
+            k -= 1
+        if best is not None:
+            lead.append(t - best)
+            sv.append((Oa[t + 1, j] / Oa[best + 1, j] - 1) * 100)
+    n = miss = 0
+    for t, j in zip(*np.nonzero(sg)):
+        if d0[t] and t + win < T:
+            n += 1
+            miss += not sb[t:t + win + 1, j].any()
+    L, Q = np.array(lead or [0]), np.array(sv or [0.0])
+    e = L > 0
+    return {"一年新高訊號": have, "有對到%": len(lead) / max(1, have) * 100, "提早的%": float(e.sum() / max(1, have) * 100), "提早的平均早幾天": float(L[e].mean()) if e.any() else 0,
+            "全部平均早幾天": float(L.sum() / max(1, have)), "提早的平均便宜%": float(np.nanmean(Q[e])) if e.any() else 0, "60 天內沒等到一年新高%": miss / max(1, n) * 100}
+
+
+def short():
+    """日線版掃描（隔天開盤買）。挑選只看 2012-06～2019-12（12 次抽樣的夏普中位），2020 起只報告 → short.json"""
+    F, X = N.feats(), feats()
+    T, S = G["A"].shape
+    raw_signal(FINAL)
+    hi1y = b(G["A"] > F["hi250"])
+    sb = signal(FINAL)
+    masks = [np.random.default_rng(sd).random((T, S)) < 0.8 for sd in range(12)]
+    ex, cst, Oa = exit_px(), costs.cost("stock_swing"), G["O"] * G["K"]
+    ret = {}
+
+    def tr(t, j):
+        if (t, j) not in ret:
+            ret[t, j] = (ex(t, j) / Oa[t + 1, j] - 1 - cst) * 100 if t + 2 < T and G["O"][t + 1, j] < F["lu"][t + 1, j] - 1e-9 and not G["BAD"][t + 1, j] else np.nan
+        return ret[t, j]
+
+    def per(sg):
+        o = {}
+        for lab, m in (("IS", (DAYS >= START) & (DAYS <= IS_END)), ("OOS", DAYS > IS_END), ("2026-06起", DAYS >= "2026-06-01")):
+            x = np.array([tr(t, j) for t, j in zip(*np.nonzero(sg & m[:, None]))], float)
+            x = x[np.isfinite(x)]
+            o[lab] = {"n": len(x), "avg": float(x.mean()) if len(x) else None, "win": float((x > 0).mean() * 100) if len(x) else None}
+        return o
+    res = {"asOf": G["days"][-1], "rows": {}}
+    # 先拆：20 日新高的訊號，依「離一年高還差多少」分組
+    s20 = signal({**FINAL, "bo": 20})
+    gap = 1 - G["A"] / F["hi250"]
+    res["離一年高分組"] = {}
+    for lab, a, z in (("已過一年高", -9, 0), ("差 0～5%", 0, .05), ("差 5～10%", .05, .1), ("差 10～20%", .1, .2), ("差 20～30%", .2, .3), ("差 30～50%", .3, .5), ("差 50% 以上", .5, 1)):
+        m = s20 & b((gap >= a) & (gap < z))
+        e = ev_stats(m)
+        res["離一年高分組"][lab] = {"每筆": per(m), "超額20天": {k: [e[k].get("o20", {}).get("ex"), e[k].get("o20", {}).get("t")] for k in ("IS", "OOS")}, "20天內漲30%": {k: e[k].get("pump") for k in ("IS", "OOS")}}
+    for nm, ch in short_variants().items():
+        sg = short_sig(ch)
+        add = hi1y if ch.get("staged") else None
+        z = [tri(sim(FINAL, sig=sg & k, add=add)) for k in masks]
+        res["rows"][nm] = {"p": ch, "n": int(sg[DAYS >= START].sum()), "單次": tri(sim(FINAL, sig=sg, add=add)), "每筆": per(sg), "早": early(sg, sb),
+                           "抽樣": {q: {k: [float(np.percentile([y[q][k] for y in z], c)) for c in (0, 50, 100)] for k in ("sharpe", "ann", "mdd")} for q in ("IS", "OOS")}}
+        print(nm, res["rows"][nm]["n"], {q: [round(v, 2) for v in res["rows"][nm]["抽樣"][q]["sharpe"]] for q in ("IS", "OOS")}, flush=True)
+    have = set()
+    for f in (N.P.DATA / "research" / "intraday_1m").glob("*.json.gz"):
+        have |= set(json.loads(gzip.decompress(f.read_bytes())))
+    t0 = next(i for i, d in enumerate(G["days"]) if d >= "2020-03-02")
+    res["缺1分K"] = {}
+    for nm, ch in short_variants().items():
+        q, _, _ = need_mask({**FINAL, **{k: x for k, x in ch.items() if k not in ("staged", "union")}})
+        ks = [(int(t), int(j)) for t, j in zip(*np.nonzero(q)) if t >= t0]
+        res["缺1分K"][nm] = [len(ks), sum(f"{G['days'][t]}|{G['codes'][j]}" not in have for t, j in ks)]
+    (OUTD / "short.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
+
+
+# 只看 2012～2019 抽樣中位挑出來的（short.json）：B 類最高、C 類最高、D 類最高；另放 A 120 日新高直接回答「換短一點」
+PICK = ("A 120 日新高", "B 60 日新高＋離一年高 5% 內", "C 60 日新高＋離一年高 10% 內先買一半，過一年高補一半", "D 60 日新高或一年新高，各算一次訊號")
+
+
+def _p(ch):
+    return {**FINAL, **{k: x for k, x in ch.items() if k not in ("staged", "union")}}
+
+
+def short_need():
+    """四個入選組合還缺的 1 分 K 清單 → intraday_need_climb.json"""
+    have, need = set(), {}
+    for f in (N.P.DATA / "research" / "intraday_1m").glob("*.json.gz"):
+        have |= set(json.loads(gzip.decompress(f.read_bytes())))
+    for nm in PICK:
+        q, _, _ = need_mask(_p(short_variants()[nm]))
+        for t, j in zip(*np.nonzero(q)):
+            d, c = G["days"][t], G["codes"][j]
+            if d >= "2020-03-02" and f"{d}|{c}" not in have:
+                need[d, c] = round(float(G["REF"][t, j]), 4)
+    NEED.write_text(json.dumps(sorted(([d, c, v] for (d, c), v in need.items()), key=lambda x: x[0], reverse=True), separators=(",", ":")), encoding="utf-8")
+    print("缺", len(need))
+
+
+def lead(es, eb, win=60):
+    """上線版進場比較：每一波（收盤沒跌破 20 日線）第一次一年新高進場 eb，往前找同一波最早的 es → 早幾天、早買便宜多少；
+    另拆 es：win 天內有等到一年新高進場的 vs 沒等到的，各自每筆報酬"""
+    A, ma, T = G["A"], N.feats()["ma20"], len(G["A"])
+    ex, cst = exit_px(), costs.cost("stock_swing")
+    by, bb = {}, {}
+    for t, j in es:
+        by.setdefault(j, []).append(t)
+    for t, j in eb:
+        bb.setdefault(j, []).append(t)
+    ld, ch, n = [], [], 0
+    for t, j in eb:
+        k = t - 1
+        while k > max(0, t - win) and A[k, j] >= ma[k, j]:
+            k -= 1
+        if any(k < u < t for u in bb[j]):
+            continue                                   # 不是這一波第一次
+        n += 1
+        u = min((u for u in by.get(j, []) if k < u <= t), default=None)
+        if u is not None:
+            ld.append(t - u)
+            ch.append((eb[t, j][0] / es[u, j][0] - 1) * 100)
+    L, Q = np.array(ld), np.array(ch)
+    e = L > 0
+    o = {"一年新高的波數": n, "同一波有買到%": len(L) / max(1, n) * 100, "提早買到%": float(e.sum() / max(1, n) * 100), "提早的平均早幾天": float(L[e].mean()) if e.any() else 0,
+         "全部平均早幾天": float(L.mean()) if len(L) else 0, "提早的平均便宜%": float(Q[e].mean()) if e.any() else 0}
+    g = {"也有一年新高訊號": [], "60 天內沒等到一年新高": []}
+    for (t, j), v in es.items():
+        x = (ex(t, j) / v[0] - 1 - cst) * 100 if t + 2 < T else np.nan
+        if np.isfinite(x) and t + win < T:
+            g["也有一年新高訊號" if any(t <= u <= t + win for u in bb.get(j, [])) else "60 天內沒等到一年新高"].append(x)
+    return {**o, **{k: {"n": len(v), "avg": float(np.mean(v)) if v else None, "win": float(np.mean([a > 0 for a in v]) * 100) if v else None} for k, v in g.items()}}
+
+
+def short_live():
+    """入選組合用上線版（+8.5% 追、13:15 確認、1 分 K）驗證，2020-03 起 → short_live.json、圖、持股明細"""
+    import re
+    from bt import report as RP
+    F, A = N.feats(), G["A"]
+    T, S = A.shape
+    hi1y = b(A > F["hi250"])
+    X0 = hybrid_bars()
+    e0, _ = live_entries(X0)
+    masks = [np.random.default_rng(sd).random((T, S)) < 0.8 for sd in range(12)]
+    ind = json.loads((N.P.DATA / "industry" / "moneydj.json").read_text(encoding="utf-8"))["industries"]
+    grp = {n: {c for g in ind.values() for x in g["leaves"].values() if re.search(p, x["name"]) for c in x["codes"]} for n, p in THEMES.items()}
+    ex, cst = exit_px(), costs.cost("stock_swing")
+    res, base, curves = {"asOf": G["days"][-1], "rows": {}}, None, {}
+    for nm in ("A 一年新高（現行）",) + PICK:
+        ch = short_variants()[nm]
+        p = _p(ch)
+        X = X0 if not ch else hybrid_bars(p=p)
+        ent, _ = live_entries(X, p=p)
+        if ch.get("union"):
+            ent = {**e0, **ent}
+        q, _, _ = need_mask(p)
+        want = int(q[next(i for i, d in enumerate(G["days"]) if d >= "2020-03-02"):].sum())
+        add = None
+        if ch.get("staged"):
+            at = np.zeros((T, S), bool)
+            for k, v in ent.items():
+                at[k] = v[0] > F["hi250"][k]
+            add = (hi1y, at)
+        r = live_port(ent, add=add)
+        z = [stats(live_port(ent, k, add=add)) for k in masks]
+        sh = [y["sharpe"] for y in z]
+        base = base or sh
+        per = {}
+        for lab, a, e in (("全部", "2020", "2100"), ("前段", "2020", "2023-07-01"), ("後段", "2023-07-01", "2100"), ("2026-06起", "2026-06-01", "2100")):
+            x = np.array([(ex(*k) / v[0] - 1 - cst) * 100 for k, v in ent.items() if a <= G["days"][k[0]] < e and k[0] + 2 < T])
+            x = x[np.isfinite(x)]
+            per[lab] = {"n": len(x), "avg": float(x.mean()), "med": float(np.median(x)), "win": float((x > 0).mean() * 100)}
+        yr = {}
+        ds = sorted(r.eq)
+        for d in ds:
+            yr[d[:4]] = r.eq[d]
+        ys = sorted(yr)
+        t60 = T - 60
+        res["rows"][nm] = {"p": ch, "1分K可用": len(X), "1分K應有": want, "可進場": len(ent), "單次": stats(r), "前段夏普": stats(r, None, "2023-06-30")["sharpe"], "後段夏普": stats(r, "2023-07-01")["sharpe"],
+                           "算到2025": {q2: stats(r, None, "2025-12-31")[q2] for q2 in ("ann", "sharpe", "mdd")},
+                           "抽樣": {q2: [float(np.percentile([y[q2] for y in z], c)) for c in (0, 50, 100)] for q2 in ("sharpe", "ann", "mdd")}, "sharpes": sh,
+                           "配對贏現行": sum(a > c for a, c in zip(sh, base)), "配對差中位": float(np.median([a - c for a, c in zip(sh, base)])),
+                           "滑價0.3%": stats(live_port(ent, add=add, slip=0.003)), "成本加倍": stats(live_port(ent, add=add, cost_mult=2)),
+                           "5檔": stats(live_port(ent, P={"N": 5}, add=add)), "20檔": stats(live_port(ent, P={"N": 20}, add=add)),
+                           "每筆": per, "早": lead(ent, e0) if ch else None, "逐年": {y: (yr[y] / (yr[ys[i - 1]] if i else 1) - 1) * 100 for i, y in enumerate(ys)},
+                           "類股近60天進場": {g: [len([1 for t, j in ent if t >= t60 and G["codes"][j] in cs]), sorted({G["codes"][j] for t, j in ent if t >= t60 and G["codes"][j] in cs})] for g, cs in grp.items()},
+                           "目前持股": r.extra["open"], "最長持有": max(x["hold"] for x in r.trades)}
+        curves[nm] = r
+        print(nm, {k: res["rows"][nm][k] for k in ("1分K可用", "1分K應有", "可進場", "前段夏普", "後段夏普", "配對贏現行", "配對差中位")}, res["rows"][nm]["抽樣"], flush=True)
+    b0 = curves["A 一年新高（現行）"]
+    bc = {k: {d: x for d, x in c.items() if d >= "2020-03-02"} for k, c in bench().items() if "0050" in k}
+    for nm, sid in ((PICK[1], "sw_climb_short_b"), (PICK[2], "sw_climb_short_c"), (PICK[3], "sw_climb_short_d")):
+        r = curves[nm]
+        V.LAST_CURVE[sid] = {"rets": r.rets(), "trades": r.trades, "open": r.extra["open"], "extra_curves": {"現行一年新高（上線版）": b0.eq, **bc}}
+        RP.charts({"spec": {"id": sid, "name": nm[2:28], "is_end": "2023-06-30", "split_label": " 後段 →"}})
+    (OUTD / "short_live.json").write_text(json.dumps(res, ensure_ascii=False, default=float), encoding="utf-8")
 
 
 BENCH: dict = {}
@@ -1152,5 +1392,5 @@ def report():
 
 if __name__ == "__main__":
     {"scan": scan, "intraday": intraday, "scan2": scan2, "report": report, "hybrid": hybrid,
-     "live": live, "volx": volx, "why": why,
+     "live": live, "volx": volx, "why": why, "short": short, "short_need": short_need, "short_live": short_live,
      "luck": lambda: (OUTD / "luck.json").write_text(json.dumps(luck(FINAL), ensure_ascii=False), encoding="utf-8")}[sys.argv[1] if len(sys.argv) > 1 else "scan"]()

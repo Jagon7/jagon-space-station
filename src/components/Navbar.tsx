@@ -30,6 +30,7 @@ const navItems: NavItem[] = [
       { label: "十日波段策略", href: "/strategy" },
       { label: "族群點火", href: "/theme-ignite" },
       { label: "分點買賣超", href: "/broker" },
+      { label: "分點分價（上傳 CSV）", href: "/broker-price" },
       { label: "公司事件（內部人・庫藏股）", href: "/insider" },
       { label: "CB 詢圈偵察", href: "/cb-watch" },
       { label: "主動ETF停損監控", href: "/active-stop" },

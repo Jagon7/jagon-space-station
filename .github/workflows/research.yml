@@ -180,7 +180,7 @@ jobs:
       # 研究報告的圖表（權益曲線、回撤）要中文字型
       - name: CJK font for research charts
         if: inputs.job == 'study'
-        run: sudo apt-get install -y -q fonts-noto-cjk >/dev/null 2>&1 || echo "::warning::中文字型裝不起來，圖上中文會變方框"
+        run: sudo timeout -k 10 120 apt-get install -y -q fonts-noto-cjk >/dev/null 2>&1 || echo "::warning::中文字型裝不起來，圖上中文會變方框"
         continue-on-error: true
       - name: Research study backtests (round4 / round5 / margin-cut swing)
         if: inputs.job == 'study'
