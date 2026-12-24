@@ -12,6 +12,56 @@
       "market": "上市"
     },
     {
+      "code": "8272",
+      "name": "全景軟體",
+      "count": 2,
+      "condition": "最近10個營業日內有6個營業日",
+      "period": "115/12/21~115/12/28",
+      "endDate": "2026-12-28",
+      "announceDate": "115/12/18",
+      "market": "上櫃"
+    },
+    {
+      "code": "8932",
+      "name": "智通*",
+      "count": 2,
+      "condition": "連續3個營業日",
+      "period": "115/12/21~115/12/28",
+      "endDate": "2026-12-28",
+      "announceDate": "115/12/18",
+      "market": "上櫃"
+    },
+    {
+      "code": "3564",
+      "name": "其陽",
+      "count": 2,
+      "condition": "連續3個營業日及沖銷標準",
+      "period": "115/12/17~115/12/28",
+      "endDate": "2026-12-28",
+      "announceDate": "115/12/16",
+      "market": "上櫃"
+    },
+    {
+      "code": "6590",
+      "name": "普鴻",
+      "count": 1,
+      "condition": "連續5個營業日",
+      "period": "115/12/22~115/12/29",
+      "endDate": "2026-12-29",
+      "announceDate": "115/12/21",
+      "market": "上櫃"
+    },
+    {
+      "code": "7717",
+      "name": "萊德光電-KY",
+      "count": 2,
+      "condition": "連續5個營業日及沖銷標準",
+      "period": "115/12/18~115/12/29",
+      "endDate": "2026-12-29",
+      "announceDate": "115/12/17",
+      "market": "上櫃"
+    },
+    {
       "code": "6614",
       "name": "資拓宏宇",
       "count": 1,
@@ -20,6 +70,46 @@
       "endDate": "2026-12-30",
       "announceDate": "115/12/18",
       "market": "上市"
+    },
+    {
+      "code": "4198",
+      "name": "欣大健康",
+      "count": 3,
+      "condition": "連續3個營業日",
+      "period": "115/12/23~115/12/30",
+      "endDate": "2026-12-30",
+      "announceDate": "115/12/22",
+      "market": "上櫃"
+    },
+    {
+      "code": "6241",
+      "name": "鑫永洋",
+      "count": 3,
+      "condition": "連續3個營業日",
+      "period": "115/12/23~115/12/30",
+      "endDate": "2026-12-30",
+      "announceDate": "115/12/22",
+      "market": "上櫃"
+    },
+    {
+      "code": "3259",
+      "name": "鑫創",
+      "count": 2,
+      "condition": "連續3個營業日",
+      "period": "115/12/24~115/12/31",
+      "endDate": "2026-12-31",
+      "announceDate": "115/12/23",
+      "market": "上櫃"
+    },
+    {
+      "code": "7819",
+      "name": "精誠金融",
+      "count": 2,
+      "condition": "連續3個營業日",
+      "period": "115/12/24~115/12/31",
+      "endDate": "2026-12-31",
+      "announceDate": "115/12/23",
+      "market": "上櫃"
     }
   ]
 }
