@@ -38,7 +38,7 @@ if sys.argv[1:] == ["m1"]:       # 1 分 K 那段不用日線（日線只有 Act
     _px.load = dict
 import research_newstrat_lib as N  # noqa: E402
 import research_phenomena as PH  # noqa: E402
-from bt import Result, costs  # noqa: E402
+from bt import Result, Spec, costs, report  # noqa: E402
 from bt import validate as V  # noqa: E402
 
 G, P = N.G, N.P
@@ -540,6 +540,57 @@ def m1():
     (OUTD / "m1.json").write_text(json.dumps(X, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
 
 
+# ------------------------------------------------------------------ 八步驗證與報告
+IDS = {"A": "dt_blackbody", "B": "dt_weakpop"}
+SURV = "只有現在還掛牌的股票（沒有下市股）→ 存活者偏差；放空策略少了下市前大跌的股票，回測可能偏保守（推測，影響多大不知道）"
+
+
+def spec(k):
+    a = k == "A"
+    return Spec(
+        id=IDS[k], name="股性黑K隔日放空（當沖空）" if a else "弱勢股單日急漲隔日放空（當沖空）", kind="daytrade",
+        idea=("有些股票一收黑就跌很深（近 60 日收黑那幾天的平均黑K幅度，比同一天其他股票大一個標準差以上）。這種股票今天收紅，隔天放空、收盤回補，賭它照老習慣收黑。" if a else
+              "過去 20 天跑輸大家的弱勢股，今天突然漲得比同一天其他股票多一個標準差以上。隔天開盤不太離譜（−3%～+7%）就放空、收盤回補，賭急漲是一次性的。"),
+        economics=("誰虧錢給你：前一天看到紅K、隔天早上追進去的短線散戶。為什麼沒被套利掉：高波動股要有券、可當沖、每檔放不了多少錢，軋空時一天虧 7%。"
+                   "什麼情況會失效：大盤強漲、族群輪動題材剛開始（紅K是起漲不是反彈）、券源不足或券差變貴、當沖稅減半取消。"),
+        hypothesis="高波動股收紅後隔天盤中回吐" if a else "弱勢股單日急漲多半沒有後續買盤，隔天盤中回吐",
+        universe="上市櫃普通股、T 日成交金額 > 5000 萬（Yahoo 收盤 × 股數，不能扣鉅額交易）、T+1 不在處置期間、沒暫停融券（2022 起上市）",
+        entry=(("T 日：近 60 日收黑平均幅度的橫斷面 Z > z、T 日收紅K" if a else "T 日：T-20～T-1 平均報酬 < 股池平均、T 日報酬 Z > z 且 > 0；T+1 開盤位階 −3%～+7%")
+               + "（收盤後知道）→ T+1 放空；當天 Z 最高的 top 檔"),
+        exit="T+1 收盤回補；收盤鎖漲停補不回 → 隔天開盤補", stop="昨收 +7.5%；開盤已 ≥ 停損價不空（進場 +2／3／5%、不停損都測過，見優化點）",
+        sizing="每檔 1/top、固定本金不複利", execution="這張表用 T+1 開盤價成交（只當參考）；能不能用以 09:05 那根 1 分 K 開盤成交為準（門檻最後一項）",
+        data=["data/research/yahoo_adj（Yahoo 日線，2011 起）", "data/research/intraday_1m（永豐 1 分 K，2020-03 起，只查行情）",
+              "data/research/disposal_hist.json（處置）", "data/research/lu_short/susp_*.json（暫停融券，上市、2022 起）"],
+        start=START, is_end=IS_END, params=dict(DEF[k]),
+        grid={"z": [1.0, 1.5, 2.0], "win": [40, 60, 120] if a else [10, 20, 40], "minval": [5e7, 1e8, 5e8], "top": [5, 10, 20]},
+        cost="stock_daytrade", capital_note="最多同時 10 檔、每檔 1/10；例：本金 100 萬＝每檔 10 萬（買不到整張的高價股用零股不能當沖 → 實際要更多錢）",
+        live="未上線（研究）", script="scripts/research_blackk2.py sop", notes=["使用者 2026-12-24 給的公式；公式怎麼來的不知道，可能看過同一段歷史"])
+
+
+def sop():
+    from bt import run_pipeline
+    texts = json.loads((OUTD / "texts.json").read_text(encoding="utf-8"))
+    X1 = json.loads((OUTD / "m1.json").read_text(encoding="utf-8"))["res"]
+    for k in "AB":
+        sp = spec(k)
+        out = run_pipeline(sp, lambda p, cost_mult=1.0, seed=None, k=k: run(k, p, cost_mult, seed), n_random=5, walk_forward=True)
+        x = X1[f"{k}｜09:05 放空"]
+        ok = x["sharpe"] >= 0.8 and x["avg"] > 0
+        g = out["gate"]
+        g["checks"].append({"name": "09:05 放空還能賺（2020-03 起，1 分 K）", "ok": bool(ok),
+                            "detail": f"夏普 {x['sharpe']:+.2f}、每筆 {x['avg']:+.2f}%（門檻夏普 ≥ 0.8；開盤價空不到，這項沒過就不建議）"})
+        g["pass" if ok else "fail"] += 1
+        if not ok:
+            g["verdict"] = "不建議"
+        t = texts[k]
+        md = report.build(out, conclusion=t["conclusion"], optimizations=[tuple(o) for o in t["opt"]], application=t["app"], cases=t["cases"],
+                          data_check=N.data_check_px() + "；" + t["check"], survivorship=SURV, live_check=t["live"])
+        md += "\n" + (Path(__file__).resolve().parent.parent / "docs" / "research" / "blackk2_debate.md").read_text(encoding="utf-8")
+        print(report.save(out, md), g["verdict"])
+        for c in g["checks"]:
+            print("  ", c["ok"], c["name"], c["detail"], flush=True)
+
+
 if __name__ == "__main__":
     for a in sys.argv[1:]:
-        {"scan": scan, "need": need, "m1": m1}[a]()
+        {"scan": scan, "need": need, "m1": m1, "sop": sop}[a]()
