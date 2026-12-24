@@ -69,7 +69,13 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Climb (量價齊揚) evening — paper fills, exits, tomorrow's watch list → Telegram
         if: always()
-        run: TZ=Asia/Taipei python3 -u scripts/climb_live.py ${{ inputs.dry_run && '--dry-run --check' || '' }}
+        run: |   # dry_run：先印今晚的名單（不推播、不存檔），再核對研究名單
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            TZ=Asia/Taipei python3 -u scripts/climb_live.py --dry-run
+            TZ=Asia/Taipei python3 -u scripts/climb_live.py --dry-run --check
+          else
+            TZ=Asia/Taipei python3 -u scripts/climb_live.py
+          fi
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
