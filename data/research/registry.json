@@ -1679,6 +1679,54 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt_blackbody": {
+   "name": "股性黑K隔日放空（當沖空）",
+   "kind": "daytrade",
+   "verdict": "小量試行",
+   "date": "2026-12-24",
+   "sharpe": 1.7928866382655715,
+   "ann": 54.67203641450092,
+   "mdd": -46.99996861890732,
+   "n": 28529,
+   "oosSharpe": 0.9736477688903001,
+   "script": "scripts/research_blackk2.py sop",
+   "doc": "docs/research/dt_blackbody.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "dt_weakpop": {
+   "name": "弱勢股單日急漲隔日放空（當沖空）",
+   "kind": "daytrade",
+   "verdict": "不建議",
+   "date": "2026-12-24",
+   "sharpe": 1.5586613477760407,
+   "ann": 40.13309859176111,
+   "mdd": -94.67074477991844,
+   "n": 29673,
+   "oosSharpe": 0.7627666081667771,
+   "script": "scripts/research_blackk2.py sop",
+   "doc": "docs/research/dt_weakpop.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
