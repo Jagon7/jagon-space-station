@@ -3209,6 +3209,46 @@ def commodity_alert(dry: bool, force: bool = False) -> int:
 OPT_STATE = ROOT / "data" / "notify" / "options-sent.json"
 
 
+# 偏多／偏空判讀：跟網站 src/components/intel/IntlDashboard.tsx 的 optView／adjTotal 同一套（#623，使用者 12-24 看不懂選擇權資訊）
+def _opt_intrinsic(o: dict, spot: float) -> float:
+    return max(0.0, spot - o["k"] if o["cp"] == "C" else o["k"] - spot)
+
+
+def _opt_deep_itm(o: dict, spot) -> bool:
+    """深度價內：成交價幾乎全是內含價值（時間價值 ≤ 成交價 10%），或價內 30% 以上 → 多半是套利／提前履約／替代持股，不判方向"""
+    if spot is None or not o.get("last"):
+        return False
+    iv = _opt_intrinsic(o, spot)
+    return iv > 0 and (o["last"] - iv <= o["last"] * 0.1 or (o.get("otm") is not None and o["otm"] <= -30))
+
+
+def _opt_view(o: dict, spot) -> tuple[str, str]:
+    if spot is None:
+        return "不知道", "沒有標的現價"
+    if _opt_deep_itm(o, spot):
+        return "中性", f"深度價內（內含價值 {_opt_intrinsic(o, spot):.2f}／成交 {o['last']:g}），多半是套利或替代持股"
+    side = o.get("side") or ""
+    if side == "買方":
+        return ("偏多", "主動買買權") if o["cp"] == "C" else ("偏空", "主動買賣權（押跌或避險）")
+    if side == "賣方":
+        return ("偏空", "主動賣買權") if o["cp"] == "C" else ("偏多", "主動賣賣權")
+    return "看不出", "成交在買賣價中間"
+
+
+def _opt_adj_total(t: dict, x: str) -> str:
+    """橘字「賣權（買權）總成交是 20 天平均幾倍」：扣掉前 10 大合約裡的深度價內單再算一次（≥ 20% 才標）"""
+    cp = "P" if "賣權" in x else "C" if "買權" in x else None
+    if not cp:
+        return ""
+    tot = t.get("putPrem" if cp == "P" else "callPrem") or 0
+    base = t.get("putPremBase" if cp == "P" else "callPremBase")
+    deep = sum(o["prem"] for o in t.get("top") or [] if o["cp"] == cp and _opt_deep_itm(o, t.get("spot")))
+    if not tot or deep / tot < 0.2:
+        return ""
+    rest = f"，扣掉後約 {(tot - deep) / base:.1f} 倍" if base else ""
+    return f"（其中至少 ${deep / 1e6:,.0f}M、{deep / tot * 100:.0f}% 是深度價內的單，看不出方向{rest}）"
+
+
 def options_alert(dry: bool, force: bool = False) -> int:
     """美股異常大額選擇權（台股相關美股，前一個美股交易日收盤後的全天資料）：新建倉大單、超大額、長天期、個股整體暴增；
     同一個美股交易日只發一次，沒有異常不發（併入 08:00 盤前推送）。資料：public/data/intel/options_flow.json"""
@@ -3227,8 +3267,9 @@ def options_alert(dry: bool, force: bool = False) -> int:
     if asof in state["sent"] and not force:
         print(f"{asof} 的選擇權異常已推過")
         return 0
-    flags = [dict(f, sym=sym, tw=o.get("tw")) for sym, o in doc["tickers"].items() for f in o.get("flags", []) if o.get("asof") == asof]
-    totals = [(sym, t, o.get("tw")) for sym, o in doc["tickers"].items() for t in o.get("totalFlags", []) if o.get("asof") == asof]
+    flags = [dict(f, sym=sym, tw=o.get("tw"), spot=o.get("spot")) for sym, o in doc["tickers"].items() for f in o.get("flags", []) if o.get("asof") == asof]
+    totals = [(sym, t + _opt_adj_total(o, t) + (f"・現價 {o['spot']:g}" if o.get("spot") is not None else ""), o.get("tw"))
+              for sym, o in doc["tickers"].items() for t in o.get("totalFlags", []) if o.get("asof") == asof]
     if not flags and not totals:
         print(f"{asof} 沒有異常大額選擇權")
         if not dry and not force:
@@ -3245,15 +3286,26 @@ def options_alert(dry: bool, force: bool = False) -> int:
         for sym, t, tw in totals:
             m.kv(sym, t + (f"・相關台股：{'、'.join(tw['members'][:3])}" if tw and tw.get("members") else ""))
     if flags:
+        top = sorted(flags, key=lambda f: -f["prem"])
+        cnt: dict[str, int] = {}
+        for f in top[:20]:   # 跟網站一樣統計前 20 筆
+            lab = _opt_view(f, f.get("spot"))[0]
+            cnt[lab] = cnt.get(lab, 0) + 1
+        ndir = cnt.get("偏多", 0) + cnt.get("偏空", 0)
         m.section("異常合約", "依成交金額")
+        m.line(f"判讀（前 {min(20, len(top))} 筆）：偏多 {cnt.get('偏多', 0)}、偏空 {cnt.get('偏空', 0)}、中性 {cnt.get('中性', 0)}、"
+               f"看不出 {cnt.get('看不出', 0) + cnt.get('不知道', 0)}" + ("，沒有看得出方向的大單" if not ndir else ""), bold=True)
         m.cols("成交金額", "量／未平倉")
-        for f in sorted(flags, key=lambda f: -f["prem"])[:10]:
+        for f in top[:10]:
             name = f"{f['sym']} {'Call' if f['cp'] == 'C' else 'Put'} {f['k']:g}"
+            lab, why = _opt_view(f, f.get("spot"))
             m.stock(name, ym(f["exp"]), f"${f['prem'] / 1e6:,.1f}M", f"{f['vol']:,}／{f['oi']:,}", up=f["cp"] == "C",
-                    sub="・".join(f["why"]) + ((f"・價外 {f['otm']:.0f}%" if f["otm"] > 0.5 else f"・價內 {-f['otm']:.0f}%" if f["otm"] < -0.5 else "・價平") if f.get("otm") is not None else "") + (f"・偏{f['side']}" if f.get("side") and f["side"] != "中間" else "")
-                    + (f"・台股：{'、'.join(f['tw']['members'][:3])}" if f.get("tw") and f["tw"].get("members") else ""))
-    m.note("成交金額≈成交量×最後價×100（Nasdaq 公開資料，每個合約的全天合計，沒有逐筆時間與買賣方）；量／未平倉 > 1 多半是新建倉；"
-           "「偏買方」＝最後價靠近賣價（追價買進）。一週內到期的不列。大單也可能是避險或價差組合的一腳，只供參考")
+                    sub=f"【{lab}】{why}・現價 " + (f"{f['spot']:g}" if f.get("spot") is not None else "不知道") + "｜" + ("・".join(f["why"]) + ((f"・價外 {f['otm']:.0f}%" if f["otm"] > 0.5 else f"・價內 {-f['otm']:.0f}%" if f["otm"] < -0.5 else "・價平") if f.get("otm") is not None else "")
+                   + (f"・台股：{'、'.join(f['tw']['members'][:3])}" if f.get("tw") and f["tw"].get("members") else "")))
+    m.note("怎麼看：主動買 Call、主動賣 Put＝偏多；主動買 Put、主動賣 Call＝偏空；成交在買賣價中間＝看不出；深度價內（價格幾乎全是內含價值，或價內 30% 以上）"
+           "多半是套利或替代持股＝中性。這是推測、不是確定方向；現價＝標的股票前一個美股交易日收盤價。")
+    m.note("成交金額≈成交量×最後價×100（公開資料，每個合約的全天合計，沒有逐筆時間與買賣方）；量／未平倉 > 1 多半是新建倉。"
+           "一週內到期的不列。大單也可能是避險或價差組合的一腳，只供參考")
     print(m.text())
     if dry:
         return 0
