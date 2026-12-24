@@ -1680,6 +1680,54 @@
     "min_trades": 100
    }
   },
+  "dt_squeezefade": {
+   "name": "軋空回補後隔天放空（融券大減＋急漲，當沖空）",
+   "kind": "daytrade",
+   "verdict": "不建議",
+   "date": "2026-12-24",
+   "sharpe": 0.21255933973716548,
+   "ann": 2.239805198246765,
+   "mdd": -25.638283006116414,
+   "n": 228,
+   "oosSharpe": 0.21548856930404617,
+   "script": "scripts/research_ideas_20261225.py dt",
+   "doc": "docs/research/dt_squeezefade.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "sw_shorttrap": {
+   "name": "空單被套後做多（融券大增＋上漲，成交值 2～10 億，抱 20 天）",
+   "kind": "swing",
+   "verdict": "不建議",
+   "date": "2026-12-24",
+   "sharpe": 0.3564831985053492,
+   "ann": 6.017219961588616,
+   "mdd": -61.216664144299806,
+   "n": 2657,
+   "oosSharpe": 0.3803844342175689,
+   "script": "scripts/research_ideas_20261225.py sw",
+   "doc": "docs/research/sw_shorttrap.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
   "dt_blackbody": {
    "name": "股性黑K隔日放空（當沖空）",
    "kind": "daytrade",
