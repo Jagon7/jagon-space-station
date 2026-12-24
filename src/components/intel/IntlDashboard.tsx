@@ -104,19 +104,66 @@ function GroupCard({ g }: { g: Group }) {
   );
 }
 
-type Opt = { cp: "C" | "P"; exp: string; k: number; vol: number; oi: number; last: number; prem: number; voi: number | null; side: string | null; dte: number | null; otm: number | null; why?: string[] };
-type OptTicker = { sym: string; spot: number | null; asof: string | null; final: boolean; callPrem: number; putPrem: number; callPremX?: number | null; putPremX?: number | null;
-  flags: Opt[]; totalFlags?: string[]; tw?: { group: string; members: string[] } | null };
+type Opt = { cp: "C" | "P"; exp: string; k: number; vol: number; oi: number; last: number; bid?: number | null; ask?: number | null; prem: number; voi: number | null; side: string | null; dte: number | null; otm: number | null; why?: string[] };
+type OptTicker = { sym: string; spot: number | null; asof: string | null; final: boolean; lastTrade?: string | null; callPrem: number; putPrem: number; callPremX?: number | null; putPremX?: number | null;
+  callPremBase?: number | null; putPremBase?: number | null; flags: Opt[]; top?: Opt[]; totalFlags?: string[]; tw?: { group: string; members: string[] } | null };
 type OptDoc = { asof: string; final: boolean; updatedAt: string; tickers: Record<string, OptTicker> };
 const usd = (v: number) => (v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : `$${(v / 1e6).toFixed(1)}M`);
 const moneyness = (o: number | null) => (o == null ? "—" : o > 0.5 ? `價外 ${o.toFixed(0)}%` : o < -0.5 ? `價內 ${(-o).toFixed(0)}%` : "價平");
+
+// 偏多／偏空判讀（只給網站顯示）：深度價內＝價格幾乎全是內含價值，多半是套利、提前履約或替代持股，不判方向；
+// 其他看主動方：主動買 Call、主動賣 Put 偏多；主動買 Put、主動賣 Call 偏空；成交在買賣價中間看不出。
+const intrinsic = (o: Opt, spot: number) => Math.max(0, o.cp === "C" ? spot - o.k : o.k - spot);
+const isDeepItm = (o: Opt, spot: number | null) => {
+  if (spot == null || !o.last) return false;
+  const iv = intrinsic(o, spot);
+  return iv > 0 && (o.last - iv <= o.last * 0.1 || (o.otm != null && o.otm <= -30));
+};
+function optView(o: Opt, spot: number | null): { lab: string; tone: string; why: string } {
+  if (spot == null) return { lab: "不知道", tone: "text-[#7c8aa0]", why: "沒有標的現價，算不出價內外。" };
+  if (isDeepItm(o, spot)) {
+    const tv = o.last - intrinsic(o, spot);
+    const iv = intrinsic(o, spot);
+    const body = tv > o.last * 0.1
+      ? `價內 ${Math.round(-(o.otm ?? 0))}%，成交價 ${o.last} 裡內含價值就有 ${iv.toFixed(2)}，漲跌幾乎跟股票一樣`
+      : tv > 0.005 ? `成交價 ${o.last} 幾乎都是內含價值（時間價值只剩 ${tv.toFixed(2)}）`
+      : `成交價 ${o.last} 沒有比收盤價算的內含價值 ${iv.toFixed(2)} 高，等於沒有時間價值（成交當下股價可能不同）`;
+    return { lab: "中性", tone: "text-[#a3adbd]", why: `深度價內：${body}，多半是套利、提前履約或用選擇權替代持股，看不出方向。` };
+  }
+  const side = o.side ?? "";
+  if (side === "買方") return o.cp === "C"
+    ? { lab: "偏多", tone: "text-[#f05252]", why: "成交靠近賣價：有人主動買買權，押股價漲。" }
+    : { lab: "偏空", tone: "text-[#22c55e]", why: "成交靠近賣價：有人主動買賣權，押跌或避險。" };
+  if (side === "賣方") return o.cp === "C"
+    ? { lab: "偏空", tone: "text-[#22c55e]", why: "成交靠近買價：有人主動賣買權，認為漲不上去（也可能是持股者收權利金）。" }
+    : { lab: "偏多", tone: "text-[#f05252]", why: "成交靠近買價：有人主動賣賣權，認為跌不下去。" };
+  return { lab: "看不出", tone: "text-[#7c8aa0]", why: "成交在買賣價中間，不知道是買方還是賣方主動。" };
+}
+// "LAST TRADE: $140.81 (AS OF DEC 23, 2026 4:00 PM ET)" → "12/23 美東 4:00 PM"
+const MON: Record<string, number> = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+const tradeTime = (s?: string | null) => {
+  const m = s?.match(/AS OF ([A-Z]{3}) (\d{1,2}), \d{4} (\d{1,2}:\d{2} [AP]M) ET/);
+  return m ? `${MON[m[1]] ?? "?"}/${m[2]} 美東 ${m[3]}` : null;
+};
+// 橘字「賣權（買權）總成交是 20 天平均幾倍」：扣掉前 10 大合約裡的深度價內單再算一次
+function adjTotal(t: OptTicker, x: string): string {
+  const cp = x.includes("賣權") ? "P" : x.includes("買權") ? "C" : null;
+  if (!cp) return "";
+  const tot = cp === "P" ? t.putPrem : t.callPrem;
+  const base = cp === "P" ? t.putPremBase : t.callPremBase;
+  const deep = (t.top ?? []).filter((o) => o.cp === cp && isDeepItm(o, t.spot)).reduce((a, o) => a + o.prem, 0);
+  if (!tot || deep / tot < 0.2) return "";
+  const rest = base ? `，扣掉後約 ${((tot - deep) / base).toFixed(1)} 倍` : "";
+  return `（其中至少 ${usd(deep)}、${Math.round((deep / tot) * 100)}% 是深度價內的單，看不出方向${rest}）`;
+}
 
 function OptionsFlow() {
   const { data } = useStaticJson<OptDoc>("intel/options_flow.json");
   if (!data || !Object.keys(data.tickers || {}).length) return null;
   const ts = Object.values(data.tickers).sort((a, b) => b.callPrem + b.putPrem - a.callPrem - a.putPrem);
-  const flags = ts.flatMap((t) => t.flags.map((f) => ({ ...f, sym: t.sym, tw: t.tw }))).sort((a, b) => b.prem - a.prem);
-  const totals = ts.flatMap((t) => (t.totalFlags ?? []).map((x) => ({ sym: t.sym, x })));
+  const flags = ts.flatMap((t) => t.flags.map((f) => ({ ...f, sym: t.sym, tw: t.tw, spot: t.spot, spotAt: tradeTime(t.lastTrade) }))).sort((a, b) => b.prem - a.prem);
+  const totals = ts.flatMap((t) => (t.totalFlags ?? []).map((x) => ({ sym: t.sym, x, t })));
+  const spotAt = tradeTime(ts.find((t) => t.lastTrade)?.lastTrade);
   return (
     <div className="mb-6 rounded-xl border border-[#243247] bg-[#0d1220] p-4 overflow-x-auto">
       <div className="text-sm font-semibold text-white">美股異常大額選擇權（台股相關美股）</div>
@@ -125,14 +172,29 @@ function OptionsFlow() {
         標記：新建倉大單（1,000 萬美元以上且量達未平倉 2 倍）、超大額（3,000 萬美元以上且量不低於未平倉）、長天期（1 年以上、500 萬美元以上）；一週內到期的不列。
         資料來源 Nasdaq 公開報價，沒有逐筆時間與買賣方；大單也可能是避險或價差組合的一腳。
       </p>
-      {totals.length > 0 && <div className="mb-3 text-xs text-[#f59e0b]">{totals.map((t) => `${t.sym}：${t.x}`).join("；")}</div>}
+      {totals.length > 0 && <div className="mb-3 text-xs text-[#f59e0b]">{totals.map((t) => `${t.sym}：${t.x}${adjTotal(t.t, t.x)}`).join("；")}</div>}
+      <p className="mb-2 text-[11px] leading-relaxed text-[#8b97ab]">
+        怎麼看偏多／偏空：主動買 Call、主動賣 Put＝<span className="text-[#f05252]">偏多</span>；主動買 Put、主動賣 Call＝<span className="text-[#22c55e]">偏空</span>；
+        成交在買賣價中間＝看不出；深度價內（價格幾乎全是內含價值，或價內 30% 以上）多半是套利或替代持股＝中性。這是推測，不是確定的方向；大單也可能是避險或價差組合的一腳。
+        現價＝標的股票{spotAt ? ` ${spotAt}` : ""}的最後成交價{data.final ? "（收盤）" : ""}。
+      </p>
+      {flags.length > 0 && (() => {
+        const c: Record<string, number> = {};
+        flags.slice(0, 20).forEach((f) => { const l = optView(f, f.spot).lab; c[l] = (c[l] ?? 0) + 1; });
+        const n = Math.min(20, flags.length);
+        const dirN = (c["偏多"] ?? 0) + (c["偏空"] ?? 0);
+        return <div className="mb-2 text-xs font-semibold text-white">今天這 {n} 筆的判讀：偏多 {c["偏多"] ?? 0}、偏空 {c["偏空"] ?? 0}、中性 {c["中性"] ?? 0}、看不出 {(c["看不出"] ?? 0) + (c["不知道"] ?? 0)}{dirN === 0 ? "，沒有看得出方向的大單。" : "。"}</div>;
+      })()}
       {flags.length ? (
         <table className="w-full text-xs mb-4">
-          <thead><tr className="text-[10px] text-[#7c8aa0] text-right"><th className="text-left font-normal py-1">合約</th><th className="font-normal">到期</th><th className="font-normal">成交金額</th><th className="font-normal">量／未平倉</th><th className="font-normal">價內外</th><th className="font-normal">主動</th><th className="text-left font-normal pl-3">標記・台股</th></tr></thead>
+          <thead><tr className="text-[10px] text-[#7c8aa0] text-right"><th className="text-left font-normal py-1">合約</th><th className="text-left font-normal pl-2">判讀</th><th className="font-normal">現價</th><th className="font-normal">到期</th><th className="font-normal">成交金額</th><th className="font-normal">量／未平倉</th><th className="font-normal">價內外</th><th className="font-normal">主動</th><th className="text-left font-normal pl-3">標記・台股</th></tr></thead>
           <tbody>{flags.slice(0, 20).map((f, i) => (
             <tr key={i} className="border-t border-[#243247]/60 text-right font-mono">
-              <td className={`text-left py-1 ${f.cp === "C" ? "text-[#f05252]" : "text-[#22c55e]"}`}>{f.sym} {f.cp === "C" ? "Call" : "Put"} {f.k}</td>
-              <td className="text-slate-400">{f.exp}</td>
+              <td className="text-left py-1 whitespace-nowrap text-slate-200">{f.sym} {f.cp === "C" ? "Call" : "Put"} {f.k}</td>
+              {(() => { const v = optView(f, f.spot); return (
+                <td className="text-left pl-2 font-sans min-w-[180px] max-w-[300px]"><span className={`font-semibold ${v.tone}`}>{v.lab}</span><span className="ml-1 text-[10px] text-[#7c8aa0]">{v.why}</span></td>); })()}
+              <td className="text-slate-300 whitespace-nowrap" title={f.spotAt ?? ""}>{f.spot ?? "不知道"}</td>
+              <td className="text-slate-400 whitespace-nowrap">{f.exp}</td>
               <td className="text-white">{usd(f.prem)}</td>
               <td className="text-slate-300">{f.vol.toLocaleString()}／{f.oi.toLocaleString()}</td>
               <td className="text-slate-400">{moneyness(f.otm)}</td>
@@ -144,9 +206,9 @@ function OptionsFlow() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         {ts.map((t) => (
           <div key={t.sym} className="rounded border border-[#243247] px-2 py-1.5 text-[11px] font-mono">
-            <div className="text-slate-200 font-sans">{t.sym}</div>
-            <div className="text-[#f05252]">C {usd(t.callPrem)}{t.callPremX ? <span className="text-[#7c8aa0]"> x{t.callPremX}</span> : null}</div>
-            <div className="text-[#22c55e]">P {usd(t.putPrem)}{t.putPremX ? <span className="text-[#7c8aa0]"> x{t.putPremX}</span> : null}</div>
+            <div className="text-slate-200 font-sans">{t.sym} <span className="font-mono text-[#8b97ab]">{t.spot ?? "—"}</span></div>
+            <div className="text-slate-300">買權 {usd(t.callPrem)}{t.callPremX ? <span className="text-[#7c8aa0]"> x{t.callPremX}</span> : null}</div>
+            <div className="text-slate-300">賣權 {usd(t.putPrem)}{t.putPremX ? <span className="text-[#7c8aa0]"> x{t.putPremX}</span> : null}</div>
           </div>))}
       </div>
     </div>
