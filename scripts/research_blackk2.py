@@ -33,6 +33,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+if sys.argv[1:] == ["m1"]:       # 1 分 K 那段不用日線（日線只有 Actions 有）
+    import research_px as _px  # noqa: E402
+    _px.load = dict
 import research_newstrat_lib as N  # noqa: E402
 import research_phenomena as PH  # noqa: E402
 from bt import Result, costs  # noqa: E402
@@ -433,6 +436,110 @@ def need():
     print("訊號數、已有 1 分 K：", cnt, "還要抓", len(todo), flush=True)
 
 
+# ------------------------------------------------------------------ 1 分 K（本機可跑，不需要日線）
+M1_CUT = "2025-01-01"
+
+
+def m1_rows(sets_=None):
+    """讀 signals.json.gz＋intraday_1m → {組: [(訊號列, 對齊日線開盤後的 [分, 開, 高, 低, 收, 量])]}、{組: 訊號總數}"""
+    sg = json.loads(gzip.decompress((OUTD / "signals.json.gz").read_bytes()))
+    want = {f"{r[0]}|{r[1]}" for rows in sg.values() for r in rows}
+    M = {}
+    for f in sorted(glob.glob(str(P.DATA / "research" / "intraday_1m" / "*.json.gz"))):
+        for k, v in json.loads(gzip.decompress(Path(f).read_bytes())).items():
+            if k in want and v and v[1] and v[1][0][0] <= 5:
+                M[k] = v[1]
+    out = {}
+    for k, rows in sg.items():
+        o = []
+        for r in rows:
+            bars = M.get(f"{r[0]}|{r[1]}")
+            if bars is None or bars[0][0] != 0:
+                continue
+            q = r[3] / (1 + bars[0][1] / 10000)          # 1 分 K 第一根開盤對齊日線開盤
+            a = np.array(bars, float)
+            a[:, 1:5] = q * (1 + a[:, 1:5] / 10000)
+            o.append((r, a))
+        out[k] = o
+    return out, {k: len(v) for k, v in sg.items()}, sg
+
+
+def m1_ret(r, a, m, stop=STOP, side_stop="prev", exit_m=None):
+    """第 m 分那根 1 分 K 開盤放空；停損碰到就用停損價；exit_m：那根開盤回補，None＝日線收盤。回傳 (毛報酬, 停損否) 或 None"""
+    ref, c1 = r[2], r[6]
+    i = int(np.searchsorted(a[:, 0], m))
+    if i >= len(a) or a[i, 0] > m + 2:
+        return None
+    ent = r[3] if m == 0 else a[i, 1]
+    sp = ref * (1 + stop) if side_stop == "prev" else ent * (1 + stop)
+    if side_stop == "prev" and ((i and a[:i, 2].max() >= sp) or ent >= sp):
+        return None
+    z = len(a) if exit_m is None else int(np.searchsorted(a[:, 0], exit_m))
+    if z <= i:
+        return None
+    if a[i:z, 2].max() >= sp:
+        return -(sp / ent - 1), True
+    ex = c1 if exit_m is None or z >= len(a) else a[z, 1]
+    return -(ex / ent - 1), False
+
+
+def m1_port(rows, days, m, cost_mult=1.0, slip=0.0, top=10, keep=None, **kw):
+    cst = costs.cost("stock_daytrade", cost_mult) + slip
+    pnl, tr = {d: 0.0 for d in days}, []
+    for r, a in rows:
+        if keep and not keep(r, a):
+            continue
+        x = m1_ret(r, a, m, **kw)
+        if x is None:
+            continue
+        pnl[r[0]] += (x[0] - cst) / top
+        tr.append({"in": r[0], "out": r[0], "ret": x[0] - cst, "hold": 0, "code": r[1], "side": "空", "why": "停損" if x[1] else "收盤"})
+    return Result(pnl=pnl, capital=1.0, trades=tr)
+
+
+def m1_summ(res, label):
+    f = V.metrics(res) or {}
+    t = f.get("trades") or {}
+    pr = {n: V.metrics(res, a, z) or {} for n, a, z in (("2020-22", "2020-01-01", "2022-12-31"), ("2023-24", "2023-01-01", "2024-12-31"), ("2025+", M1_CUT, None))}
+    x = {"label": label, "sharpe": f.get("sharpe"), "ann": f.get("perYearPct"), "mdd": f.get("mdd"), "mddDays": f.get("mddDays"), "n": t.get("n"),
+         "avg": t.get("avg"), "med": t.get("med"), "win": t.get("win"), "stop%": float(np.mean([y["why"] == "停損" for y in res.trades]) * 100) if res.trades else None,
+         "yearly": f.get("yearly"), "parts": {k: [v.get("sharpe"), (v.get("trades") or {}).get("avg")] for k, v in pr.items()}}
+    g = lambda v: float("nan") if v is None else v  # noqa: E731
+    print(f"{label:40s} 夏普 {g(x['sharpe']):5.2f} 年 {g(x['ann']):+6.1f}% DD {g(x['mdd']):6.1f}% 每筆 {g(x['avg']):+.3f}% 勝 {g(x['win']):.0f}% n {x['n']} 停損 {g(x['stop%']):.0f}% | "
+          + "  ".join(f"{k} {g(v[0]):.2f}／{g(v[1]):+.3f}%" for k, v in x["parts"].items()), flush=True)
+    return x
+
+
+def m1():
+    R, tot, sg = m1_rows()
+    days = sorted({r[0] for rows in sg.values() for r in rows})
+    X = {"days": [days[0], days[-1], len(days)], "coverage": {k: [len(R[k]), tot[k]] for k in R}, "res": {}}
+    print(X["coverage"], flush=True)
+    add = lambda k, lab, **kw: X["res"].__setitem__(f"{k}｜{lab}", m1_summ(m1_port(R[k], days, **kw), f"{k}｜{lab}"))  # noqa: E731
+    for k in R:
+        for m in (0, 1, 2, 3, 4, 5, 10, 15, 20, 30, 45, 60):
+            add(k, f"09:{m:02d} 放空" if m < 60 else "10:00 放空", m=m)
+        # 沒有 1 分 K 的訊號是不是比較好／差（用日線開盤價報酬比，已扣成本）
+        cov = {(r[0], r[1]) for r, _ in R[k]}
+        X["res"][f"{k}｜日線口徑：有／沒有 1 分 K 的每筆%"] = v = [float(np.mean([r[13] for r in sg[k] if ((r[0], r[1]) in cov) == z] or [np.nan]) * 100) for z in (True, False)]
+        print(k, "日線開盤口徑每筆：有 1 分 K", v[0], "沒有", v[1], flush=True)
+        for ex, lab in ((30, "09:30"), (60, "10:00"), (120, "11:00"), (180, "12:00"), (240, "13:00"), (260, "13:20")):
+            add(k, f"09:05 放空、{lab} 回補", m=5, exit_m=ex)
+        for sp in (0.02, 0.03, 0.05):
+            add(k, f"09:05 放空、停損 進場 +{sp:.0%}", m=5, stop=sp, side_stop="open")
+        add(k, "09:05 放空、不停損", m=5, stop=9.0)
+        add(k, "09:05 放空、成本加倍", m=5, cost_mult=2.0)
+        for q in (0.001, 0.002):
+            add(k, f"09:05 放空、滑價多 {q:.1%}", m=5, slip=q)
+        # 開盤 5 分鐘自己的走勢（09:05 前收完的 K 棒）
+        e = lambda r, a: a[a[:, 0] < 5][-1, 4] / r[3] - 1  # noqa: E731
+        for lab, f in (("前 5 分鐘漲 > 0.5%", lambda r, a: e(r, a) > .005), ("前 5 分鐘 ±0.5%", lambda r, a: abs(e(r, a)) <= .005), ("前 5 分鐘跌 > 0.5%", lambda r, a: e(r, a) < -.005),
+                       ("T 日加權漲 < 1%", lambda r, a: r[11] is not None and r[11] < .01), ("T 日加權收跌", lambda r, a: r[11] is not None and r[11] < 0),
+                       ("成交 ≥ 5 億", lambda r, a: r[8] >= 5), ("當沖比 ≥ 50%", lambda r, a: (r[9] or 0) >= .5), ("T 日沒漲停", lambda r, a: not r[12])):
+            add(k, "09:05 放空、" + lab, m=5, keep=f)
+    (OUTD / "m1.json").write_text(json.dumps(X, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+
+
 if __name__ == "__main__":
     for a in sys.argv[1:]:
-        {"scan": scan, "need": need}[a]()
+        {"scan": scan, "need": need, "m1": m1}[a]()
