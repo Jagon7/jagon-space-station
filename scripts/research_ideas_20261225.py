@@ -142,7 +142,10 @@ def run_dt(p, cost_mult=1.0, seed=None, flt=("lowq", "shortable"), stop=("prev",
     S = ev_dt(p["cut"], p["rise"], short)
     for f in flt:
         S = S & cond(f, "dt")
-    return N.dt_sim(N.prev(S), N.prev(score(rank)), "short", cost_mult=cost_mult, stop=stop, top=p["top"], start=DT.start, seed=seed)
+    r = N.dt_sim(N.prev(S), N.prev(score(rank)), "short", cost_mult=cost_mult, stop=stop, top=p["top"], start=DT.start, seed=seed)
+    for x in r.trades:
+        x["side"] = "空"
+    return r
 
 
 def run_sw(p, cost_mult=1.0, seed=None, flt=("val2_10",), stop=None, short="up", rank="val"):
