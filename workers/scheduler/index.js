@@ -54,6 +54,7 @@ const PLAN = [
   ["22:00", WD, "dt-evening.yml"],
   ["22:20", ALL, "dt-evening.yml"],      // 備援：當沖資料晚到
   ["21:10", WD, "grouprb-paper.yml"],     // 類股反彈紙上追蹤（只記錄，2026-12-24 起）
+  ["19:05", WD, "momo-rotation.yml", { early: "true" }],   // 早版：量價齊揚＋創新高動能（收盤行情到齊才跑；20:50 不重發）
   ["20:50", WD, "momo-rotation.yml"],    // 動能輪動（試行）：週二週檢查＋到期／補股才推 Telegram
   ["22:25", WD, "momo-rotation.yml"],    // 備援：收盤資料晚到
   ["19:55", [0], "week-events.yml"],     // 週日：本週／下週重點大事

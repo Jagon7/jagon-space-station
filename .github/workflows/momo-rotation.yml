@@ -6,12 +6,18 @@ name: Momentum Rotation Trial
 # 雙動能試行 2026-12-12 使用者取消（dual_momentum_live.py 不再排程，研究報告保留）。
 # 由 Cloudflare 排程平日 20:50、22:25（備援）觸發；已處理過的日期不會重算。
 # 另跑「處置中下跌・出關前 3 天做多」紙上追蹤（disprule_paper.py，2026-12-23 起；只記錄、不推播）。
+# 2026-12-24 起 19:00 另跑早版（early=true）：只跑量價齊揚（推觀察名單）＋創新高動能掃描與推播，20:50 再跑時量價齊揚已處理過、新高已推過不會重發
+#（12/22～12/24 比對：18:23 的收盤行情跟最終版檔數、價、量全一樣；12/24 18:45 試跑的兩份名單跟 20:50／22:00 正式版一致）。
 # 同一個 workflow 也跑「大型低當沖比新高」試行（nh_lowdt_live.py，2026-12-17 起；當沖資料 22:00 前還沒到就等備援那次）。
 on:
   workflow_dispatch:
     inputs:
       dry_run:
         description: '只印出字卡，不推播、不存檔'
+        type: boolean
+        default: false
+      early:
+        description: '19:00 早版：只跑量價齊揚＋創新高（收盤行情 18:15 到齊後就能算；動能輪動、大型低當沖比新高、處置紙上照 20:50）'
         type: boolean
         default: false
 
@@ -34,6 +40,22 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install requests
+      - name: Early gate (19:00 早版：今天收盤行情要已到齊，否則交給 20:50)
+        id: gate
+        if: ${{ inputs.early }}
+        run: |
+          D=$(TZ=Asia/Taipei date +%F)
+          python3 - "$D" <<'PY'
+          import json, os, sys
+          d = sys.argv[1]
+          try:
+              doc = json.load(open(f"data/daily/{d}.json", encoding="utf-8"))
+          except (OSError, ValueError):
+              doc = {}
+          ok = doc.get("date") == d and not doc.get("partial") and len(doc.get("q") or {}) >= 2000
+          print(f"{d} 收盤行情 {'到齊' if ok else '還沒到齊'}（{len(doc.get('q') or {})} 檔、partial={doc.get('partial')}）")
+          open(os.environ["GITHUB_OUTPUT"], "a").write(f"ok={'1' if ok else '0'}\n")
+          PY
       - name: Restore momentum price cache
         uses: actions/cache/restore@v4
         with:
@@ -53,22 +75,24 @@ jobs:
           echo "快取缺 $(echo "$M" | tr ',' '\n' | grep -c .) 檔"
           [ -n "$M" ] && YAHOO_CODES="$M" YAHOO_PERIOD1=$(date -d '2 years ago' +%s) python3 -u scripts/fetch_yahoo_adj.py || true
       - name: OTC index
+        if: ${{ !inputs.early }}
         run: python3 -u scripts/fetch_otc_index.py
         continue-on-error: true
       - name: Momentum rotation trial
+        if: ${{ !inputs.early }}
         run: TZ=Asia/Taipei python3 -u scripts/momo_rotation_live.py ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Large-cap low day-trade new high trial (大型低當沖比新高，試行)
-        if: always()
+        if: always() && !inputs.early
         run: TZ=Asia/Taipei python3 -u scripts/nh_lowdt_live.py ${{ inputs.dry_run && '--dry-run' || '' }}
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Climb (量價齊揚) evening — paper fills, exits, tomorrow's watch list → Telegram
-        if: always()
+        if: always() && (!inputs.early || steps.gate.outputs.ok == '1')
         run: |   # dry_run：先印今晚的名單（不推播、不存檔），再核對研究名單
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             TZ=Asia/Taipei python3 -u scripts/climb_live.py --dry-run
@@ -80,8 +104,19 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: New-high momentum scan + alert (創新高動能；早版跑，22:00 active-cost 會再掃一次、已推過不重發)
+        if: ${{ inputs.early && !inputs.dry_run && steps.gate.outputs.ok == '1' }}
+        run: |
+          TZ=Asia/Taipei python3 -u scripts/scan_new_high.py
+          TZ=Asia/Taipei python3 scripts/notify.py --new-high-alert
+        continue-on-error: true
+        env:
+          JSS_DATA_DIR: ./data
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Disposal-decline paper tracking (處置中下跌，只紙上記錄、不推播)
-        if: always()
+        if: always() && !inputs.early
         run: TZ=Asia/Taipei python3 -u scripts/disprule_paper.py ${{ inputs.dry_run && '--dry-run' || '' }}
         continue-on-error: true
       - name: Save momentum price cache
@@ -99,6 +134,7 @@ jobs:
           [ -e data/strategy/nh_lowdt_live.json ] && git add data/strategy/nh_lowdt_live.json
           [ -e data/strategy/disprule_paper.json ] && git add data/strategy/disprule_paper.json
           [ -e data/strategy/climb_live.json ] && git add data/strategy/climb_live.json
+          [ -e data/strategy/new_high.json ] && git add data/strategy/new_high.json data/notify/
           git diff --staged --quiet && exit 0
           git commit -m "strategy: momentum rotation / nh_lowdt trial update"
           for i in 1 2 3 4 5; do
