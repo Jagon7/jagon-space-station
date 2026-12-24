@@ -27,13 +27,14 @@ import bisect
 import glob
 import gzip
 import json
+import os
 import sys
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-if sys.argv[1:] == ["m1"]:       # 1 分 K 那段不用日線（日線只有 Actions 有）
+if sys.argv[1:] and set(sys.argv[1:]) <= {"m1", "fig"}:       # 1 分 K 那段不用日線（日線只有 Actions 有）
     import research_px as _px  # noqa: E402
     _px.load = dict
 import research_newstrat_lib as N  # noqa: E402
@@ -103,11 +104,12 @@ def amp(kind, win):
     v = {"black": np.where(x < 0, -x, 0.0), "red": np.where(x > 0, x, 0.0), "abs": np.abs(x), "sum": np.where(x < 0, -x, 0.0),
          "freq": (x < 0).astype(float)}[kind]
     v = np.where(np.isfinite(x), v, np.nan)
-    s = P.rmean(v, win) * win
+    mp = int(win * 0.9)     # 個別缺日（停牌、Yahoo 那天整批缺）不能讓之後 win 天都沒訊號（第一次跑 2025-08～10 整段空白，就是這個錯）
+    s = P.rmean(v, win, mp) * win
     if kind in ("abs", "sum", "freq"):
         return s / win
     k = np.where(np.isfinite(x), ((x < 0) if kind == "black" else (x > 0)).astype(float), np.nan)
-    return s / np.maximum(P.rmean(k, win) * win, 1)
+    return s / np.maximum(P.rmean(k, win, mp) * win, 1)
 
 
 @memo
@@ -282,6 +284,11 @@ def pool_mean(R):
 def scan():
     X = {"資料": N.data_check_px(), "period": [START, G["days"][-1]]}
     print(X["資料"], flush=True)
+    n_ = np.sum(np.isfinite(G["C"]), axis=1)
+    X["缺資料的日子（檔數 < 前後中位一半）"] = [[G["days"][t], int(n_[t])] for t in range(20, len(n_)) if n_[t] < np.median(n_[t - 20:t]) / 2 and G["days"][t] >= "2014"]
+    t0 = bisect.bisect_left(G["days"], START)
+    X["正式版沒有訊號的日子數"] = {k: int((~trade_mask(k, DEF[k])[0][t0:].any(axis=1)).sum()) for k in "AB"}
+    print("缺資料的日子", X["缺資料的日子（檔數 < 前後中位一半）"], "沒訊號的日子", X["正式版沒有訊號的日子數"], flush=True)
     R0, _ = gross(None, "short")
     bm, pm = pool_mean(R0)
     ev = {"全股池（成交 > 5000 萬）": dayt(R0, pm)}
@@ -440,9 +447,13 @@ def need():
 M1_CUT = "2025-01-01"
 
 
-def m1_rows(sets_=None):
+M1_START = "2020-06-01"   # 永豐流量用完，2020-03～05 沒抓齊（剩下的偏熱門股）→ 1 分 K 結果從 2020-06 起算
+
+
+def m1_rows():
     """讀 signals.json.gz＋intraday_1m → {組: [(訊號列, 對齊日線開盤後的 [分, 開, 高, 低, 收, 量])]}、{組: 訊號總數}"""
     sg = json.loads(gzip.decompress((OUTD / "signals.json.gz").read_bytes()))
+    sg = {k: [r for r in rows if r[0] >= M1_START] for k, rows in sg.items()}
     want = {f"{r[0]}|{r[1]}" for rows in sg.values() for r in rows}
     M = {}
     for f in sorted(glob.glob(str(P.DATA / "research" / "intraday_1m" / "*.json.gz"))):
@@ -464,7 +475,7 @@ def m1_rows(sets_=None):
     return out, {k: len(v) for k, v in sg.items()}, sg
 
 
-def m1_ret(r, a, m, stop=STOP, side_stop="prev", exit_m=None):
+def m1_ret(r, a, m, stop=STOP, side_stop="prev", exit_m=None, fill="stop"):
     """第 m 分那根 1 分 K 開盤放空；停損碰到就用停損價；exit_m：那根開盤回補，None＝日線收盤。回傳 (毛報酬, 停損否) 或 None"""
     ref, c1 = r[2], r[6]
     i = int(np.searchsorted(a[:, 0], m))
@@ -477,8 +488,10 @@ def m1_ret(r, a, m, stop=STOP, side_stop="prev", exit_m=None):
     z = len(a) if exit_m is None else int(np.searchsorted(a[:, 0], exit_m))
     if z <= i:
         return None
-    if a[i:z, 2].max() >= sp:
-        return -(sp / ent - 1), True
+    q = np.flatnonzero(a[i:z, 2] >= sp)
+    if len(q):      # 停損成交：觸價；那根 K 棒一開就超過 → 用開盤；fill="high"：最差情況，成交在那根的最高價
+        j = i + int(q[0])
+        return -((a[j, 2] if fill == "high" else max(sp, a[j, 1] if j > i else sp)) / ent - 1), True
     ex = c1 if exit_m is None or z >= len(a) else a[z, 1]
     return -(ex / ent - 1), False
 
@@ -510,34 +523,146 @@ def m1_summ(res, label):
     return x
 
 
+def _m1_one(k):
+    R, sg, days = _C["m1"]
+    R, sg, res = R[k], sg[k], {}
+    add = lambda lab, **kw: res.__setitem__(f"{k}｜{lab}", m1_summ(m1_port(R, days, **kw), f"{k}｜{lab}"))  # noqa: E731
+    for m in (0, 1, 2, 3, 4, 5, 10, 15, 20, 30, 45, 60):
+        add(f"09:{m:02d} 放空" if m < 60 else "10:00 放空", m=m)
+    # 沒有 1 分 K 的訊號是不是比較好／差（日線開盤價口徑，已扣成本）
+    cov = {(r[0], r[1]) for r, _ in R}
+    res[f"{k}｜日線口徑：有／沒有 1 分 K 的每筆%"] = [float(np.mean([r[13] for r in sg if ((r[0], r[1]) in cov) == z] or [np.nan]) * 100) for z in (True, False)]
+    for ex, lab in ((30, "09:30"), (60, "10:00"), (120, "11:00"), (180, "12:00"), (240, "13:00"), (260, "13:20")):
+        add(f"09:05 放空、{lab} 回補", m=5, exit_m=ex)
+    for sp in (0.02, 0.03, 0.05):
+        add(f"09:05 放空、停損 進場 +{sp:.0%}", m=5, stop=sp, side_stop="open")
+    add("09:05 放空、不停損", m=5, stop=9.0)
+    add("09:05 放空、成本加倍", m=5, cost_mult=2.0)
+    add("09:05 放空、毛（不扣成本）", m=5, cost_mult=0.0)
+    for q in (0.001, 0.002):
+        add(f"09:05 放空、滑價多 {q:.1%}", m=5, slip=q)
+    # 開盤 5 分鐘自己的走勢（09:05 前收完的 K 棒）
+    e = lambda r, a: a[a[:, 0] < 5][-1, 4] / r[3] - 1  # noqa: E731
+    g = lambda r: r[3] / r[2] - 1  # noqa: E731
+    for lab, f in (("前 5 分鐘漲 > 0.5%", lambda r, a: e(r, a) > .005), ("前 5 分鐘 ±0.5%", lambda r, a: abs(e(r, a)) <= .005), ("前 5 分鐘跌 > 0.5%", lambda r, a: e(r, a) < -.005),
+                   ("T 日加權漲 < 1%", lambda r, a: r[11] is not None and r[11] < .01), ("T 日加權收跌", lambda r, a: r[11] is not None and r[11] < 0),
+                   ("成交 ≥ 5 億", lambda r, a: r[8] >= 5), ("當沖比 ≥ 50%", lambda r, a: (r[9] or 0) >= .5), ("T 日沒漲停", lambda r, a: not r[12]),
+                   ("開高 0～3%", lambda r, a: 0 < g(r) < .03), ("Z > 2", lambda r, a: r[7] > 2)):
+        add("09:05 放空、" + lab, m=5, keep=f)
+    add("09:05 放空、停損成交在那分鐘最高價", m=5, fill="high")
+    tw = {x[0]: x[4] for x in json.loads((P.DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"] if x[4]}
+    ds = sorted(tw)
+    chg = {d: tw[d] / tw[q] - 1 for q, d in zip(ds, ds[1:])}
+    base = m1_port(R, days, m=5)
+    for lab, f in (("當天加權漲 ≥ 1%", lambda c: c >= .01), ("當天加權漲 0～1%", lambda c: 0 <= c < .01), ("當天加權跌 0～1%", lambda c: -.01 < c < 0), ("當天加權跌 ≥ 1%", lambda c: c <= -.01)):
+        x = [base.pnl[d] * 100 for d in days if d in chg and f(chg[d])]
+        res[f"{k}｜09:05 放空、{lab}：天數／每天平均佔本金%"] = [len(x), float(np.mean(x))]
+    q = [(base.pnl[d], chg[d]) for d in days if d in chg]
+    res[f"{k}｜每日損益和加權漲跌相關"] = float(np.corrcoef(*zip(*q))[0, 1])
+    pr = np.array([r[3] for r in sg])
+    res[f"{k}｜一張 ≤ 10 萬／30 萬／50 萬／100 萬的占比%"] = [float((pr <= x).mean() * 100) for x in (100, 300, 500, 1000)]
+    res[f"{k}｜最差 5 天佔本金%"] = [[d, round(v * 100, 1)] for d, v in sorted(base.pnl.items(), key=lambda x: x[1])[:5]]
+    res[f"{k}｜最差／最好／最近各幾筆"] = [[t["in"], t["code"], round(t["ret"] * 100, 2), t["why"]] for t in
+                                (lambda z: z[:3] + z[len(z) // 2:len(z) // 2 + 2] + z[-3:])(sorted(base.trades, key=lambda t: t["ret"])) + sorted(base.trades, key=lambda t: t["in"])[-5:]]
+    # 09:05 時的成交量能放多少：每檔 10 萬、100 萬占 09:01～09:05 成交金額的比例
+    v = np.array([(a[(a[:, 0] >= 1) & (a[:, 0] <= 5)][:, 4] * a[(a[:, 0] >= 1) & (a[:, 0] <= 5)][:, 5]).sum() * 1000 for _, a in R])
+    res[f"{k}｜09:01～09:05 成交金額（萬）p10／p25／p50"] = [float(x) / 1e4 for x in np.percentile(v, (10, 25, 50))]
+    res[f"{k}｜開盤前就到停損或 09:05 前先到停損而沒做"] = int(sum(m1_ret(r, a, 5) is None for r, a in R))
+    ls = [m1_ret(r, a, 5) for r, a in R]
+    lk = [(r, a) for (r, a), x in zip(R, ls) if x and x[1] and r[6] >= r[2] * 1.095]
+    res[f"{k}｜停損後收在漲停附近（買不到的風險）筆數"] = [len(lk), sum(bool(x) and x[1] for x in ls)]
+    return res
+
+
 def m1():
+    from multiprocessing import get_context
     R, tot, sg = m1_rows()
     days = sorted({r[0] for rows in sg.values() for r in rows})
+    _C["m1"] = (R, sg, days)
     X = {"days": [days[0], days[-1], len(days)], "coverage": {k: [len(R[k]), tot[k]] for k in R}, "res": {}}
-    print(X["coverage"], flush=True)
-    add = lambda k, lab, **kw: X["res"].__setitem__(f"{k}｜{lab}", m1_summ(m1_port(R[k], days, **kw), f"{k}｜{lab}"))  # noqa: E731
-    for k in R:
-        for m in (0, 1, 2, 3, 4, 5, 10, 15, 20, 30, 45, 60):
-            add(k, f"09:{m:02d} 放空" if m < 60 else "10:00 放空", m=m)
-        # 沒有 1 分 K 的訊號是不是比較好／差（用日線開盤價報酬比，已扣成本）
-        cov = {(r[0], r[1]) for r, _ in R[k]}
-        X["res"][f"{k}｜日線口徑：有／沒有 1 分 K 的每筆%"] = v = [float(np.mean([r[13] for r in sg[k] if ((r[0], r[1]) in cov) == z] or [np.nan]) * 100) for z in (True, False)]
-        print(k, "日線開盤口徑每筆：有 1 分 K", v[0], "沒有", v[1], flush=True)
-        for ex, lab in ((30, "09:30"), (60, "10:00"), (120, "11:00"), (180, "12:00"), (240, "13:00"), (260, "13:20")):
-            add(k, f"09:05 放空、{lab} 回補", m=5, exit_m=ex)
-        for sp in (0.02, 0.03, 0.05):
-            add(k, f"09:05 放空、停損 進場 +{sp:.0%}", m=5, stop=sp, side_stop="open")
-        add(k, "09:05 放空、不停損", m=5, stop=9.0)
-        add(k, "09:05 放空、成本加倍", m=5, cost_mult=2.0)
-        for q in (0.001, 0.002):
-            add(k, f"09:05 放空、滑價多 {q:.1%}", m=5, slip=q)
-        # 開盤 5 分鐘自己的走勢（09:05 前收完的 K 棒）
-        e = lambda r, a: a[a[:, 0] < 5][-1, 4] / r[3] - 1  # noqa: E731
-        for lab, f in (("前 5 分鐘漲 > 0.5%", lambda r, a: e(r, a) > .005), ("前 5 分鐘 ±0.5%", lambda r, a: abs(e(r, a)) <= .005), ("前 5 分鐘跌 > 0.5%", lambda r, a: e(r, a) < -.005),
-                       ("T 日加權漲 < 1%", lambda r, a: r[11] is not None and r[11] < .01), ("T 日加權收跌", lambda r, a: r[11] is not None and r[11] < 0),
-                       ("成交 ≥ 5 億", lambda r, a: r[8] >= 5), ("當沖比 ≥ 50%", lambda r, a: (r[9] or 0) >= .5), ("T 日沒漲停", lambda r, a: not r[12])):
-            add(k, "09:05 放空、" + lab, m=5, keep=f)
+    print(X["days"], X["coverage"], flush=True)
+    with get_context("fork").Pool(min(4, os.cpu_count() or 1)) as p:
+        for r in p.map(_m1_one, list(R), chunksize=1):
+            X["res"].update(r)
+    for k, v in X["res"].items():
+        if not isinstance(v, dict):
+            print(k, v)
     (OUTD / "m1.json").write_text(json.dumps(X, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+
+
+# ------------------------------------------------------------------ 09:05 版的圖、逐筆、集中度（本機可跑）
+def fig():
+    import csv
+    import datetime as dt
+    from collections import Counter, defaultdict
+    R, _, sg = m1_rows()
+    days = sorted({r[0] for rows in sg.values() for r in rows})
+    names = report._names()
+    ports = {k: m1_port(R[k], days, m=5) for k in "AB"}
+    slip = {k: m1_port(R[k], days, m=5, slip=0.002) for k in "AB"}
+    ind = {}
+    for v in json.loads((P.DATA / "industry" / "moneydj.json").read_text(encoding="utf-8"))["industries"].values():
+        for lf in v["leaves"].values():
+            for c in lf["codes"]:
+                ind.setdefault(c, v["name"])
+    X = {}
+    for k, res in ports.items():
+        by = defaultdict(list)
+        for t in res.trades:
+            by[t["in"]].append(ind.get(t["code"], "不知道"))
+        full = [Counter(v).most_common(1)[0][1] / len(v) for v in by.values() if len(v) >= 5]
+        v = np.array([res.pnl[d] for d in days])
+        run_, worst = 0, 0
+        for x in v:
+            run_ = run_ + 1 if x < 0 else 0
+            worst = max(worst, run_)
+        mon = defaultdict(float)
+        for d in days:
+            mon[d[:7]] += res.pnl[d]
+        X[k] = {"每天筆數": len(res.trades) / len(days), "最大產業平均占比%": float(np.mean(full) * 100), "一半以上同產業的日子%": float(np.mean(np.array(full) > .5) * 100),
+                "賺錢天數%": float((v > 0).mean() * 100), "最長連虧天數": worst, "賺錢月份%": float(np.mean([x > 0 for x in mon.values()]) * 100), "最差月份": min(mon.items(), key=lambda x: x[1]),
+                "單筆虧超過 8%": sum(t["ret"] < -.08 for t in res.trades), "A、B 每日損益相關": float(np.corrcoef(v, [ports["B" if k == "A" else "A"].pnl[d] for d in days])[0, 1])}
+        rd = P.DATA / "research" / "reports"
+        with open(rd / f"{IDS[k]}_0905_trades.csv", "w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["日期", "代號", "名稱", "方向", "進場", "報酬%（扣成本）", "出場"])
+            for t in res.trades:
+                w.writerow([t["in"], t["code"], names.get(t["code"], ""), "空", "09:05", round(t["ret"] * 100, 2), "停損 昨收+7.5%" if t["why"] == "停損" else "收盤回補"])
+    (OUTD / "m1_extra.json").write_text(json.dumps(X, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+    print(json.dumps(X, ensure_ascii=False, indent=1, default=float))
+    plt = report.plt_setup()
+    if plt is None:
+        return
+    D = [dt.date.fromisoformat(d) for d in days]
+    tw = report._bench_tw()
+    last, tws = None, []
+    for d in days:
+        last = tw.get(d) or last
+        tws.append(last)
+    F_, ax = plt.subplots(3, 1, figsize=(11, 11), gridspec_kw={"height_ratios": [3, 1.6, 1.7]})
+    col = {"A": "#1f6feb", "B": "#e36209"}
+    lab = {"A": "1 股性黑K", "B": "2 弱勢股急漲"}
+    ys = sorted({d[:4] for d in days})
+    for i, k in enumerate("AB"):
+        c = np.cumsum([ports[k].pnl[d] for d in days]) * 100
+        ax[0].plot(D, c, color=col[k], lw=1.7, label=f"{lab[k]}（09:05 放空）")
+        ax[0].plot(D, np.cumsum([slip[k].pnl[d] for d in days]) * 100, color=col[k], lw=1, ls="--", alpha=.8, label=f"{lab[k]}，每筆再多付 0.2% 滑價")
+        ax[1].plot(D, c - np.maximum.accumulate(np.maximum(c, 0)), color=col[k], lw=1.1, label=lab[k])
+        yv = [sum(ports[k].pnl[d] for d in days if d[:4] == y) * 100 for y in ys]
+        b_ = ax[2].bar(np.arange(len(ys)) + (i - .5) * .38, yv, .36, color=col[k], label=lab[k])
+        ax[2].bar_label(b_, [f"{x:+.0f}" for x in yv], fontsize=8)
+    ax[0].plot(D, (np.array(tws) / tws[0] - 1) * 100, color="#8b949e", lw=1, label="加權指數（不含息，買進抱著）")
+    ax[0].set_title("兩個隔日黑K策略，09:05 放空、收盤回補：累積損益（佔本金 %，不複利，已扣成本 0.23%）")
+    ax[1].set_title("回撤（從累積高點回落，佔本金 %）")
+    ax[2].set_title("逐年損益（佔本金 %；2020 從 6 月起、2026 到 12-17）")
+    ax[2].set_xticks(range(len(ys)), ys)
+    ax[2].axhline(0, color="#57606a", lw=.8)
+    ax[2].margins(y=.15)
+    for q in ax:
+        q.grid(alpha=.3)
+        q.legend(fontsize=9)
+    F_.tight_layout()
+    F_.savefig(report.DOCS / "img" / "blackk2_0905.png", dpi=130)
 
 
 # ------------------------------------------------------------------ 八步驗證與報告
@@ -567,9 +692,45 @@ def spec(k):
         live="未上線（研究）", script="scripts/research_blackk2.py sop", notes=["使用者 2026-12-24 給的公式；公式怎麼來的不知道，可能看過同一段歷史"])
 
 
+def opts(k, sc, m1r):
+    """10 個優化點：數字全部從 scan.json（開盤價空，2014-07 起）、m1.json（09:05 空，2020-06 起）帶出來"""
+    a = lambda q: sc[f"{k}｜{q}"]  # noqa: E731
+    d = lambda q: "夏普 {:.2f}（2019 前 {}／2020 後 {:.2f}）、每筆 {:+.2f}%".format(  # noqa: E731
+        a(q)["sharpe"], "—" if a(q)["is"] is None else f"{a(q)['is']:.2f}", a(q)["oos"], a(q)["avg"])
+    m = lambda q: (lambda v: f"夏普 {v['sharpe']:.2f}、每筆 {v['avg']:+.2f}%、回撤 {v['mdd']:.0f}%")(m1r[f"{k}｜{q}"])  # noqa: E731
+    j = lambda f, qs: "；".join(f"{lab} {f(q)}" for lab, q in qs)  # noqa: E731
+    wins = ("20", "40", "120") if k == "A" else ("10", "40", "60")
+    return [
+        ("放空時間（1 分 K）", j(m, [(q, q + " 放空") for q in ("09:00", "09:01", "09:03", "09:05", "09:10", "09:20", "09:30", "10:00")])),
+        ("回補時間（09:05 空）", j(m, [(q, f"09:05 放空、{q} 回補") for q in ("10:00", "11:00", "12:00", "13:00", "13:20")]) + f"；收盤 {m('09:05 放空')}"),
+        ("停損（09:05 空）", j(m, [("進場 " + q, f"09:05 放空、停損 進場 {q}") for q in ("+2%", "+3%", "+5%")]) + f"；昨收 +7.5%（規定）{m('09:05 放空')}；不停損 {m('09:05 放空、不停損')}（鎖漲停補不回的風險沒算足，不能當真）"),
+        ("Z 門檻（開盤空）", j(d, [("> 1（公式）", "前 10 檔（正式）"), ("> 1.5", "Z > 1.5"), ("> 2", "Z > 2.0"), ("> 3", "Z > 3.0")])),
+        ("視窗天數（開盤空）", j(d, [(f"{w} 天", f"視窗 {w}") for w in wins]) + f"；公式的 {DEF[k]['win']} 天 {d('前 10 檔（正式）')}"),
+        ("成交金額門檻與排序（開盤空）", j(d, [("> 1 億", "成交 > 1 億"), ("> 5 億", "成交 > 5 億"), ("> 20 億", "成交 > 20 億"), ("成交大的優先", "排序改 val"), ("成交小的優先", "排序改 small")])),
+        ("開盤位階（開盤空）", j(d, [("0～+3%", "開盤位階 +0%～+3%"), ("0～+7%", "開盤位階 +0%～+7%"), ("+1～+7%", "開盤位階 +1%～+7%"), ("+2～+7%", "開盤位階 +2%～+7%"), ("−3～+7%", "開盤位階 -3%～+7%")])
+         + f"；09:05 空、開高 0～3% {m('09:05 放空、開高 0～3%')}"),
+        ("排除前一天收漲停", f"開盤空：排除 {d('T 日沒漲停')}；只做漲停 {d('T 日收漲停')}；09:05 空、排除 {m('09:05 放空、T 日沒漲停')}（開盤空改善很多，09:05 空幾乎沒差或變差）"),
+        ("大盤濾網（T 日加權）", f"開盤空：漲 ≥ 1% 才做 {d('T 日加權漲 ≥ 1%')}；跌 ≥ 1% 才做 {d('T 日加權跌 ≥ 1%')}；季線上 {d('加權在季線上')}；季線下 {d('加權在季線下')}；"
+         f"09:05 空、T 日漲 < 1% {m('09:05 放空、T 日加權漲 < 1%')}；T 日收跌 {m('09:05 放空、T 日加權收跌')}"),
+        ("當沖比、每天檔數", j(d, [("前 3 檔", "前 3 檔"), ("前 5 檔", "前 5 檔"), ("前 20 檔", "前 20 檔"), ("全部訊號", "原式全部、停損 7.5%"), ("當沖比 ≥ 65%", "當沖比 ≥ 65%")])
+         + f"；09:05 空、當沖比 ≥ 50% {m('09:05 放空、當沖比 ≥ 50%')}"),
+        ("合併修正版 v2（排除漲停＋開高 0～3%＋成交大的優先）", (lambda v: f"09:05 空 夏普 {v['sharpe']:.2f}、每筆 {v['avg']:+.2f}%、2025 起夏普 {v['parts']['2025+'][0]:.2f}；原版 2025 起夏普 {m1r[k + '｜09:05 放空']['parts']['2025+'][0]:.2f} → 沒有比較好，不採用")(m1r[f"{k}2｜09:05 放空"])),
+    ]
+
+
+def cases(k):
+    """09:05 版逐筆：最好、最差、最近（data/research/reports/<id>_0905_trades.csv）"""
+    import csv
+    rows = list(csv.reader(open(P.DATA / "research" / "reports" / f"{IDS[k]}_0905_trades.csv", encoding="utf-8-sig")))[1:]
+    z = sorted(rows, key=lambda r: float(r[5]))
+    f = lambda t, rs: [f"{t}：{r[0]} {r[1]} {r[2]} 09:05 空，{float(r[5]):+.2f}%（{r[6]}）" for r in rs]  # noqa: E731
+    return f("最好", z[-3:][::-1]) + f("最差", z[:3]) + f("最近", rows[-6:])
+
+
 def sop():
     from bt import run_pipeline
     texts = json.loads((OUTD / "texts.json").read_text(encoding="utf-8"))
+    sc = json.loads((OUTD / "scan.json").read_text(encoding="utf-8"))["variants"]
     X1 = json.loads((OUTD / "m1.json").read_text(encoding="utf-8"))["res"]
     for k in "AB":
         sp = spec(k)
@@ -583,8 +744,10 @@ def sop():
         if not ok:
             g["verdict"] = "不建議"
         t = texts[k]
-        md = report.build(out, conclusion=t["conclusion"], optimizations=[tuple(o) for o in t["opt"]], application=t["app"], cases=t["cases"],
+        md = report.build(out, conclusion=t["conclusion"], optimizations=opts(k, sc, X1), application=t["app"], cases=cases(k),
                           data_check=N.data_check_px() + "；" + t["check"], survivorship=SURV, live_check=t["live"])
+        md = md.replace("## 3. 交易想法", "### 09:05 放空版（能不能用看這張）\n\n" + t["table"] + "\n\n![09:05 放空：累積損益、回撤、逐年](img/blackk2_0905.png)\n\n"
+                        f"- 逐筆明細（09:05 版）：`data/research/reports/{IDS[k]}_0905_trades.csv`\n\n## 3. 交易想法", 1)
         md += "\n" + (Path(__file__).resolve().parent.parent / "docs" / "research" / "blackk2_debate.md").read_text(encoding="utf-8")
         print(report.save(out, md), g["verdict"])
         for c in g["checks"]:
@@ -593,4 +756,4 @@ def sop():
 
 if __name__ == "__main__":
     for a in sys.argv[1:]:
-        {"scan": scan, "need": need, "m1": m1, "sop": sop}[a]()
+        {"scan": scan, "need": need, "m1": m1, "fig": fig, "sop": sop}[a]()
