@@ -227,6 +227,17 @@ def run(k, p=None, cost_mult=1.0, seed=None, top="p", stop=("prev", STOP), rank=
     return Result(pnl=pnl, capital=1.0, trades=tr)
 
 
+def nolu():
+    """第 T 天沒收漲停（T 收盤後知道）"""
+    return ~b(G["C"] >= N.feats()["lu"] - 1e-9)
+
+
+# 修正版 v2（看過 scan 才定，條件都在樣本內挑、樣本內外同方向）：T 日收漲停的不做、開盤位階 0～+3%、同一天太多檔時成交金額大的優先
+def sets():
+    return {"A": ("A", {}), "B": ("B", {}), "A2": ("A", {"flt": nolu(), "gapr": (0, 0.03), "rank": "val"}),
+            "B2": ("B", {"flt": nolu(), "gapr": (0, 0.03), "rank": "val"})}
+
+
 # ------------------------------------------------------------------ 統計
 def summ(res, label=""):
     f, i, o = V.metrics(res) or {}, V.metrics(res, None, IS_END) or {}, V.metrics(res, "2020-01-01") or {}
@@ -391,7 +402,7 @@ def scan():
 
 
 def need():
-    """實作版（前 10 檔）2020-03 起；signals 帶日線開高低收、參考價、特徵，m1 在本機就能算"""
+    """實作版（前 10 檔）與修正版 v2，2020-03 起；signals 帶日線開高低收、參考價、特徵，m1 在本機就能算"""
     have = set()
     for f in glob.glob(str(P.DATA / "research" / "intraday_1m" / "*.json.gz")):
         have |= set(json.loads(gzip.decompress(Path(f).read_bytes())))
@@ -399,20 +410,22 @@ def need():
     R20, VAL, dtr = N.prev(F["r20"]), N.prev(G["VAL"]), N.prev(PH.dt_ratio())
     twr = np.r_[np.nan, G["TW"][1:] / G["TW"][:-1] - 1]
     lu = N.prev(b(G["C"] >= F["lu"] - 1e-9))
-    sg, nd, cnt = {}, {}, {}
-    for k in "AB":
+    sg, nd, cnt, ci = {}, {}, {}, {c: j for j, c in enumerate(G["codes"])}
+    for nm, (k, kw) in sets().items():
         z = trade_mask(k, DEF[k])[1]
         rows = []
-        for x in run(k).trades:
+        res = run(k, **kw)
+        summ(res, nm)
+        for x in res.trades:
             if x["in"] < M1_FROM:
                 continue
-            t, j = G["di"][x["in"]], G["codes"].index(x["code"])
+            t, j = G["di"][x["in"]], ci[x["code"]]
             f = lambda v, n=4: None if not np.isfinite(v) else round(float(v), n)  # noqa: E731
             rows.append([x["in"], x["code"]] + [f(G[q][t, j]) for q in ("REF", "O", "H", "L", "C")]
                         + [f(z[t, j], 2), f(VAL[t, j] / 1e8, 2), f(dtr[t, j], 3), f(R20[t, j], 3), f(twr[t - 1], 4), int(lu[t, j]), f(x["ret"], 5), x["why"]])
             nd[(x["in"], x["code"])] = f(G["C"][t - 1, j])
-        sg[k] = rows
-        cnt[k] = [len(rows), sum(f"{r[0]}|{r[1]}" in have for r in rows)]
+        sg[nm] = rows
+        cnt[nm] = [len(rows), sum(f"{r[0]}|{r[1]}" in have for r in rows)]
     OUTD.mkdir(parents=True, exist_ok=True)
     (OUTD / "signals.json.gz").write_bytes(gzip.compress(json.dumps(sg, ensure_ascii=False, separators=(",", ":")).encode()))
     todo = sorted(([d, c, pc] for (d, c), pc in nd.items() if f"{d}|{c}" not in have and pc), key=lambda x: x[0], reverse=True)
