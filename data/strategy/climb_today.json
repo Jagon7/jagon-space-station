@@ -1,0 +1,52 @@
+{
+ "date": "2026-12-24",
+ "savedAt": "2026-12-24T13:25+08:00",
+ "events": [
+  {
+   "code": "5353",
+   "name": "台林",
+   "action": "trigger",
+   "time": "09:07:06",
+   "px": 34.4
+  },
+  {
+   "code": "5353",
+   "name": "台林",
+   "action": "buy",
+   "kind": "chase",
+   "time": "09:07:17",
+   "px": 34.45,
+   "late": false
+  },
+  {
+   "code": "6423",
+   "name": "億而得",
+   "action": "trigger",
+   "time": "10:22:12",
+   "px": 126.5
+  },
+  {
+   "code": "6752",
+   "name": "叡揚",
+   "action": "trigger",
+   "time": "11:41:44",
+   "px": 145.0
+  },
+  {
+   "code": "6470",
+   "name": "宇智",
+   "action": "trigger",
+   "time": "11:57:57",
+   "px": 53.5
+  },
+  {
+   "code": "6470",
+   "name": "宇智",
+   "action": "locked",
+   "time": "11:57:57",
+   "px": 53.5
+  }
+ ],
+ "confirm": [],
+ "free": 9
+}
