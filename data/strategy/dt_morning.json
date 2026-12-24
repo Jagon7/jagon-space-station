@@ -1,0 +1,154 @@
+{
+ "date": "2026-12-24",
+ "g85": [
+  {
+   "code": "6446",
+   "name": "藥華藥",
+   "close": 1445.0,
+   "lo": 1445,
+   "hi": 1485,
+   "stop": 1550
+  },
+  {
+   "code": "2382",
+   "name": "廣達",
+   "close": 289.5,
+   "lo": 289.5,
+   "hi": 298.0,
+   "stop": 311.0
+  }
+ ],
+ "updatedAt": "2026-12-24T08:30:05+08:00",
+ "gWeak": [
+  {
+   "code": "6690",
+   "name": "安碁資訊",
+   "close": 396.0,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 425.5
+  },
+  {
+   "code": "6263",
+   "name": "普萊德",
+   "close": 231.5,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 248.5
+  },
+  {
+   "code": "7714",
+   "name": "創泓科技",
+   "close": 272.0,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 292.0
+  },
+  {
+   "code": "2485",
+   "name": "兆赫",
+   "close": 38.0,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 40.85
+  },
+  {
+   "code": "6472",
+   "name": "保瑞",
+   "close": 372.0,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 399.5
+  },
+  {
+   "code": "4147",
+   "name": "中裕",
+   "close": 72.4,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 77.8
+  },
+  {
+   "code": "6409",
+   "name": "旭隼",
+   "close": 808.0,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 868
+  },
+  {
+   "code": "2406",
+   "name": "國碩",
+   "close": 24.4,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 26.2
+  },
+  {
+   "code": "2419",
+   "name": "仲琦",
+   "close": 25.05,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 26.9
+  },
+  {
+   "code": "6589",
+   "name": "台康生技",
+   "close": 48.9,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 52.5
+  }
+ ],
+ "dtFade": [
+  {
+   "code": "2468",
+   "name": "華經",
+   "close": 70.0,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 75.2
+  },
+  {
+   "code": "4540",
+   "name": "全球傳動",
+   "close": 66.0,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 70.9
+  },
+  {
+   "code": "6221",
+   "name": "晉泰",
+   "close": 44.0,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 47.3
+  },
+  {
+   "code": "3704",
+   "name": "合勤控",
+   "close": 55.9,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 60.0
+  },
+  {
+   "code": "6183",
+   "name": "關貿",
+   "close": 128.0,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 137.5
+  },
+  {
+   "code": "6112",
+   "name": "邁達特",
+   "close": 48.05,
+   "gapMin": 0.0,
+   "gapMax": 3.0,
+   "stop": 51.6
+  }
+ ]
+}
