@@ -14,7 +14,7 @@
   5 現象門檻（只看樣本內 ≤ IS_END）：樣本內 ≥ 30 筆、超額 |t| ≥ 3、樣本內前後兩半同方向、超額 ≥ 成本門檻
      （隔天跳空／開→收：0.5%；3 天以上：1.5%）；樣本外只列出來驗證，不拿來挑
   6 報告列出總共掃了幾格（多重比較），通過的格子依樣本內 t 排序
-資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；處置 disposal_hist（2012 起，disp_* 事件用）
+資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）
 輸出：data/research/phenomena/<事件>.json、docs/research/phenomena/<事件>.md
 用法：python scripts/research_phenomena.py <事件> [<事件> ...]｜all｜list
 """
@@ -96,6 +96,27 @@ def margin_bal() -> np.ndarray:
     return M
 
 
+def short_bal() -> np.ndarray:
+    """融券餘額（張）：margin_stock_hist（2013～2021-11-12）＋ margin_stock_recent（2021-11-15 起，每週六補）的第 5 欄。
+    當天晚上才公布 → 最快 t+1 開盤能用，「隔天跳空」要在 t 收盤成交，做不到"""
+    if "SH0" in G:
+        return G["SH0"]
+    di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
+    M = np.full(G["C"].shape, np.nan)
+    for f in ("margin_stock_hist.json.gz", "margin_stock_recent.json.gz"):
+        z = json.load(gzip.open(N.P.DATA / "research" / f))
+        rows = [di.get(d) for d in z["days"]]
+        for c, v in z["codes"].items():
+            j = ci.get(c)
+            if j is None:
+                continue
+            for t, x in zip(rows, v):
+                if t is not None and x and len(x) > 4 and x[4] is not None:
+                    M[t, j] = x[4]
+    G["SH0"] = M
+    return M
+
+
 def b(x) -> np.ndarray:
     return np.nan_to_num(x, nan=False).astype(bool)
 
@@ -170,6 +191,17 @@ def _ev_margin_call() -> np.ndarray:
     with np.errstate(invalid="ignore", divide="ignore"):
         m3 = _shift(M, 3)
         return (M / m3 - 1 <= -0.10) & (A / _shift(A, 3) - 1 <= -0.10) & (m3 >= 500)
+
+
+def _ev_short(kind: str) -> np.ndarray:
+    """squeeze＝軋空回補：融券 3 天減 ≥ 30%、還原價 3 天漲 ≥ 10%、3 天前融券 ≥ 500 張
+    trapped＝空單被套：融券 5 天增 ≥ 50%、還原價 5 天漲 ≥ 10%、今天融券 ≥ 500 張（5 天前可以是 0）"""
+    S, A = short_bal(), G["A"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        if kind == "squeeze":
+            s3 = _shift(S, 3)
+            return (S <= 0.7 * s3) & (A / _shift(A, 3) - 1 >= 0.10) & (s3 >= 500)
+        return (S >= 1.5 * _shift(S, 5)) & (A / _shift(A, 5) - 1 >= 0.10) & (S >= 500)
 
 
 def _disposals() -> list:
@@ -248,6 +280,18 @@ def _extra_layers(name: str) -> dict:
             return {"連鎖天數": {"剛好 2 天": p == 2, "≥ 3 天": p >= 3},
                     "打開當天": {"收紅（收 > 開）": b(G["C"] > G["O"]), "收黑或平": b(G["C"] <= G["O"])},
                     "打開當天量": {"≥ 3 倍均量": b(vr >= 3), "< 3 倍均量": b(vr < 3)}}
+    if name.startswith("short_"):
+        S, M = short_bal(), margin_bal()
+        k = 3 if name == "short_squeeze" else 5
+        with np.errstate(invalid="ignore", divide="ignore"):
+            pk = np.fmax(S, _shift(S, k))                  # 事件前後較高的那個（軋空看回補前、被套看今天）
+            q = pk / M
+            out = {"券資比": {"≥ 20%": b(q >= 0.2), "< 20%": b(q < 0.2)},
+                   "當天 K 棒": {"收紅（收 > 開）": b(G["C"] > G["O"]), "收黑或平": b(G["C"] <= G["O"])}}
+            if name == "short_squeeze":                    # 融券幾乎歸零＝多半是股東會／除權息前規定要還；還剩很多＝自己認賠
+                r = S / _shift(S, 3)
+                out["回補後融券剩"] = {"≤ 10%（多半是強制回補）": b(r <= 0.1), "> 10%（自願認賠）": b(r > 0.1)}
+        return out
     if not name.startswith("disp_"):
         return {}
     _, R, M = _disp_mark(name[5:])
@@ -303,6 +347,11 @@ def _events() -> dict:
             # 早就有貨的人倒給他們 → 之後走弱（擁擠）。若跌停打開後續弱、漲停打開後續強，就是漲跌停只是延遲了消息（資訊）
             "lock_dn_open": ("連續跌停打開：前面連續收跌停 ≥ 2 天、今天沒收跌停", lambda: _limit_chain(False)[1]),
             "lock_up_open": ("連續漲停打開：前面連續收漲停 ≥ 2 天、今天沒收漲停", lambda: _limit_chain(True)[1]),
+            # 2026-12-25：融券戶被迫買 —— 空單虧損沒有上限，追繳或股東會／除權息前一定要買回來，不管價格
+            # 事前假設（跑之前寫死）：軋空回補＝被迫的買單用完了 → 之後走弱（流動性）；
+            # 空單被套＝還有一批人之後得買回 → 之後續強。若相反，就是融券戶有資訊、或只是動能
+            "short_squeeze": ("軋空回補：融券餘額 3 天減 ≥ 30%、股價 3 天漲 ≥ 10%、3 天前融券 ≥ 500 張", lambda: _ev_short("squeeze")),
+            "short_trapped": ("空單被套：融券餘額 5 天增 ≥ 50%、股價 5 天漲 ≥ 10%、融券 ≥ 500 張", lambda: _ev_short("trapped")),
         }
 
 
