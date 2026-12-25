@@ -265,7 +265,7 @@ def run(bd: Path, qp: Path | None):
                 st["trades"].append({"d": d, "k": k, "code": c, "name": M["names"].get(c, ""), "rank": rank, "score": round(s, 3), "weak": rec["weak"], **r,
                                      "bid": q.get("bid"), "ask": q.get("ask"), "quoteAt": q.get("t"), "valYi": round(float(M["VAL"][t - 1, j]) / 1e8, 2), "listed": c in seen if seen else None})
             n = sum(r["d"] == d and r["k"] == k for r in st["trades"])
-            rec["s"][k] = {"signals": v["n"], "n": n, "dropped": {**v["why"], **sk}, "over": v["cut"], "why": "" if n else ("沒有股票符合" if not v["n"] else "名單有，但開盤後都不能做")}
+            rec["s"][k] = {"signals": v["n"], "n": n, "dropped": {**v["why"], **sk}, "over": v["cut"], "why": "" if n else "缺 1 分 K，下次補" if any(M["codes"][j] in m for j, _ in v["list"] for m in rec["missing"]) else ("沒有股票符合" if not v["n"] else "名單有，但都不能做")}
         st["days"][d] = rec
     st["trades"].sort(key=lambda r: (r["d"], r["k"], r["rank"]))
     T = len(M["days"]) - 1                                  # 明天的名單：事前存好，明天重播時核對

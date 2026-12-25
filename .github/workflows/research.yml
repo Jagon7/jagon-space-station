@@ -165,7 +165,7 @@ jobs:
         if: inputs.job == 'intraday_dt50'
         run: |
           set -o pipefail
-export DT50_START=2026-12-21; mkdir -p /tmp/dt50
+          export DT50_START=2026-12-21; mkdir -p /tmp/dt50
           python3 -u scripts/research_dt50_live.py notice
           python3 -u scripts/research_dt50_live.py need /tmp/dt50/need.json; cat /tmp/dt50/need.json
           (JSS_DATA_DIR=/tmp/dt50 python3 -u scripts/fetch_intraday_1m.py --minutes 20 --need /tmp/dt50/need.json; python3 -u scripts/research_dt50_live.py quotes /tmp/dt50/need.json /tmp/dt50/quotes.json) 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
