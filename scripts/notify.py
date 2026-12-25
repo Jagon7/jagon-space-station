@@ -1968,12 +1968,14 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
             hq = f"總公司 30 日 {u['hq']:+.1f}%" if u.get("hq") is not None else ""
             m.plan(u["name"], u["code"], f"空（{hold} 天）", f"{md(nxt)} 09:00 開盤", "開盤市價（個股期；除息前停券，現股不能融券）",
                    f"{md(out_day)} 收盤（第 {hold} 天）", "收盤市價回補", "不設停損（回測不設）", score=_sc(u),
-                   why=_join(f"現金股利 {u['cash']:g} 元・殖利率 {u['y']:.2f}%", hq, "有個股期" if u["sf"] else "無個股期", f"日均 {u['valYi']:g} 億", _scwhy(u)),
+                   why=_join(f"現金股利 {u['cash']:g} 元・殖利率 {u['y']:.2f}%", hq, "有個股期" if u["sf"] else "⚠️ 無個股期：現股空不到（除息前停券，且平盤以下不能融券／借券賣出）", f"日均 {u['valYi']:g} 億", _scwhy(u)),
                    color="#D97706")
     else:
         m.line("明天沒有符合條件的除息股" + ("（或分數低於門檻）" if x_low else ""), color="#64748B")
     if SS and (cand or x_low):
         _low_note(m, SS, "exdiv", x_low)
+    if cand:   # 2026-12-25 加：金管會 2026-11-23 起禁止平盤以下融券、借券賣出（轉載資料，沒查到解除公告）
+        m.note("提醒：2026-11-23 起平盤以下不能融券、借券賣出；這個策略只用個股期貨空，個股期不受影響。沒有個股期的候選現股空不到")
     if dtx:
         m.section(f"{md(nxt)} 除息日當沖空（個股期・試行）", f"{len(dtx)} 檔")
         m.line("✅ 進場條件：除息日 09:00 股票開盤時用個股期貨空 1 口、13:25 前回補；殖利率 ≥ 3%、有個股期、20 日均成交 ≥ 5000 萬、股價 ≥ 10；"
