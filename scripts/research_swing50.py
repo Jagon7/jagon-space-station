@@ -145,6 +145,59 @@ def layers(ids: list):
     (OUT / "layers.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
 
 
+def attack(ids: list):
+    """攻破（只用樣本內）：晚一天、成本加倍、只做大型、抱長抱短、拿掉最好 5% 交易、季線上下、運氣；再看候選彼此是不是同一件事 → attack.json"""
+    import research_swing50_ideas as X
+    from research_swing50_rebuild import RB
+    L.load(L.IS_END)
+    G = L.G
+    by = {i.id: i for i in X.ALL + RB}
+    up = np.nan_to_num(G["TW"] > X.tw_ma(60)).astype(bool)[:, None]
+    out, ser, hold = {}, {}, {}
+    for i in ids:
+        it = by[i]
+        s = it.fn()
+        S0, H0, lag0, sc0 = s.S.copy(), s.H, s.lag, s.score
+        r = L.calendar(s, it.start)
+        ser[i] = np.where(r["act"], r["net"], np.nan)
+        x = {"原版": ev(s, it.start)}
+        s.lag = lag0 + 1
+        x["晚一天買"] = ev(s, it.start)
+        s.lag = lag0
+        for k, m in (("成交 ≥2 億", G["val20"] >= 2e8), ("成交 <2 億", G["val20"] < 2e8), ("季線上", up), ("季線下", ~up), ("股價前半（單價高）", L.pct(G["C"]) >= .5)):
+            s.S = S0 & m
+            x[k] = ev(s, it.start)
+        s.S = S0
+        for h in sorted({max(3, H0 // 2), int(H0 * 1.5), H0 * 2}):
+            s.H = h
+            x[f"抱 {h} 天"] = ev(s, it.start)
+        s.H = H0
+        base = L.slots(s, start=it.start)
+        rs_ = np.sort([t["ret"] for t in base.trades])
+        k5 = max(1, len(rs_) // 20)
+        lk = [slot(s, it.start, rnd=q) for q in range(10)]
+        pm = [slot(L.permuted(s, q), it.start) for q in range(5)]
+        x["格子"] = {"原版": slot(s, it.start), "隔天開盤買": slot(s, it.start, entry="open"), "拿掉最好5%每筆": float(rs_[:-k5].mean() * 100), "中位每筆": float(np.median(rs_) * 100),
+                   "同訊號隨機夏普中位": float(np.median([q["sharpe"] for q in lk])), "隨機DD中位": float(np.median([q["mdd"] for q in lk])), "隨機選股夏普": [round(q["sharpe"], 2) for q in pm]}
+        out[i] = x
+        H = np.zeros(G["C"].shape, bool)
+        for t in base.trades:
+            H[G["di"][t["in"]]:G["di"][t["out"]], G["ci"][t["code"]]] = True
+        hold[i] = H
+        g = lambda v: f"{f(v.get('net'), 1)}/{f(v.get('t'), 1)}"  # noqa: E731
+        print(i, it.name, "｜".join(f"{k} {g(v)}" for k, v in x.items() if k != "格子"), flush=True)
+        print("    格子", {k: ({a: round(c, 2) for a, c in v.items() if c is not None} if isinstance(v, dict) else v) for k, v in x["格子"].items()}, flush=True)
+    print("扣成本超額的日相關／持股重疊（左邊的持股有幾 % 也在上面那個裡）")
+    print("      " + " ".join(f"{b:>9s}" for b in ids))
+    for a in ids:
+        row = []
+        for b in ids:
+            ok = np.isfinite(ser[a]) & np.isfinite(ser[b])
+            row.append(f"{np.corrcoef(ser[a][ok], ser[b][ok])[0, 1]:.2f}/{(hold[a] & hold[b]).sum() / max(hold[a].sum(), 1) * 100:3.0f}%")
+        print(a, " ".join(f"{q:>9s}" for q in row), flush=True)
+    (OUT / "attack.json").write_text(json.dumps(out, ensure_ascii=False, default=float), encoding="utf-8")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "layers":
@@ -153,6 +206,8 @@ if __name__ == "__main__":
         from research_swing50_ideas import ALL
         only = set(sys.argv[2:])
         screen([i for i in ALL if not only or i.id in only], "is" if not only else "is_test")
+    if cmd == "attack":
+        attack(sys.argv[2:])
     if cmd == "rb":                                   # 重建版；和 is.json（沒有就用 is_test.json）全部想法一起做多重檢定
         from research_swing50_rebuild import RB
         only = set(sys.argv[2:])
