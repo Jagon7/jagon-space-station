@@ -42,7 +42,7 @@ SPEC = Spec(
     cost="stock_swing",
     capital_note="每筆建議 5～10 萬；年化以 5 筆的錢（25～50 萬）當本金，最多同時 10 檔要 2 倍",
     script="scripts/research_sw_ovndip.py",
-    live="未上線（人工判定：先紙上追蹤，新資料驗證沒過）",
+    live="紙上追蹤（使用者 2026-12-25 決定；只記錄、不下單、不推播；新資料驗證沒過）",
     oos_clean=False,
 )
 
