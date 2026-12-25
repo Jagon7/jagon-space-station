@@ -31,9 +31,18 @@ K, COST, N5 = "ABLGWF", 0.0023, 5
 USE = "".join(TP.RANK)      # 進排序的策略：弱勢股急漲研究判定不建議 → 只當標籤，不單獨進前 5（營運提醒後改；第一版六個都放，夏普 2.12，結果在 opt 5）
 
 
+def clean(o):
+    if isinstance(o, dict):
+        return {k: clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [clean(v) for v in o]
+    o = o.item() if hasattr(o, "item") else o
+    return None if isinstance(o, float) and not np.isfinite(o) else o
+
+
 def dump(name, o):
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{name}.json").write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":"), default=lambda v: v.item() if hasattr(v, "item") else str(v)), encoding="utf-8")
+    (OUT / f"{name}.json").write_text(json.dumps(clean(o), ensure_ascii=False, separators=(",", ":"), default=str), encoding="utf-8")
 
 
 def met(x, days):
@@ -494,6 +503,43 @@ def tx():
         out["parts"][nm] = o
     dump("tx", out)
     print(json.dumps(out, ensure_ascii=False, default=float))
+
+
+def fig():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib import font_manager as fm
+    have = {f.name for f in fm.fontManager.ttflist}
+    plt.rcParams.update({"font.family": [f for f in ("Noto Sans CJK TC", "Noto Sans CJK JP", "WenQuanYi Zen Hei") if f in have] or "sans-serif", "axes.unicode_minus": False,
+                         "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "grid.color": "#e8e7e1", "grid.linewidth": .6, "axes.axisbelow": True,
+                         "figure.facecolor": "#fcfcfb", "axes.facecolor": "#fcfcfb", "axes.edgecolor": "#c3c2b7", "xtick.color": "#52514e", "ytick.color": "#52514e"})
+    a, g = (json.loads((OUT / f"{n}.json").read_text(encoding="utf-8")) for n in ("dt", "groups"))
+    tw = pd.Series({r[0]: r[4] for r in json.loads((ROOT / "data/research/yahoo/_TWII.json").read_text(encoding="utf-8"))["d"] if r[4]}).sort_index().pct_change()
+    P = [("黑K 前五檔（當沖空）", a["pnl"]["days"], [("照排序取 5 檔", a["pnl"]["main"], "#257de0"), ("全部候選等權", a["pnl"]["pool"], "#f47230")]),
+         ("強勢族群五檔（抱 20 天）", g["live"]["pnl"]["days"], [("照排序取 5 檔", g["live"]["pnl"]["x"], "#257de0")])]
+    f, ax = plt.subplots(3, 2, figsize=(15, 10), gridspec_kw={"height_ratios": [2, 1, 1.2]})
+    for c, (t, days, ls) in enumerate(P):
+        x = [np.datetime64(d) for d in days]
+        ls = ls + [("加權指數（不含息）", tw.reindex(days).fillna(0).tolist(), "#898781")]
+        ys = sorted({d[:4] for d in days})
+        for i, (n, v, col) in enumerate(ls):
+            v = np.array(v, float) * 100
+            e = v.cumsum()
+            ax[0, c].plot(x, e, color=col, lw=2 if i == 0 else 1.4, label=n)
+            if i < len(ls) - 1:
+                ax[1, c].plot(x, e - np.maximum(np.maximum.accumulate(e), 0), color=col, lw=1.3)
+            w = .8 / len(ls)
+            b = ax[2, c].bar(np.arange(len(ys)) + (i - (len(ls) - 1) / 2) * w, [v[[d[:4] == y for d in days]].sum() for y in ys], width=w * .9, color=col)
+            if i == 0:
+                ax[2, c].bar_label(b, fmt="%.0f", fontsize=8, padding=2)
+        if c:
+            ax[0, c].axvline(np.datetime64("2020-01-01"), color="#52514e", lw=1, ls=":")
+            ax[0, c].text(np.datetime64("2020-01-20"), ax[0, c].get_ylim()[0] * .75, "虛線右邊是樣本外", fontsize=9, color="#52514e")
+        ax[0, c].set_title(t + "：累積損益（% 佔本金，不複利、已扣成本）", loc="left", fontsize=12), ax[0, c].legend(frameon=False, loc="upper left")
+        ax[1, c].set_title("回撤（% 佔本金）", loc="left", fontsize=11), ax[2, c].set_title("逐年報酬（%）", loc="left", fontsize=11)
+        ax[2, c].set_xticks(range(len(ys)), ys, fontsize=8 if c else 10), ax[2, c].grid(axis="x", visible=False), ax[2, c].axhline(0, color="#898781", lw=1)
+    f.tight_layout(), f.savefig(ROOT / "docs/research/img/trade_picks.png", dpi=120), plt.close(f)
 
 
 if __name__ == "__main__":
