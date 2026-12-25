@@ -8,7 +8,7 @@
   共識數＝同一天同一檔被 A B L G W F 幾個策略選到（X 是盤中才知道，另外看）
   比較用同一個口徑：T+1 09:05 放空、收盤補、停損昨收 +7.5%、成本 0.23%；共識的效果要扣掉「同一天」和「同波動」才算數
   主要期間 2022 起（漲停分點 2022 起才有）；分段 2022-23、2024、2025 起
-用法：python scripts/research_blackk_overlap.py pre_scorecard、pre_exhaust、pre_divid、dump（Actions，要 yahoo_adj，四次分開跑）｜m1（本機）
+用法：python scripts/research_blackk_overlap.py pre_scorecard、pre_exhaust、pre_divid、dump（Actions，要 yahoo_adj，四次分開跑）｜m1（本機）｜fig
 輸出：data/research/blackk2/overlap_signals.json.gz、overlap_need_1m.json、overlap.json
 """
 from __future__ import annotations
@@ -319,6 +319,7 @@ def m1():
     add("只有 1 個策略選到", *port(U[U.n == 1]))
     add("家數多的優先、挑 10 檔", *port(U.assign(o=-U.n), order=("o", "rnd")))
     out["opt"] = opts(U, D, B, days, di, P, M, port, pmet, X)
+    out["attack"] = attack(F, U, fin, days, di, cap, P)
     out["pnl"] = {"days": days, **{k: [round(float(v), 6) for v in P[k]] for k in S7}, **{k: [round(float(v), 6) for v in x] for k, x in pp.items()}}
     # 逐筆：被 2 個以上策略選到的
     nm = names()
@@ -339,7 +340,7 @@ def m1():
 def pmet(x, days):
     d = np.array(days)
     return {n: {k: v for k, v in met(x[(d >= a) & (d <= z)]).items() if k in ("sharpe", "ann", "mdd")} for n, a, z in PARTS} | \
-        {y: float(x[[t[:4] == y for t in days]].sum() * 100) for y in sorted({t[:4] for t in days})}
+        {"y" + y: float(x[[t[:4] == y for t in days]].sum() * 100) for y in sorted({t[:4] for t in days})}
 
 
 def names():
@@ -439,6 +440,116 @@ def opts(U, D, B, days, di, P, M, port, pmet, X):
     c = m.d.map(ch)
     o["_當天加權"] = {l: cl(m[k], "net") for l, k in (("漲≥1%", c >= .01), ("0～1%", (c >= 0) & (c < .01)), ("−1～0%", (c < 0) & (c > -.01)), ("跌≥1%", c <= -.01))}
     return o
+
+
+
+def attack(F, U, fin, days, di, cap, P):
+    """破壞：拿掉某一個策略後家數還有沒有用、A/B 重複和單獨比、和 X 重複、隨機抽同樣檔數、固定 20 份資金"""
+    o = {"拿掉一個": {}, "重複−單獨": {}, "X重複": {}}
+    for k in ("", *CORE, "BL"):
+        ks = [x for x in CORE if x not in k]
+        q = U.assign(q=sum((U[x] >= 4).astype(int) for x in ks))
+        q = q[(q.q >= 1) & ((q.L < 4) if "L" in k else True)]
+        q["m"] = (q.q >= 2).astype(float)
+        q["dm"] = q.net - q.groupby("d").net.transform("mean")
+        o["拿掉一個"][k or "全部"] = {"one": cl(q[q.q == 1], "net"), "two": cl(q[q.q >= 2], "net"), "fe": fe(q, ["m"])["m"], "fe_vol": fe(q, ["m", "vol", "val", "red"])["m"],
+                                  "xs1": cl(q[q.q == 1], "xs"), "xs2": cl(q[q.q >= 2], "xs")}
+    for a in CORE:
+        for z in CORE:
+            q = U[U[a] >= 4]
+            if a != z and (q[z] >= 4).sum() >= 60:
+                q = q.assign(m=(q[z] >= 4).astype(float))
+                o["重複−單獨"][a + "|" + z] = {"dup": cl(q[q.m == 1], "net"), "no": cl(q[q.m == 0], "net"), "fe": fe(q, ["m"])["m"], "fe_vol": fe(q, ["m", "vol", "val", "red"])["m"]}
+    x = fin["X"].assign(net=lambda q: q.exr / 100)
+    for k in ("A", "W", "G", "B"):
+        o["X重複"][k] = {"dup": cl(x[x[k] >= 4], "net"), "no": cl(x[x[k] < 4], "net")}
+    x = x.assign(q=sum((x[k] >= 4).astype(int) for k in CORE))
+    o["X重複"]["任一"] = {"dup": cl(x[x.q >= 1], "net"), "no": cl(x[x.q == 0], "net")}
+    # 隨機：每天從全部訊號抽和「≥2 家」一樣多檔，1000 次的每筆平均
+    rng, need = np.random.default_rng(7), U[U.n >= 2].groupby("d").size()
+    g = {d: v.to_numpy() for d, v in U.groupby("d").net}
+    s = np.array([sum(rng.choice(g[d], n, replace=False).sum() for d, n in need.items()) for _ in range(1000)]) / need.sum() * 100
+    o["隨機抽"] = {"mean": float(s.mean()), "p99": float(np.quantile(s, .99)), "max": float(s.max()), "real": float(U[U.n >= 2].net.mean() * 100)}
+    # 固定 20 份資金、每檔 1 份：先到先得（進場時間早的先，同時間隨機）；每天最多 20 份
+    o["20份"] = {}
+    for ks in ("A", "AW", "AWX", "ALWX", "AGWX", "ABWX", "AFWX", "ALGWX", "ALGWFX", "ABLGWFX"):
+        for sl, one in ((0.0, ""), (.002, ""), (0.0, "AW"), (0.0, "ABLGWFX")):      # one：這幾個策略之間同一檔只押 1 份（留先進場的）
+            if one and ks not in ("AWX", "ALWX"):
+                continue
+            pnl, use, dup = np.zeros(len(days)), np.zeros(len(days)), 0
+            tr = []
+            for i_, k in enumerate(sorted(ks, key=lambda k: "FLAGBWX".index(k))):
+                v = fin[k]
+                y = own_ret(v, k) - sl
+                tr += [(d, i_, rng.random(), r, c) for d, c, r in zip(v.d, v.c, y) if np.isfinite(r)]   # 同一批隨機排，不能照報酬排
+            seen, held = {}, {}
+            for d, i_, _, r, c in sorted(tr):
+                i = di[d]
+                k = sorted(ks, key=lambda k: "FLAGBWX".index(k))[i_]
+                if one and k in one and any(z in one for z in held.get((d, c), "")):
+                    continue
+                if use[i] < 20:
+                    held[(d, c)] = held.get((d, c), "") + k
+                    use[i] += 1
+                    pnl[i] += r / 20
+                    seen[(d, c)] = seen.get((d, c), 0) + 1
+            o["20份"][ks + ("" if not sl else "＋滑價0.2%") + ("" if not one else "｜弱勢重複押 1 份" if one == "AW" else "｜同檔一律押 1 份")] = met(pnl) | {"use": float(use.mean()), "p90": float(np.quantile(use, .9)), "max": float(use.max()), "full": int((use >= 20).sum()),
+                "n": len(tr), "avg": float(np.mean([x[3] for x in tr]) * 100), "win": float(np.mean([x[3] > 0 for x in tr]) * 100), "dupdays": len({d for (d, _), v in seen.items() if v > 1}), "dup": sum(v > 1 for v in seen.values()), "parts": pmet(pnl, days)}
+    return o
+
+
+
+def fig():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib import font_manager as fm
+    have = {f.name for f in fm.fontManager.ttflist}
+    plt.rcParams.update({"font.family": [f for f in ("Noto Sans CJK TC", "Noto Sans CJK JP", "WenQuanYi Zen Hei") if f in have] or "sans-serif", "axes.unicode_minus": False,
+                         "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": "#c3c2b7", "xtick.color": "#52514e", "ytick.color": "#52514e", "text.color": "#0b0b0b",
+                         "axes.grid": True, "grid.color": "#e8e7e1", "grid.linewidth": .6, "axes.axisbelow": True, "figure.facecolor": "#fcfcfb", "axes.facecolor": "#fcfcfb"})
+    o = json.loads((OUTD / "overlap.json").read_text(encoding="utf-8"))
+    C = ["#257de0", "#f47230", "#00b894"]
+    f, ax = plt.subplots(1, 2, figsize=(14, 6), gridspec_kw={"width_ratios": [1.25, 1]})
+    M = np.array([[o["ov_final"][a][z] for z in S7] for a in S7])
+    np.fill_diagonal(M, np.nan)
+    ax[0].imshow(M, cmap=matplotlib.colors.LinearSegmentedColormap.from_list("b", ["#f4f8fd", "#257de0"]), vmin=0, vmax=25, aspect="auto")
+    for i in range(7):
+        for k in range(7):
+            ax[0].text(k, i, "—" if i == k else f"{M[i, k]:.1f}%", ha="center", va="center", fontsize=11, color="#fff" if M[i, k] > 15 else "#0b0b0b")
+    ax[0].set_xticks(range(7), [NM[k] for k in S7], rotation=25, ha="right"), ax[0].set_yticks(range(7), [NM[k] for k in S7])
+    ax[0].grid(False), ax[0].set_title("這一列的策略，有多少比例也被那一欄選到（定案名單）", loc="left", fontsize=12)
+    lab = [("1", "1 個策略"), ("2", "2 個策略"), ("≥3", "3 個以上")]
+    b = [o["byn"][k] for k, _ in lab]
+    ax[1].bar(range(3), [x["avg"] for x in b], width=.5, color=C[0])
+    ax[1].errorbar(range(3), [x["avg"] for x in b], yerr=[1.96 * x["avg"] / x["t"] for x in b], fmt="none", ecolor="#52514e", capsize=4, lw=1.2)
+    for i, x in enumerate(b):
+        ax[1].text(i + .06, x["avg"] + .02, f"{x['avg']:+.2f}%", fontsize=12, va="bottom")
+    ax[1].set_xticks(range(3), [f"{n}\n{x['n']:,} 筆" for (_, n), x in zip(lab, b)]), ax[1].axhline(0, color="#898781", lw=1), ax[1].grid(axis="x", visible=False)
+    ax[1].set_title("同一檔被幾個策略選到 → 每筆平均（扣成本 %，直線是 95% 區間）", loc="left", fontsize=12)
+    f.suptitle(f"黑K／當沖放空策略重疊　{o['period'][0]}～{o['period'][1]}", x=.01, ha="left", fontsize=14)
+    f.tight_layout(), f.savefig(ROOT / "docs/research/img/blackk_overlap.png", dpi=130), plt.close(f)
+
+    days = o["pnl"]["days"]
+    x = [np.datetime64(d) for d in days]
+    q = {n: np.mean([o["pnl"][k] for k in ks], axis=0) * 100 for n, ks in (("股性黑K＋空族群弱勢＋散戶擁擠力竭", "AWX"), ("再加漲停隔日黑K", "ALWX"), ("7 個全做", S7))}
+    f, ax = plt.subplots(3, 1, figsize=(13, 11), gridspec_kw={"height_ratios": [2, 1, 1.2]})
+    tw = {r[0]: r[4] for r in json.loads((ROOT / "data/research/yahoo/_TWII.json").read_text(encoding="utf-8"))["d"] if r[4]}
+    ds = sorted(tw)
+    r = {d: (tw[d] / tw[p] - 1) * 100 for p, d in zip(ds, ds[1:])}
+    ax[0].plot(x, np.cumsum([r.get(d, 0) for d in days]), color="#898781", lw=1.5, label="加權指數（每日漲跌累加，不含息）")
+    ys = sorted({d[:4] for d in days})
+    for i, (n, v) in enumerate(q.items()):
+        e = v.cumsum()
+        ax[0].plot(x, e, color=C[i], lw=2, label=n)
+        ax[1].plot(x, e - np.maximum(np.maximum.accumulate(e), 0), color=C[i], lw=1.5)
+        h = [v[[d[:4] == y for d in days]].sum() for y in ys]
+        bb = ax[2].bar(np.arange(len(ys)) + (i - 1) * .27, h, width=.24, color=C[i])
+        ax[2].bar_label(bb, fmt="%.0f", fontsize=9, padding=2)
+    ax[0].legend(frameon=False, loc="upper left"), ax[0].set_title("累積損益（% 佔本金，資金等分給各策略、不複利）", loc="left")
+    ax[1].set_title("回撤（% 佔本金）", loc="left"), ax[2].set_title("逐年報酬（%）", loc="left")
+    ax[2].set_xticks(range(len(ys)), ys), ax[2].grid(axis="x", visible=False), ax[2].axhline(0, color="#898781", lw=1)
+    f.tight_layout(), f.savefig(ROOT / "docs/research/img/blackk_overlap_equity.png", dpi=120), plt.close(f)
 
 
 if __name__ == "__main__":
