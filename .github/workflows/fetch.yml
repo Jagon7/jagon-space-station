@@ -168,6 +168,15 @@ jobs:
         run: YAHOO_PERIOD1=$(date -d '3 years ago' +%s) python3 -u scripts/fetch_yahoo_adj.py
         env:
           JSS_DATA_DIR: ./data
+      - name: Fill missing price history for main-business groups (首頁族群五檔)
+        if: always() && steps.fetch.conclusion != 'cancelled' && hashFiles('data/research/theme_px.json.gz') != ''
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          M=$(cd scripts && python3 -c "from pathlib import Path; import build_theme_ignite as b; print(','.join(b.missing(Path('../data'))))")
+          [ -n "$M" ] && YAHOO_CODES="$M" YAHOO_PERIOD1=$(date -d '3 years ago' +%s) python3 -u scripts/fetch_yahoo_adj.py || true
+        env:
+          JSS_DATA_DIR: ./data
       - name: Theme ignition scan (族群點火，收盤資料更新才重算，結果存 data/strategy/theme_ignite.json)
         if: always() && steps.fetch.conclusion != 'cancelled'
         continue-on-error: true

@@ -142,6 +142,13 @@ def groups(data_dir: Path | None = None, clean: bool = False, filter_only: bool 
     return _clean(out, ind, data_dir)
 
 
+def main_groups() -> dict:
+    """每檔只歸一個主要業務（config/main_business.json，2026-12-25 使用者要求檢查分類）→ {主要業務: [代號]}，只留 MIN_N 檔以上的。
+    只給首頁交易推薦的族群五檔用；上線策略（族群弱勢、族群點火）還是用 groups(filter_only=True)"""
+    doc = json.loads((ROOT / "config" / "main_business.json").read_text(encoding="utf-8"))
+    return {g: cs for g, cs in doc["groups"].items() if len(cs) >= MIN_N}
+
+
 def check() -> int:
     """config/us_themes.json 的每個台股族群：要存在（clean 模式），列出成員＋MoneyDJ 主要產業＋官方產業別，人工看一眼"""
     cfg = json.loads((ROOT / "config" / "us_themes.json").read_text(encoding="utf-8"))

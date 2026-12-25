@@ -58,7 +58,7 @@ def _series(data_dir: Path, codes: set[str]):
     """{代號: {日期: (還原收盤, 成交金額)}}；打底用 yahoo_adj（本機研究資料）或精簡快取（Actions），之後用 data/daily 的官方漲跌接上"""
     cache = {}
     ydir = data_dir / "research" / "yahoo_adj"
-    if not (ydir.exists() and any(ydir.glob("*.json"))) and _cache_path(data_dir).exists():
+    if _cache_path(data_dir).exists():          # yahoo_adj 有的先用 yahoo_adj，沒有的才用快取
         try:
             cache = json.loads(gzip.decompress(_cache_path(data_dir).read_bytes()))
         except (OSError, ValueError):
@@ -139,13 +139,15 @@ def _frame(mem, px, days):
     return {"idx": idx, "tv": tv, "br60": br60, "ab50": ab50}
 
 
-def compute(data_dir: Path):
+def compute(data_dir: Path, main: bool = False, series=None):
+    """main=False：族群點火（上線策略）；main=True：每檔只歸一個主要業務的族群（首頁交易推薦用）。series：先算好的 _series()"""
     import theme_groups as tg
-    G = tg.groups(data_dir, filter_only=True)   # 排除本業不符成員（2026-12-14 使用者同意；重測 live_theme_clean 夏普 1.05→1.11、回撤 −42.7%→−34.7%）
+    G = tg.main_groups() if main else tg.groups(data_dir, filter_only=True)   # 排除本業不符成員（2026-12-14 使用者同意；重測 live_theme_clean 夏普 1.05→1.11、回撤 −42.7%→−34.7%）
     if not G:
         return None
     codes = {c for cs in G.values() for c in cs}
-    px, names, raw = _series(data_dir, codes)
+    px, names, raw = series or _series(data_dir, codes)
+    px = {c: s for c, s in px.items() if c in codes}      # 大盤基準只用這份分類的股票，兩份互不影響
     shares = (_load(data_dir / "strategy" / "shares.json", {}) or {}).get("shares", {})
     yoy = {}
     revs = sorted((data_dir / "fund" / "revenue").glob("20*.json"))
@@ -236,13 +238,38 @@ def compute(data_dir: Path):
             "scoreNote": {"top10": [14.0, 19.6], "bottom10": [2.3, 5.9], "inGroupTop3": [8.3, 13.1], "inGroupAll": [6.1, 11.6], "parts": ["2019-22", "2023+"]}}
 
 
+def missing(data_dir: Path) -> list:
+    """主要業務分類有、但精簡價格快取沒有的股票（fetch.yml 用來補抓歷史）"""
+    import theme_groups as tg
+    try:
+        have = set(json.loads(gzip.decompress(_cache_path(data_dir).read_bytes())))
+    except (OSError, ValueError):
+        return []
+    return sorted({c for cs in tg.main_groups().values() for c in cs} - have)
+
+
+def build_main(data_dir: Path, series=None):
+    """主要業務族群 → data/strategy/main_groups.json（trade_picks.py 的族群五檔讀這份；不影響族群點火）"""
+    doc = compute(data_dir, main=True, series=series)
+    if doc:
+        out = {"updatedAt": doc["updatedAt"], "asof": doc["asof"], "groups": doc["groups"]}
+        (data_dir / "strategy" / "main_groups.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 def build(data_dir: Path, public_dir: Path):
     cache = data_dir / "strategy" / "theme_ignite.json"
     last = sorted(p.stem for p in (data_dir / "daily").glob("20*.json"))
     last = last[-1] if last else None
     doc = _load(cache, {}) or {}
-    if not doc or doc.get("asof") != last:
-        new = compute(data_dir)
+    if not doc or doc.get("asof") != last or (_load(data_dir / "strategy" / "main_groups.json", {}) or {}).get("asof") != last:
+        import theme_groups as tg
+        G, M = tg.groups(data_dir, filter_only=True), tg.main_groups()
+        series = _series(data_dir, {c for g in (G, M) for cs in g.values() for c in cs}) if G else None
+        new = compute(data_dir, series=series)
+        try:
+            build_main(data_dir, series)
+        except Exception as e:  # noqa: BLE001  首頁名單算不出來不能影響族群點火
+            print(f"主要業務族群失敗：{type(e).__name__} {e}")
         if new:
             doc = new
         elif not doc:
