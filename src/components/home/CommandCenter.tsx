@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, CalendarDays, Crosshair, Globe, Info, RotateCw, ShieldAlert, TrendingDown, Scissors } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, Globe, Info, ShieldAlert, TrendingDown, Scissors } from "lucide-react";
 import WatchCard from "./WatchCard";
 import FlowCard from "./FlowCard";
+import TradePicks from "./TradePicks";
 
 export type Home = {
   updatedAt: string;
@@ -179,7 +180,7 @@ export default function CommandCenter({ h }: { h: Home }) {
   const upd = new Date(h.updatedAt);
   const alerts = h.alerts;
   const red = alerts.filter((a) => a.level === "red").length;
-  const st = h.strategy, tv = h.turnover, gl = h.global;
+  const gl = h.global;
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-10 space-y-6">
       {/* 標題列 */}
@@ -210,6 +211,9 @@ export default function CommandCenter({ h }: { h: Home }) {
           sub={<span>口・1 日 <span className={tone(p.futFChg)}>{p.futFChg != null ? `${p.futFChg > 0 ? "+" : ""}${p.futFChg.toLocaleString()}` : "—"}</span></span>} />
       </div>
 
+      {/* 交易推薦（2026-12-25 使用者要求放在「需要注意」上方） */}
+      <TradePicks />
+
       {/* 警示 */}
       {!!alerts.length && (
         <div className={`rounded-xl border p-4 ${red ? "border-[#f05252]/30 bg-[#f05252]/[0.04]" : "border-[#f59e0b]/30 bg-[#f59e0b]/[0.04]"}`}>
@@ -230,6 +234,24 @@ export default function CommandCenter({ h }: { h: Home }) {
         </div>
       )}
 
+      {/* 國際連動、重點大事（2026-12-25 使用者要求放在「需要注意」下方） */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-1">
+          <Panel icon={Globe} title="國際連動：台股開盤留意" href="/global" accent="#06b6d4" sub={`美股 ${md(gl.date)} 收盤`}>
+            <div className="flex flex-wrap gap-1.5 mb-3">{gl.idx.map((x) => <Chip key={x.name} name={x.name} right={`${sg(x.chg)}%`} cls={tone(x.chg)} />)}</div>
+            <div className="space-y-2">
+              {gl.groups.map((g) => (
+                <div key={g.name} className="text-[13px]">
+                  <div className="flex items-center justify-between"><span className="text-slate-200">{g.name}</span><span className={`font-mono ${tone(g.chg)}`}>{g.sym} {sg(g.chg)}%</span></div>
+                  {!!g.react.length && <div className="text-[11px] text-[#8b97ab]">{g.react.map((r) => <span key={r.name} className="mr-2">{r.name} <span className={tone(r.exp)}>{sg(r.exp, 1)}%</span></span>)}</div>}
+                </div>
+              ))}
+            </div>
+          </Panel>
+        </div>
+        {h.week && <div className="lg:col-span-2"><Week w={h.week} /></div>}
+      </div>
+
       {/* 盤中即時資金流 */}
       <FlowCard />
 
@@ -240,44 +262,6 @@ export default function CommandCenter({ h }: { h: Home }) {
           {h.active && <ActivePanel a={h.active} />}
         </div>
       )}
-
-      {/* 明日行動 */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel icon={Crosshair} title="十日波段：明日進場" href="/strategy" accent="#4f8cff" sub={`${md(st.next)} 進場・依 ${md(st.asof)} 收盤`}>
-          <div className="text-[11px] text-[#8b97ab] mb-1.5">出量做多 {st.s1n} 檔</div>
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            {st.s1.length ? st.s1.map((x) => <Chip key={x.code} name={x.name} code={x.code} right={`${sg(x.v, 1)}%`} cls={tone(x.v)} />) : <span className="text-xs text-[#7c8aa0]">沒有符合的股票</span>}
-          </div>
-          <div className="text-[11px] text-[#8b97ab] mb-1.5">輿情籌碼 {st.s2n} 檔</div>
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            {st.s2.length ? st.s2.map((x) => <Chip key={x.code} name={x.name} code={x.code} />) : <span className="text-xs text-[#7c8aa0]">沒有符合的股票</span>}
-          </div>
-          {st.exits > 0 && <div className="text-xs text-[#f59e0b]">⏰ {md(st.next)} 開盤出場 {st.exits} 檔{st.exitAvg != null && <>，平均 <span className={`font-mono ${tone(st.exitAvg)}`}>{sg(st.exitAvg)}%</span></>}</div>}
-        </Panel>
-
-        <Panel icon={RotateCw} title="高當沖比：開高走低觀察" href="/turnover" accent="#22c55e" sub={`${md(tv.next)} 觀察・依 ${md(tv.asof)} 收盤`}>
-          {!!tv.dtList?.length && (<>
-            <div className="text-[11px] text-[#8b97ab] mb-1.5">高當沖比＋開高走低</div>
-            <div className="flex flex-wrap gap-1.5 mb-3">{tv.dtList.map((x) => <Chip key={x.code} name={x.name} right={x.dt != null ? `${x.dt.toFixed(0)}%` : undefined} cls="text-[#f59e0b]" />)}</div>
-          </>)}
-          <div className="text-[11px] text-[#8b97ab] mb-1.5">今日週轉率前 5</div>
-          <div className="flex flex-wrap gap-1.5">{tv.top.map((x) => <Chip key={x.code} name={x.name} right={`${x.t.toFixed(1)}%`} cls="text-[#f59e0b]" />)}</div>
-        </Panel>
-
-        <Panel icon={Globe} title="國際連動：台股開盤留意" href="/global" accent="#06b6d4" sub={`美股 ${md(gl.date)} 收盤`}>
-          <div className="flex flex-wrap gap-1.5 mb-3">{gl.idx.map((x) => <Chip key={x.name} name={x.name} right={`${sg(x.chg)}%`} cls={tone(x.chg)} />)}</div>
-          <div className="space-y-2">
-            {gl.groups.map((g) => (
-              <div key={g.name} className="text-[13px]">
-                <div className="flex items-center justify-between"><span className="text-slate-200">{g.name}</span><span className={`font-mono ${tone(g.chg)}`}>{g.sym} {sg(g.chg)}%</span></div>
-                {!!g.react.length && <div className="text-[11px] text-[#8b97ab]">{g.react.map((r) => <span key={r.name} className="mr-2">{r.name} <span className={tone(r.exp)}>{sg(r.exp, 1)}%</span></span>)}</div>}
-              </div>
-            ))}
-          </div>
-        </Panel>
-      </div>
-
-      {h.week && <Week w={h.week} />}
 
       <WatchCard />
     </section>
