@@ -31,8 +31,8 @@ G: dict = {}
 LIMIT_TOL = 0.005
 
 
-def load(end: str | None = None) -> dict:
-    """end 有給＝實體截斷（樣本內階段後面的資料完全不進記憶體，程式想偷看也看不到）"""
+def load(end: str | None = None, start: str | None = None) -> dict:
+    """start 有給＝只留那天以後（檢查只抓近 3 年日線會不會算出不同訊號）；end 有給＝實體截斷（樣本內階段後面的資料完全不進記憶體，程式想偷看也看不到）"""
     if G:
         return G
     g = dict(P.load())
@@ -44,6 +44,8 @@ def load(end: str | None = None) -> dict:
     dropped = [str(x) for x in days[~keep]]
     if end:
         keep &= days <= end
+    if start:
+        keep &= days >= start
     x = {k: g[k][keep] for k in "OHLCAV"}
     days = [str(d) for d in days[keep]]
     C, A, O, H, L, V = (x[k] for k in "CAOHLV")
