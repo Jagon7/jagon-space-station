@@ -4,7 +4,8 @@
   只有 Actions 有 yahoo_adj，所以先在那裡輸出，後面的回測在本機就能跑
   價格欄位都是「相對當天參考價」；隔天欄位（n*）是「相對隔天參考價」，除權息、停牌都對得上
   留下的列：前一天為止 20 天漲幅前 20%、或前 10 天有漲停、或當天跌破前 20 天最低、或當天漲 ≥ 5%、或隨機 12%（對照用，w＝1/0.12）
-用法：python scripts/research_ovndip_export.py is｜oos
+  touch：2020-03 起「沒開漲停、盤中碰到漲停」的股票日全部（鎖住後打開低接用），另存缺 1 分 K 的清單 need_1m.json
+用法：python scripts/research_ovndip_export.py is｜oos｜touch
 """
 from __future__ import annotations
 
@@ -61,19 +62,31 @@ def main(which: str):
         if j is not None:
             D[bisect.bisect_left(days, r[3]):bisect.bisect_right(days, r[4]), j] = True
     rnd = np.random.default_rng(7).random(C.shape) < SAMPLE
-    if which != "is":                                            # 同一顆種子、樣本外檔只存 2020 起
-        pass
     with np.errstate(invalid="ignore"):
         keep = U1 & ~BAD & np.isfinite(c) & ((f["p_pct20"] >= 0.8) | (f["p_lu10"] >= 1) | (lo < f["p_lo20"]) | (c >= 1.05) | rnd)
-    keep[:bisect.bisect_left(days, START if which == "is" else "2020-01-01")] = False
+        if which == "touch":
+            keep = U1 & ~BAD & np.isfinite(c) & (O < G["lu"]) & (H >= G["lu"])
+    keep[:bisect.bisect_left(days, {"is": START, "oos": "2020-01-01", "touch": "2020-03-02"}[which])] = False
     t, j = np.nonzero(keep)
     out = {k: v[t, j].astype(np.float32) for k, v in f.items()}
     out.update(t=t.astype(np.int16), j=j.astype(np.int16), disp=D[t, j], rnd=rnd[t, j], days=np.array(days), codes=np.array(G["codes"]),
                tw=G["TW"], mkt=G["mkt"], nU=U1.sum(1).astype(np.int16))
-    # 大盤狀態（每天，前一天以前可算）：股池漲家比、強勢股隔夜平均
     OUT.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(OUT / f"ev_{which}.npz", **out)
     print(which, len(t), days[t[0]], days[t[-1]], round((OUT / f"ev_{which}.npz").stat().st_size / 1e6, 1), "MB", "dropped", G["dropped"])
+    if which == "touch":
+        import gzip
+        have, need = {}, []
+        pc = sh(L.ff(C))
+        for a, k in zip(t, j):
+            m, key = days[a][:7], f"{days[a]}|{G['codes'][k]}"
+            if m not in have:
+                f1 = L.D / "intraday_1m" / f"{m}.json.gz"
+                have[m] = set(json.loads(gzip.decompress(f1.read_bytes()))) if f1.exists() else set()
+            if key not in have[m]:
+                need.append([days[a], G["codes"][k], round(float(pc[a, k]), 4)])
+        (OUT / "need_1m.json").write_text(json.dumps(need), encoding="utf-8")
+        print("碰到漲停", len(t), "缺 1 分 K", len(need), {y: sum(x[0][:4] == y for x in need) for y in sorted({x[0][:4] for x in need})})
     print({k: round(float(np.isnan(v).mean()), 3) for k, v in out.items() if v.dtype == np.float32})
 
 
