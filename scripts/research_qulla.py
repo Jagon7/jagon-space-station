@@ -47,8 +47,8 @@ def need():
         E = Q.events_close(p)
         res[nm] = {"要": len(ks), "缺": len(miss), "收盤版事件": len(E["t"]), "收盤版 2020 前": sum(G["days"][t] < "2020" for t in E["t"])}
         if nm in FETCH:
-            miss = {k for k in miss if k not in tot}
-            tot.update({k: (FETCH.index(nm), h) for k, h in zip(sorted(miss), np.random.default_rng(1).random(len(miss)))})
+            for k, h in zip(miss, np.random.default_rng(1).random(len(miss))):
+                tot[k] = min(tot.get(k, (99, h)), (FETCH.index(nm), h))
         print(nm, res[nm], flush=True)
     rows = [[G["days"][t], G["codes"][j], round(float(pc[t, j]), 4)] for t, j in sorted(tot, key=tot.get)]
     res["各級要抓"] = {nm: sum(v[0] == i for v in tot.values()) for i, nm in enumerate(FETCH)}
