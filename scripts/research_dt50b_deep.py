@@ -20,7 +20,7 @@ import research_dt50_deep as P  # noqa: E402
 P.OUTD = P.ROOT / "data" / "research" / "dt50" / "second"
 P.M1X = Path("/tmp/dt50b_m1x.json.gz")
 OUTD, COST, TOP = P.OUTD, P.COST, P.TOP
-KS = ["BA24", "BA27"]
+KS = ["BA24", "BA27"]                                                # 日線變體兩個都做；報告只寫過關的 BA24
 
 
 def daily(_=()):
@@ -160,7 +160,7 @@ def write(only=()):
     import research_dt50b_deep_texts as TX
     d = P.D()
     A = TX.questions(d)
-    for k in only or KS:
+    for k in only or A:
         q = A[k]
         assert len(q) == 10, (k, len(q))
         p = P.DOCD / f"dt50b_{k[1:].lower()}.md"

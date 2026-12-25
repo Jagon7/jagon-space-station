@@ -15,6 +15,7 @@ OUTD = ROOT / "data" / "research" / "dt50" / "second"
 F.OUTD = OUTD
 F.TH_GRID.update({"BA7": [-.1, -.2, -.3], "BA10": [.02, .03, .05], "BA11": [.7, .8, .9], "BA15": [.08, .10, .12], "BA23": [.05, .10, .15], "BA24": [5, 10, 20], "BA27": [.75, 1, 1.25], "BA29": [.15, .2, .3]})
 OLD7 = ("H1+", "R2+", "S3", "V3+", "X7+", "V1+", "H8+")
+F.OVERVIEW = "dt50b_overview.png"
 F.sid = lambda k: "dt50b_" + k[1:].lower()
 
 
@@ -23,6 +24,15 @@ def heavy():
     import research_dt50b as W
     F.Q, F.I = W.Q, W.I
     return W
+
+
+def spec(k, _f=F.spec):
+    x = _f(k)
+    x.script, x.notes = "scripts/research_dt50b_final.py sop", ["第二輪 63 個想法，連第一輪一共 174 條規則一起做多重檢定；過關標準見 docs/research/dt50/second/gate.md"]
+    return x
+
+
+F.spec = spec
 
 
 def overlap(only):
