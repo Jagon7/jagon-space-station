@@ -12,7 +12,7 @@
   停損：空單 昨收 +7.5%（使用者規定）、多單 昨收 −7.5%；收在漲（跌）停出不掉 → 隔天開盤出
   成本：當沖來回 0.23%＋滑價 0.10%（篩選用開盤價成交；留下的再用 1 分 K 驗證 09:05 成交）
 對照：同一天、同波動（近 60 日平均 |K 棒| 五等分）× 同前一天漲幅（五等分）的股票平均；跟開盤跳空有關的想法改用 波動 × 跳空
-用法：python scripts/research_dt50.py prereg｜scan [代號…]｜attack 代號…
+用法：python scripts/research_dt50.py prereg｜scan [代號…]｜attack 代號…｜need 代號…
 """
 from __future__ import annotations
 
@@ -327,6 +327,41 @@ def attack(only):
     (OUTD / "is_base_daily.json.gz").write_bytes(gzip.compress(json.dumps(base, ensure_ascii=False).encode(), 9, mtime=0))
 
 
+def need(only):
+    """過關想法 2020-06 起的訊號（每天前 10 檔），給 1 分 K 驗證 09:05 成交；這一步不印任何樣本外績效"""
+    setup()
+    have = set()
+    for f in glob.glob(str(ROOT / "data" / "research" / "intraday_1m" / "*.json.gz")):
+        have |= {k for k, v in json.loads(gzip.decompress(Path(f).read_bytes())).items() if v}
+    live, d = live_sets(), G["days"]
+    old = {}
+    for n, s in live.items():
+        for q in s:
+            old.setdefault(q, []).append(n)
+    twr, am, dtr = I.X["prev"](I.X["mkt"][:, None])[:, 0], N.prev(B.amp("abs", 60)), N.prev(PH.dt_ratio())
+    val, r1, r20 = N.prev(G["VAL"]), N.prev(I.X["r1"]), N.prev(F["r20"])
+    f = lambda x, n=4: None if not np.isfinite(x) else round(float(x), n)  # noqa: E731
+    sg, nd = {}, {}
+    for k in only:
+        rows = []
+        for t, j, sc in picks(k)[0]:
+            if d[t] < "2020-06-01":
+                continue
+            rows.append([d[t], G["codes"][j]] + [f(G[q][t, j], 3) for q in ("REF", "O", "H", "L", "C")]
+                        + [f(sc), f(val[t, j] / 1e8, 2), f(r1[t, j]), f(r20[t, j]), f(dtr[t, j], 3), f(am[t, j]), f(twr[t]), int(I.X["islu"][t, j]), "、".join(old.get((t, j), []))])
+            nd[(d[t], G["codes"][j])] = f(G["C"][t - 1, j], 3)
+        sg[k] = rows
+        print(k, "訊號", len(rows), "已有 1 分 K", sum(f"{r[0]}|{r[1]}" in have for r in rows), flush=True)
+    (OUTD / "signals.json.gz").write_bytes(gzip.compress(json.dumps(sg, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
+    todo = [[a, c, p] for (a, c), p in nd.items() if f"{a}|{c}" not in have and p]
+    rng = np.random.default_rng(20261225)            # 日子先隨機排：流量不夠抓完時，抓到的是隨機的日子，不會偏向某段行情
+    ds = sorted({x[0] for x in todo})
+    od = dict(zip(ds, rng.permutation(len(ds))))
+    todo.sort(key=lambda x: (od[x[0]], x[1]))
+    (OUTD / "need_1m.json").write_text(json.dumps(todo, separators=(",", ":")), encoding="utf-8")
+    print("合計", len(nd), "還要抓", len(todo), "天數", len(ds), flush=True)
+
+
 def tstat(x):
     x = np.asarray(x, float)
     return float(x.mean() / (x.std(ddof=1) / len(x) ** 0.5)) if len(x) > 5 and x.std() > 0 else 0.0
@@ -389,4 +424,4 @@ def scan(only=()):
 
 if __name__ == "__main__":
     c, *a = sys.argv[1:]
-    {"prereg": prereg, "scan": lambda: scan(a), "attack": lambda: attack(a)}[c]()
+    {"prereg": prereg, "scan": lambda: scan(a), "attack": lambda: attack(a), "need": lambda: need(a)}[c]()
