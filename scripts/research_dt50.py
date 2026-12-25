@@ -12,7 +12,7 @@
   停損：空單 昨收 +7.5%（使用者規定）、多單 昨收 −7.5%；收在漲（跌）停出不掉 → 隔天開盤出
   成本：當沖來回 0.23%＋滑價 0.10%（篩選用開盤價成交；留下的再用 1 分 K 驗證 09:05 成交）
 對照：同一天、同波動（近 60 日平均 |K 棒| 五等分）× 同前一天漲幅（五等分）的股票平均；跟開盤跳空有關的想法改用 波動 × 跳空
-用法：python scripts/research_dt50.py prereg｜scan [代號…]
+用法：python scripts/research_dt50.py prereg｜scan [代號…]｜attack 代號…
 """
 from __future__ import annotations
 
@@ -158,12 +158,29 @@ def gross():
     return I.X["GR"]
 
 
-def base_mask():
-    if "BM" not in I.X:
+def no_short():
+    """不能先賣後買的日子（2026-12-25 第一輪後更正，看樣本外之前）：停止過戶日前五個營業日起暫停先賣後買
+    （https://www.twse.com.tw/zh/products/system/day-trading.html）；除息日＝停止過戶開始前 2 個營業日 → 除息日前 3 天～後 1 天；
+    融券另從前 4 天起停 → 一起排除前 4 天～後 1 天。除權息日用還原因子變動抓；股東會停止過戶 2022 起上市看 TWT92U，其他抓不到
+    另外要能融資券（融資餘額表有這檔）才能當沖的代理"""
+    if "NS" not in I.X:
+        k = B.b(np.abs(G["K"] / N.prev(G["K"]) - 1) > 0.0005)
+        m = np.zeros(k.shape, bool)
+        for d in range(-1, 5):                      # d=4：除息日前 4 天；d=-1：後 1 天
+            m |= np.roll(k, -d, axis=0)
+        M = PH.margin_bal()
+        el = pd.DataFrame(np.isfinite(M).astype(float)).rolling(10, min_periods=1).max().to_numpy() > 0
+        I.X["NS"] = m | ~N.prev(el)
+    return I.X["NS"]
+
+
+def base_mask(side=-1):
+    k = "BM" if side < 0 else "BML"
+    if k not in I.X:
         m = N.prev(I.X["pool"]) & B.tradable()
         m[:bisect.bisect_left(G["days"], START)] = False
-        I.X["BM"] = m
-    return I.X["BM"]
+        I.X[k] = m & ~no_short() if side < 0 else m
+    return I.X[k]
 
 
 def control(side, how):
@@ -172,12 +189,24 @@ def control(side, how):
     if k in I.X:
         return I.X[k]
     R = gross()[0 if side < 0 else 1]
-    m = base_mask() & np.isfinite(R)
-    v, q = N.prev(B.amp("abs", 60)), (N.prev(I.X["r1"]) if how == "r1" else I.X["on"])
+    m = base_mask(side) & np.isfinite(R)
+    v, q = N.prev(B.amp("abs", 60)), (I.X["on"] if how == "gap" else N.prev(I.X["r1"]))
     out = np.full(R.shape, np.nan)
+    red = N.prev(I.X["red"])
     for t in range(len(R)):
         js = np.flatnonzero(m[t] & np.isfinite(v[t]) & np.isfinite(q[t]))
         if len(js) < 100:
+            continue
+        if how == "strict":         # 波動 10 等分 × T 日紅黑 × 前一天漲幅 3 等分
+            a = np.argsort(np.argsort(v[t, js])) * 10 // len(js)
+            cell = np.zeros(len(js), int)
+            for g in range(10):
+                for c in (0, 1):
+                    w = np.flatnonzero((a == g) & (red[t, js] == bool(c)))
+                    if len(w):
+                        cell[w] = (g * 2 + c) * 3 + np.argsort(np.argsort(q[t, js[w]])) * 3 // len(w)
+            s, n = np.bincount(cell, R[t, js], 60), np.bincount(cell, minlength=60)
+            out[t, js] = np.where(n[cell] >= 2, (s / np.maximum(n, 1))[cell], np.nan)
             continue
         a = np.argsort(np.argsort(v[t, js])) * 5 // len(js)
         cell = np.zeros(len(js), int)
@@ -195,7 +224,7 @@ def picks(k, top=TOP, sig=None):
     v = I.IDEAS[k]
     m, sc = sig or v["fn"]()
     R = gross()[0 if v["side"] < 0 else 1]
-    m = m & base_mask() & np.isfinite(R) & np.isfinite(sc)
+    m = m & base_mask(v["side"]) & np.isfinite(R) & np.isfinite(sc)
     out = []
     for t in np.flatnonzero(m.any(1)):
         js = np.flatnonzero(m[t])
@@ -213,6 +242,82 @@ def window(k, m):
     t = np.flatnonzero(m.any(1))
     i0 = bisect.bisect_left(d, I.IDEAS[k]["late"])
     return d[max(i0, t[0])], d[i0 + int((len(d) - i0) * 0.6)]
+
+
+def live_sets():
+    """現行放空策略的 (交易日索引, 股票索引)"""
+    if "LIVE" not in I.X:
+        import research_scorecard as S
+        Pm, ci, di = S.params(), I.X["ci"], G["di"]
+        out = {}
+        for nm, f in (("85g", lambda: S.sig_g85(Pm)), ("族群弱勢", lambda: S.sig_gweak(Pm)), ("高當沖比", lambda: S.sig_dtfade(Pm)[0]), ("漲停隔日黑K", lambda: S.sig_lulock(Pm)[0])):
+            on = I.X["on"]
+            out[nm] = {(di[x[0]] + 1, ci[x[1]]) for x in f() if x[0] in di and x[1] in ci and di[x[0]] + 1 < len(on)
+                       and x[3] <= on[di[x[0]] + 1, ci[x[1]]] * 100 <= x[4]}
+        for nm, k in (("股性黑K", "A"), ("弱勢股急漲", "B")):
+            s, z = B.trade_mask(k, B.DEF[k])
+            R = gross()[0]
+            st = set()
+            for t in np.flatnonzero(s.any(1)):
+                js = np.flatnonzero(s[t] & np.isfinite(R[t]) & base_mask()[t])
+                st |= {(int(t), int(j)) for j in js[np.argsort(-z[t, js], kind="stable")[:TOP]]}
+            out[nm] = st
+        I.X["LIVE"] = out
+        print("現行策略訊號數", {k: len(v) for k, v in out.items()}, flush=True)
+    return I.X["LIVE"]
+
+
+def row(rows, cst):
+    """[(t, 毛報酬, 對照)] → 短摘要（樣本內攻防用）"""
+    if len(rows) < 30:
+        return {"n": len(rows)}
+    df = pd.DataFrame(rows, columns=["t", "g", "c"])
+    by = df.groupby("t")["g"]
+    p = by.sum() / TOP - by.count() * cst / TOP
+    ex = (df["g"] - df["c"]).groupby(df["t"]).mean().dropna()
+    return {"n": len(df), "net": round((df["g"].mean() - cst) * 100, 3), "t": round(tstat(p), 2), "ex": round(ex.mean() * 100, 3), "t_ex": round(tstat(ex), 2)}
+
+
+def attack(only):
+    """第二輪：只用樣本內，拆掉每個過第一輪的想法"""
+    setup()
+    d, cst0 = G["days"], B.costs.cost("stock_daytrade") + SLIP
+    live, res, sets = live_sets(), {}, {}
+    val, lu = N.prev(G["VAL"]), N.prev(I.X["islu"])
+    for k in only:
+        v = I.IDEAS[k]
+        pk, m = picks(k)
+        d0, d1 = window(k, m)
+        R = gross()[0 if v["side"] < 0 else 1]
+        C1, C2 = control(v["side"], v.get("ctl", "r1")), control(v["side"], "strict")
+        pk = [(t, j) for t, j, _ in pk if d0 <= d[t] <= d1]
+        sets[k] = set(pk)
+        mid = pk[len(pk) // 2][0] if pk else 0
+        f = lambda c, q, x=0.0: row([(t, R[t, j], c[t, j]) for t, j in pk if q(t, j)], cst0 + x)  # noqa: E731,B023
+        old = set().union(*live.values())
+        o = {"全部": f(C1, lambda t, j: True), "嚴格對照（波動10×紅黑×漲幅3）": f(C2, lambda t, j: True), "前半": f(C2, lambda t, j: t < mid), "後半": f(C2, lambda t, j: t >= mid),  # noqa: B023
+             "成交 ≥ 3 億": f(C2, lambda t, j: val[t, j] >= 3e8), "成交 < 3 億": f(C2, lambda t, j: val[t, j] < 3e8), "T 日沒漲停": f(C2, lambda t, j: not lu[t, j]),
+             "開平高 ≥ 0": f(C2, lambda t, j: I.X["on"][t, j] >= 0), "開低 < 0": f(C2, lambda t, j: I.X["on"][t, j] < 0), "滑價再多 0.2%": f(C2, lambda t, j: True, 0.002),
+             "拿掉現行 6 個放空策略選到的": f(C2, lambda t, j: (t, j) not in old),
+             "和現行重疊%": {q: round(100 * len(sets[k] & s) / max(1, len(sets[k])), 1) for q, s in live.items()}}
+        res[k] = o
+        print(k, v["name"], flush=True)
+        for q, x in o.items():
+            print("   ", q, x, flush=True)
+    ov = {a: {z: round(100 * len(sets[a] & sets[z]) / max(1, len(sets[a])), 0) for z in only if z != a} for a in only}
+    print("彼此重疊%（列選到的有幾 % 也在欄）", json.dumps(ov, ensure_ascii=False), flush=True)
+    # 現行策略與全股池同口徑每日損益（當去重複的迴歸因子）
+    R, base = gross()[0], {}
+    for nm, s in live.items():
+        q = {}
+        for t, j in s:
+            if START <= d[t] <= IS_END and np.isfinite(R[t, j]):
+                q.setdefault(d[t], []).append(R[t, j] - cst0)
+        base[nm] = {x: round(float(sum(y) / max(TOP, len(y))), 6) for x, y in sorted(q.items())}
+    mm = base_mask() & np.isfinite(R)
+    base["全股池"] = {d[t]: round(float(R[t, mm[t]].mean()), 6) for t in range(len(d)) if START <= d[t] <= IS_END and mm[t].any()}
+    (OUTD / "is_attack.json").write_text(json.dumps({"res": res, "overlap": ov}, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+    (OUTD / "is_base_daily.json.gz").write_bytes(gzip.compress(json.dumps(base, ensure_ascii=False).encode(), 9, mtime=0))
 
 
 def tstat(x):
@@ -277,4 +382,4 @@ def scan(only=()):
 
 if __name__ == "__main__":
     c, *a = sys.argv[1:]
-    {"prereg": prereg, "scan": lambda: scan(a)}[c]()
+    {"prereg": prereg, "scan": lambda: scan(a), "attack": lambda: attack(a)}[c]()
