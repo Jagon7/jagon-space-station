@@ -13,6 +13,8 @@ type Unit = "amt" | "lots";
 type Agg = {
   code: string; net: number; netLots: number; amt: number; days: number; buyDays: number;
   branches: Set<string>; last: string; perDay: Map<number, [number, number]>;
+  // 金額、張數排行分開取前 50 名，某天某分點只上其中一榜時另一種沒有資料：記下各有幾筆，缺的不當 0 顯示
+  amtCells: number; lotsCells: number;
 };
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -84,8 +86,10 @@ export default function BrokerDashboard() {
           if (di < from) continue;
           const net = ba != null && sa != null ? ba - sa : 0;
           const netLots = bl != null && sl != null ? bl - sl : 0;
-          const a = m.get(code) ?? { code, net: 0, netLots: 0, amt: 0, days: 0, buyDays: 0, branches: new Set<string>(), last: "", perDay: new Map() };
+          const a = m.get(code) ?? { code, net: 0, netLots: 0, amt: 0, days: 0, buyDays: 0, branches: new Set<string>(), last: "", perDay: new Map(), amtCells: 0, lotsCells: 0 };
           a.net += net;
+          if (ba != null && sa != null) a.amtCells++;
+          if (bl != null && sl != null) a.lotsCells++;
           a.netLots += netLots;
           a.amt += (ba ?? 0) + (sa ?? 0);
           const pd = a.perDay.get(di) ?? [0, 0];
@@ -139,7 +143,15 @@ export default function BrokerDashboard() {
     { key: "net", label: unit === "amt" ? "累積買賣超" : "累積買賣超（張）", align: "right", sort: (a) => Math.abs(v(a)), render: (a) => <span className={color(v(a))}>{fmt(a)}</span> },
     {
       key: "other", label: unit === "amt" ? "張數" : "金額", align: "right",
-      render: (a) => <span className="text-slate-400">{unit === "amt" ? `${signed(a.netLots.toLocaleString(), a.netLots)} 張` : signed(wan(a.net), a.net)}</span>,
+      render: (a) => {
+        // 另一種單位：完全沒資料顯示「—」，只有部分天數有資料加 * 並說明
+        const [have, total] = unit === "amt" ? [a.lotsCells, a.amtCells] : [a.amtCells, a.lotsCells];
+        if (!have) return <span className="text-slate-600" title={unit === "amt" ? "張數排行沒有這檔（多為高價股），無張數資料" : "金額排行沒有這檔，無金額資料"}>—</span>;
+        const text = unit === "amt" ? `${signed(a.netLots.toLocaleString(), a.netLots)} 張` : signed(wan(a.net), a.net);
+        return have < total
+          ? <span className="text-slate-500" title={`只有 ${have}／${total} 筆有${unit === "amt" ? "張數" : "金額"}資料，數字不完整`}>{text}*</span>
+          : <span className="text-slate-400">{text}</span>;
+      },
     },
     { key: "days", label: "買超／上榜天數", align: "right", sort: (a) => a.buyDays, render: (a) => <span className="text-slate-400">{a.buyDays}／{a.days}</span> },
     ...(multi ? [{ key: "br", label: "分點數", align: "right" as const, sort: (a: Agg) => a.branches.size, render: (a: Agg) => <span className="text-slate-300" title={[...a.branches].join("、")}>{a.branches.size}</span> }] : []),
@@ -150,7 +162,7 @@ export default function BrokerDashboard() {
     <div>
       <Note>
         追蹤指定券商分點每天買賣了哪些股票。資料來自券商網站的「分點進出」排行，每個分點每天只列買超、賣超各前 50 名（金額與張數排行分別取），
-        所以累積數字是這些上榜紀錄的加總，不是完整成交明細。金額以「萬」顯示，紅色為買超、綠色為賣超。
+        所以累積數字是這些上榜紀錄的加總，不是完整成交明細。金額以「萬」顯示，紅色為買超、綠色為賣超；只上了金額或張數其中一榜時，另一欄顯示「—」，部分天數缺資料加「*」。
       </Note>
 
       <BigMoves branches={index.data.branches} dates={dates} onPick={setStock} />
