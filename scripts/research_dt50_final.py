@@ -4,6 +4,7 @@
   m1 [代號…]   本機：signals.json.gz 的訊號用 1 分 K，09:05 那根開盤成交 → data/research/dt50/m1.json
                只算「那一天的訊號全部查過 1 分 K」的日子（既有 1 分 K 偏爆量股，缺漏的日子整天不算，才不會偏）
   oos 代號…    Actions：樣本外（2020 起）只看一次；代號要先在 gate.md 定案
+  sop 代號…    Actions：八步驗證＋優化點＋十輪攻防 → docs/research/dt50_<代號>.md、registry
 成本：當沖來回 0.23%＋滑價 0.10%＝0.33%；停損昨收 +7.5%；每天前 10 檔、每檔 1/10 本金、不複利
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUTD = ROOT / "data" / "research" / "dt50"
 SLIP, TOP, STOP, CUT = 0.001, 10, 0.075, "2023-12-31"
 _C: dict = {}
+T: dict = {}
 # signals.json.gz 欄位
 D, CODE, REF, O, H, L, C, SC, VAL, R1, R20, DTR, AMP, TWR, LU, OLD = range(16)
 
@@ -259,10 +261,115 @@ def oos(only):
     (OUTD / "oos_daily.json.gz").write_bytes(gzip.compress(json.dumps(daily).encode(), 9, mtime=0))
 
 
+# ------------------------------------------------------------------ 報告
+SURV = "只有現在還掛牌的股票（沒有下市股）→ 存活者偏差；放空策略少了下市前大跌的股票，回測可能偏保守（推測，影響多大不知道）"
+F_ = lambda v: f"夏普 {v['sharpe']:.2f}、每筆 {v['avg']:+.2f}%、回撤 {v['mdd']:.0f}%、{v['n']} 筆（2023 前夏普 {_n(v['sh1'])}／2024 起 {_n(v['sh2'])}）" if v.get("sharpe") is not None else f"筆數太少（{v.get('n')}）"  # noqa: E731
+
+
+def _n(x, nd=2):
+    return "不知道" if x is None or x != x else f"{x:.{nd}f}"
+
+
+def sid(k):
+    return "dt50_" + k.rstrip("+").lower()
+
+
+def spec(k):
+    from bt import Spec
+    v, p = I.IDEAS[k], params(k)
+    parts = v["econ"].split("失效：")
+    grid = {**({"th": TH_GRID[k.rstrip("+")]} if "th" in p else {}), "top": [5, 10, 20], "minval": [5e7, 1e8, 3e8], "gap": [.02, .03, .05]}
+    return Spec(id=sid(k), name=v["name"].replace("（重建）", "") + "（隔日當沖空）", kind="daytrade", idea=T[k]["idea"],
+                economics=parts[0] + ("什麼情況會失效：" + parts[1] if len(parts) > 1 else ""), hypothesis=T[k]["hyp"],
+                universe="上市櫃普通股、T 日成交金額 > 5000 萬、收盤 ≥ 10 元、T+1 不在處置中、不在停止過戶前的暫停先賣後買期間、沒暫停融券、T 日沒收跌停",
+                entry=v["rule"] + "；T+1 開盤位階 ≤ +5%；分數最高的 10 檔；T+1 09:05 放空", exit="T+1 收盤回補（13:20 起掛單）", stop="昨收 +7.5%（盤中觸價就回補）",
+                sizing="每檔 1/10、固定本金不複利", execution="第 2 節那張表用 T+1 開盤價＋滑價 0.10%（只當參考，開盤價空不到）；能不能用看 09:05 那根 1 分 K 開盤成交的版本",
+                data=["data/research/yahoo_adj（Yahoo 日線，2011 起）", "data/research/intraday_1m（永豐 1 分 K，2020-06 起，只查行情）", "data/research/disposal_hist.json（處置）", "融資餘額、當沖比、三大法人（證交所、櫃買公開資料）"],
+                start=Q.START, is_end=Q.IS_END, params=p, grid=grid, cost="stock_daytrade", capital_note="最多同時 10 檔、每檔 1/10；例：本金 1,000 萬＝每檔 100 萬。高價股一張就超過，要跳過或加本金",
+                live="未上線（研究）", script="scripts/research_dt50_final.py sop", notes=["99 條規則一起篩，過關標準見 docs/research/dt50/gate.md"])
+
+
+def opts(x):
+    j = lambda *q: "；".join(f"{b} {F_(x[a])}" for a, b in q)  # noqa: E731
+    same = lambda *q: j(*[(a, a) for a in q])  # noqa: E731
+    base = ("正式：09:05 空、收盤補", "正式版")
+    return [("進場時間", j(base, *[(f"進場 {t}", t) for t in ("09:01", "09:03", "09:10", "09:20", "09:30", "10:00")])),
+            ("出場時間", j(*[(f"出場 {t}", t) for t in ("10:00", "11:00", "12:00", "13:00", "13:20")]) + "；收盤＝正式版"),
+            ("停損", same("停損 進場 +3%", "停損 進場 +5%", "停損 昨收 +5%", "停損 不設") + "（不設停損沒算足鎖漲停補不回的風險，不能當真）"),
+            ("每天檔數", same("檔數 前 3 檔", "檔數 前 5 檔") + "；前 10 檔＝正式版"),
+            ("開盤位階", same("開盤 0～1%", "開盤 1～3%", "開盤 3～5%")),
+            ("成交金額門檻", same("成交 < 1 億", "成交 ≥ 1 億", "成交 ≥ 3 億", "成交 ≥ 10 億")),
+            ("大盤濾網（T 日加權）", same("T 日加權漲 < 1%", "T 日加權漲 ≥ 1%", "T 日加權收跌")),
+            ("進場前確認（09:05 對開盤價）", same("09:05 低於開盤", "09:05 高於開盤")),
+            ("分數門檻", same("分數高的一半（門檻用 2023 前）", "分數低的一半")),
+            ("股價跳動單位", same("一檔 ≤ 股價 0.2%", "一檔 > 股價 0.2%")),
+            ("當沖比", same("當沖比 ≥ 50%", "當沖比 < 50%")),
+            ("前 20 日漲幅", same("20 日漲 < 10%", "20 日漲 ≥ 10%")),
+            ("去掉現行 6 個放空策略也選到的", same("現行 6 策略沒選到的", "現行 6 策略也選到的"))]
+
+
+def debate(k, x, z):
+    b, q = x["正式：09:05 空、收盤補"], x["_"]
+    g = lambda a: F_(x[a])  # noqa: E731
+    p10, p25, p50 = q["09:01～09:05 成交金額（萬）p10 p25 p50"]
+    lk, st = q["停損後收在漲停附近／停損筆數"]
+    e = q["當天加權"]
+    R = [("成交價與滑價", "09:05 掛空單，實際成交比 K 棒開盤差一檔怎麼辦？", f"正式版已含 0.10% 滑價。0.2% {g('滑價 0.2%')}；0.3% {g('滑價 0.3%')}；0.4% {g('滑價 0.4%')}。一檔平均占股價 {q['一檔占股價 % 平均']:.2f}%"),
+         ("流動性與容量", "量不夠，自己的單會把價格壓下去", f"09:01～09:05 五分鐘成交金額：最差一成 {p10:,} 萬、四分之一 {p25:,} 萬、中位 {p50:,} 萬。以不超過五分鐘量的 5% 計，中位的股票每檔約 {p50 * .05:,.0f} 萬、四分之一的股票只有 {p25 * .05:,.0f} 萬"),
+         ("漲跌停", "碰停損後鎖漲停，補不回來", f"停損 {st} 筆，其中 {lk} 筆收盤在漲停附近（占 {100 * lk / max(1, st):.0f}%）；這些可能成交不到，要當天 18:00 前申報借券、費率上限 7%。停損成交在那分鐘最高價：{g('停損 成交在那分鐘最高價')}"),
+         ("資料延遲與決策時點", "訊號要的資料，前一晚拿得到嗎？", T[k]["delay"] + f"。T+1 開盤位階 09:00 才知道，09:05 下單有 5 分鐘。晚到 09:10：{g('進場 09:10')}；09:30：{g('進場 09:30')}"),
+         ("成本與稅", "當沖稅減半到 2027-12-31，取消怎麼辦？", f"成本 0.23%＋滑價 0.10%；不扣成本 {g('毛（不扣成本、不扣滑價）')}；成本加倍（0.46%＋0.10%）{g('成本加倍')}"),
+         ("跳空與停損執行", "一根 K 棒直接跳過停損價", f"回測碰到停損價才出，K 棒開盤已超過就用開盤價；單筆虧超過 8% 有 {q['單筆虧超過 8% 筆數']} 筆／{b['n']} 筆。最差 5 天（佔本金 %）：" + "、".join(f"{d} {v}" for d, v in q["最差 5 天"])),
+         ("集中度", "同一天空一堆同族群的股票，一起軋", f"平均每天 {q['每天平均筆數']:.1f} 檔、每檔 1/10。前 3 檔 {g('檔數 前 3 檔')}；最差月 {q['最差月'][0]} {q['最差月'][1]:.1f}%"),
+         ("存活者偏差與還原價", "沒有下市股、還原價錯誤", SURV + "。還原價可疑的日子整天跳過；1 分 K 開盤對齊日線開盤"),
+         ("市場狀態", "只是空頭或大跌日賺錢？", "當天加權 " + "、".join(f"{a}（{v[0]} 天）平均 {v[1]:+.2f}%" for a, v in e.items() if v[1] is not None) + f"；和加權漲跌相關 {q['和加權當天漲跌相關']:.2f}。扣掉同日同類股票後樣本外超額 {z['ex']:+.2f}%（t {z['ex_t']:.1f}）、嚴格對照 {z['ex_strict']:+.2f}%（t {z['ex_strict_t']:.1f}）"),
+         ("執行紀律", "撐得住嗎？做得來嗎？", f"最長回撤 {b['mddDays']} 個交易日、最大回撤 {b['mdd']:.0f}%；賺錢月 {q['賺錢月 %']:.0f}%。每天最多 10 檔、09:05 一次下完，停損要用觸價單，不能手動")]
+    v = T[k].get("verdict10", [""] * 10)
+    return "\n".join(["## 9. 十輪實務攻防", "", "| 輪 | 題目 | 攻 | 守（實測） | 結論 |", "|---|---|---|---|---|"] + [f"| {i} | {a} | {c} | {d} | {w} |" for i, ((a, c, d), w) in enumerate(zip(R, v), 1)])
+
+
+def m1_table(x):
+    b = x["正式：09:05 空、收盤補"]
+    q = x["_"]
+    return "\n".join(["| 項目（2020-06 起，1 分 K，全是樣本外） | 數值 |", "|---|---|", f"| 夏普 | {b['sharpe']:.2f}（2023 前 {_n(b['sh1'])}、2024 起 {_n(b['sh2'])}） |",
+                      f"| 平均損益率（每筆，扣 0.33%）／勝率 | {b['avg']:+.2f}%（中位 {b['med']:+.2f}%）／{b['win']:.0f}% |", f"| 最大回撤／最長回撤 | {b['mdd']:.1f}%（佔本金）／{b['mddDays']} 個交易日 |",
+                      f"| 每年損益（佔本金，不複利） | {b['ann']:+.1f}% |", "| 逐年（佔本金） | " + "、".join(f"{y} {v:+.0f}%" for y, v in b["yearly"].items()) + " |",
+                      f"| 筆數 | {b['n']} 筆，平均每天 {q['每天平均筆數']:.1f} 筆；碰停損 {b['stop']:.0f}% |", "| 預計使用資金 | 最多 10 檔、每檔 1/10，平均用掉 " + f"{q['每天平均筆數'] * 10:.0f}% |", "| 持倉 | 當天 |", "| 停損 | 昨收 +7.5%，1 分 K 碰到就出 |",
+                      f"| 可用天數 | {q['可用天數／全部'][0]}／{q['可用天數／全部'][1]} 天（只算訊號全部有 1 分 K 的日子） |"])
+
+
+def sop(only):
+    global T
+    from bt import report, run_pipeline
+    Q.setup()
+    T = json.loads((OUTD / "texts.json").read_text(encoding="utf-8"))
+    X1, Z = (json.loads((OUTD / f).read_text(encoding="utf-8")) for f in ("m1.json", "oos_scan.json"))
+    tr = json.loads(gzip.decompress((OUTD / "m1_trades.json.gz").read_bytes()))
+    names = report._names()
+    for k in only:
+        x, z = X1[k], Z[k]["oos"]
+        out = run_pipeline(spec(k), lambda p, cost_mult=1.0, seed=None, k=k: run(k, p, cost_mult, seed), n_random=5, walk_forward=True)
+        b, g = x["正式：09:05 空、收盤補"], out["gate"]
+        ok = b["sharpe"] >= .8 and b["avg"] > 0
+        g["checks"].append({"name": "09:05 放空還能賺（2020-06 起，1 分 K）", "ok": bool(ok), "detail": f"夏普 {b['sharpe']:+.2f}、每筆 {b['avg']:+.2f}%（門檻夏普 ≥ 0.8）"})
+        g["pass" if ok else "fail"] += 1
+        if not ok:
+            g["verdict"] = "不建議"
+        w = sorted(tr[k], key=lambda r: r[3])
+        cs = [f"{lab}：{r[0]} {r[1]} {names.get(r[1], '')} 09:05 空，{r[3]:+.2f}%（{'停損' if r[4] else '收盤回補'}）" for lab, rs in (("最好", w[-3:][::-1]), ("最差", w[:3]), ("最近", tr[k][-4:])) for r in rs]
+        md = report.build(out, conclusion=T[k]["conclusion"], optimizations=opts(x), application=T[k]["app"], cases=cs, survivorship=SURV,
+                          data_check=Q.N.data_check_px() + "；09:05 版只用訊號整天查齊 1 分 K 的日子；1 分 K 程式用股性黑K已知結果核對過（夏普 2.54 vs 2.55）", live_check="沒有實盤紀錄；訊號重疊：" + "、".join(f"{n} {v}%" for n, v in z["重疊%"].items()))
+        md = md.replace("## 3. 交易想法", f"### 09:05 放空版（能不能用看這張）\n\n{m1_table(x)}\n\n![09:05 放空：累積損益、回撤、逐年](img/{sid(k)}_0905.png)\n\n- 逐筆明細（09:05 版）：`data/research/reports/{sid(k)}_0905_trades.csv`\n\n## 3. 交易想法", 1)
+        md += "\n## 8. 破壞與重建\n\n" + T["rounds"] + "\n\n" + T[k]["rounds"] + "\n\n" + debate(k, x, z) + "\n\n## 10. SOP\n\n" + T[k]["sop"] + "\n" + T["sop"] + "\n"
+        print(report.save(out, md), g["verdict"])
+        for c in g["checks"]:
+            print("  ", c["ok"], c["name"], c["detail"], flush=True)
+
+
 if __name__ == "__main__":
     c, *a = sys.argv[1:]
     if c != "m1":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import research_dt50 as Q
         import research_dt50_ideas as I
-    {"m1": m1, "oos": oos}[c](a)
+    {"m1": m1, "oos": oos, "sop": sop}[c](a)
