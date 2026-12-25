@@ -270,9 +270,12 @@ def rebound_push(e, atr, dry):
 
 def run_live(dry: bool):
     import shioaji as sj
-    from tx_regime_live import bars_today
+    from tx_regime_live import bars_today, is_holiday
     now0 = datetime.now(TPE)
     today = now0.date().isoformat()
+    if is_holiday(today):
+        log("今天休市，不跑")
+        return 0
     if now0.hour * 60 + now0.minute > 13 * 60 + 35:
         log("已經收盤（排隊中的重複執行），不跑")
         return 0

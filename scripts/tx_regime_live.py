@@ -103,6 +103,15 @@ def bars_today(api, c, shift: int, today: str):
     return out
 
 
+def is_holiday(day: str) -> bool:
+    """data/calendar.json 的休市日（週末另外看）；排程器每個平日都會叫，休市日直接結束"""
+    try:
+        hol = set(json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", []))
+    except (OSError, ValueError):
+        hol = set()
+    return day in hol or datetime.fromisoformat(day).weekday() >= 5
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -110,6 +119,9 @@ def main():
     a = ap.parse_args()
     now = datetime.now(TPE)
     today = now.date().isoformat()
+    if is_holiday(today):
+        log("今天休市，不跑")
+        return 0
     try:
         state = json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
