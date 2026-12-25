@@ -277,6 +277,11 @@ def sid(k):
     return "dt50_" + k.rstrip("+").lower()
 
 
+def rule(k):
+    b = k.rstrip("+")
+    return I.IDEAS[b]["rule"] + ("；" + I.IDEAS[k]["rule"].split("＋", 1)[1] if k != b else "")
+
+
 def spec(k):
     from bt import Spec
     v, p = I.IDEAS[k], params(k)
@@ -285,7 +290,7 @@ def spec(k):
     return Spec(id=sid(k), name=v["name"].replace("（重建）", "") + "（隔日當沖空）", kind="daytrade", idea=T[k]["idea"],
                 economics=parts[0] + ("什麼情況會失效：" + parts[1] if len(parts) > 1 else ""), hypothesis=T[k]["hyp"],
                 universe="上市櫃普通股、T 日成交金額 > 5000 萬、收盤 ≥ 10 元、T+1 不在處置中、不在停止過戶前的暫停先賣後買期間、沒暫停融券、T 日沒收跌停",
-                entry=v["rule"] + "；T+1 開盤位階 ≤ +5%；分數最高的 10 檔；T+1 09:05 放空", exit="T+1 收盤回補（13:20 起掛單）", stop="昨收 +7.5%（盤中觸價就回補）",
+                entry=rule(k) + "；T+1 開盤位階 ≤ +5%；分數最高的 10 檔；T+1 09:05 放空", exit="T+1 收盤回補（13:20 起掛單）", stop="昨收 +7.5%（盤中觸價就回補）",
                 sizing="每檔 1/10、固定本金不複利", execution="第 2 節那張表用 T+1 開盤價＋滑價 0.10%（只當參考，開盤價空不到）；能不能用看 09:05 那根 1 分 K 開盤成交的版本",
                 data=["data/research/yahoo_adj（Yahoo 日線，2011 起）", "data/research/intraday_1m（永豐 1 分 K，2020-06 起，只查行情）", "data/research/disposal_hist.json（處置）", "融資餘額、當沖比、三大法人（證交所、櫃買公開資料）"],
                 start=Q.START, is_end=Q.IS_END, params=p, grid=grid, cost="stock_daytrade", capital_note="最多同時 10 檔、每檔 1/10；例：本金 1,000 萬＝每檔 100 萬。高價股一張就超過，要跳過或加本金",
@@ -322,7 +327,7 @@ def debate(k, x, z):
          ("漲跌停", "碰停損後鎖漲停，補不回來", f"停損 {st} 筆，其中 {lk} 筆收盤在漲停附近（占 {100 * lk / max(1, st):.0f}%）；這些可能成交不到，要當天 18:00 前申報借券、費率上限 7%。停損成交在那分鐘最高價：{g('停損 成交在那分鐘最高價')}"),
          ("資料延遲與決策時點", "訊號要的資料，前一晚拿得到嗎？", T[k]["delay"] + f"。T+1 開盤位階 09:00 才知道，09:05 下單有 5 分鐘。晚到 09:10：{g('進場 09:10')}；09:30：{g('進場 09:30')}"),
          ("成本與稅", "當沖稅減半到 2027-12-31，取消怎麼辦？", f"成本 0.23%＋滑價 0.10%；不扣成本 {g('毛（不扣成本、不扣滑價）')}；成本加倍（0.46%＋0.10%）{g('成本加倍')}"),
-         ("跳空與停損執行", "一根 K 棒直接跳過停損價", f"回測碰到停損價才出，K 棒開盤已超過就用開盤價；單筆虧超過 8% 有 {q['單筆虧超過 8% 筆數']} 筆／{b['n']} 筆。最差 5 天（佔本金 %）：" + "、".join(f"{d} {v}" for d, v in q["最差 5 天"])),
+         ("跳空與停損執行", "一根 K 棒直接跳過停損價", f"回測碰到停損價才出，K 棒開盤已超過就用開盤價；單筆虧超過 8% 有 {q['單筆虧超過 8% 筆數']:.0f} 筆／{b['n']} 筆。最差 5 天（佔本金 %）：" + "、".join(f"{d} {v}" for d, v in q["最差 5 天"])),
          ("集中度", "同一天空一堆同族群的股票，一起軋", f"平均每天 {q['每天平均筆數']:.1f} 檔、每檔 1/10。前 3 檔 {g('檔數 前 3 檔')}；最差月 {q['最差月'][0]} {q['最差月'][1]:.1f}%"),
          ("存活者偏差與還原價", "沒有下市股、還原價錯誤", SURV + "。還原價可疑的日子整天跳過；1 分 K 開盤對齊日線開盤"),
          ("市場狀態", "只是空頭或大跌日賺錢？", "當天加權 " + "、".join(f"{a}（{v[0]} 天）平均 {v[1]:+.2f}%" for a, v in e.items() if v[1] is not None) + f"；和加權漲跌相關 {q['和加權當天漲跌相關']:.2f}。扣掉同日同類股票後樣本外超額 {z['ex']:+.2f}%（t {z['ex_t']:.1f}）、嚴格對照 {z['ex_strict']:+.2f}%（t {z['ex_strict_t']:.1f}）"),
@@ -484,6 +489,7 @@ def sop(only):
                           data_check=Q.N.data_check_px() + "；09:05 版只用訊號整天查齊 1 分 K 的日子；1 分 K 程式用股性黑K已知結果核對過（夏普 2.54 vs 2.55）", live_check="沒有實盤紀錄；訊號重疊：" + "、".join(f"{n} {v}%" for n, v in z["重疊%"].items()))
         md = md.replace("## 3. 交易想法", f"### 09:05 放空版（能不能用看這張）\n\n{m1_table(x)}\n\n![09:05 放空：累積損益、回撤、逐年](img/{sid(k)}_0905.png)\n\n- 逐筆明細（09:05 版）：`data/research/reports/{sid(k)}_0905_trades.csv`\n\n## 3. 交易想法", 1)
         md += "\n## 8. 破壞與重建\n\n" + T["rounds"] + "\n\n" + T[k]["rounds"] + "\n\n" + debate(k, x, z) + "\n\n## 10. SOP\n\n" + T[k]["sop"] + "\n" + T["sop"] + "\n"
+        md = md.replace("（至少 10 個；沒測的標「未測」）", "（全部實測，09:05 版）")
         print(report.save(out, md), g["verdict"])
         for c in g["checks"]:
             print("  ", c["ok"], c["name"], c["detail"], flush=True)
