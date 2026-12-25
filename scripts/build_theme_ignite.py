@@ -1,13 +1,14 @@
 """
 族群點火掃描（題材起漲點）→ public/data/theme_ignite.json（暫存 data/strategy/theme_ignite.json，收盤資料更新才重算）
 
-研究：scripts/research_theme_start.py（2013 起 241 個 MoneyDJ 族群；2025～26 記憶體／CCL／被動元件／PCB 個案）
+研究：scripts/research_theme_start.py（2013 起；2026-12-25 前 241 個 MoneyDJ 族群，之後 164 個主要業務族群；2025～26 記憶體／CCL／被動元件／PCB 個案）
 族群：一檔只歸一個主要業務（config/main_business.json，theme_groups.main_groups；2026-12-25 使用者決定改用，原本是 MoneyDJ 產業分類併寬），成員等權指數；RS＝族群指數 ÷ 全市場等權指數
 點火：RS 創 250 日新高，而且之前 120 個交易日都沒創過（第一次轉強）
   強訊號：量比（族群成交 20 日 ÷ 120 日）≥ 1.5，或成員站上 MA50 ≥ 80%
   回測（之後 120 日相對全市場等權的超額報酬；2013-18／2019-22／2023+）：
-    點火 +2.1／+3.1／+5.5%（對照所有族群日 +0.4／+0.6／+1.4%）；一年內翻倍 2.0／5.9／9.8%（對照 1.5／4.7／4.8%）
-    ＋量比 ≥ 1.5：+3.6／+6.4／+6.1%，翻倍 5.9／6.5／15.5%；＋站上 MA50 ≥ 80%：+2.7／+6.7／+9.2%，翻倍 1.8／7.8／14.8%
+    （2026-12-25 換分類後重測）
+    點火 +1.8／+4.6／+4.7%（對照所有族群日 −0.1／+0.8／−0.2%）；一年內翻倍 2.3／8.3／9.9%（對照 1.2／5.9／4.4%）
+    ＋量比 ≥ 1.5：+4.5／+9.1／+1.8%，翻倍 5.1／11.0／11.8%；＋站上 MA50 ≥ 80%：+2.6／+8.5／+8.4%，翻倍 2.6／11.6／21.4%
   個案：CCL 2025/5/28、PCB 7/29、記憶體 9/5、被動元件 9/18 點火（都已離 4/9 低點約 +50%），之後再漲 +112%～+752%
 資料：data/research/yahoo_adj（本機還原日線）或 data/research/theme_px.json.gz（精簡快取，Actions 用 actions/cache 保存、第一次用
       fetch_yahoo_adj.py 抓近 3 年建立）打底＋ data/daily（之後的日子用官方漲跌接上，除權息不會跳）
@@ -231,8 +232,8 @@ def compute(data_dir: Path):
     near.sort(key=lambda x: x["gap"], reverse=True)
     return {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "asof": days[-1], "cls": CLS,
             "rule": {"rsHigh": 250, "quiet": 120, "volStrong": 1.5, "ab50Strong": 80, "near": NEAR},
-            "backtest": {"base120": [0.4, 0.6, 1.4], "ignite120": [2.1, 3.1, 5.5], "vol120": [3.6, 6.4, 6.1], "ab50120": [2.7, 6.7, 9.2],
-                         "dblBase": [1.5, 4.7, 4.8], "dblIgnite": [2.0, 5.9, 9.8], "dblVol": [5.9, 6.5, 15.5], "dblAb50": [1.8, 7.8, 14.8],
+            "backtest": {"base120": [-0.1, 0.8, -0.2], "ignite120": [1.8, 4.6, 4.7], "vol120": [4.5, 9.1, 1.8], "ab50120": [2.6, 8.5, 8.4],
+                         "dblBase": [1.2, 5.9, 4.4], "dblIgnite": [2.3, 8.3, 9.9], "dblVol": [5.1, 11.0, 11.8], "dblAb50": [2.6, 11.6, 21.4],
                          "parts": ["2013-18", "2019-22", "2023+"]},
             "today": today, "recent": recent[:80], "near": near[:30],
             "groups": sorted(groups, key=lambda x: -x["gap"]),
