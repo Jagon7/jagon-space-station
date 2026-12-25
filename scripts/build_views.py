@@ -368,6 +368,16 @@ def build_research_projects():
             items.append({"kind": "當沖（放空）", "idea": plain(c[0]), "verdict": plain(c[1]),
                           "summary": f"09:05 放空、收盤回補（2020-06 起）：夏普 {sh}・每筆／勝率 {c[3]}・回撤 {c[4]}・每年 {c[5]}・平均每天 {c[6]}",
                           "doc": f"docs/research/{m.group(2)}" if m else "docs/research/dt50.md"})
+            # 「當沖比突然暴增」的改良版（等力竭再空），使用者 2026-12-25 選紙上追蹤（PR 660）；數字照抄 dt50_live.md，原版維持不建議
+            fl = rd / "dt50_live.md"
+            if plain(c[0]).startswith("當沖比突然暴增") and fl.exists():
+                _, lr = _md_table(fl.read_text(encoding="utf-8").splitlines(), lambda h: h.startswith("| 回測"))
+                v = next((r for r in lr if r[0].startswith("V1X")), None)
+                if v and len(v) >= 5:
+                    items[-1]["verdict"] += "（09:05 直接空的原版，不追蹤）"
+                    items.append({"kind": "當沖（放空）", "idea": "當沖比暴增＋等力竭再空（上一列的改良版）", "verdict": "改良版，要靠新資料驗證",
+                                  "summary": f"同一批候選，09:45 前出現力竭（第一根 5 分 K 收盤跌破前一根最低）才空、收盤回補（2020-06 起）：夏普 {v[1].replace('（', '（2024 起 ')}・每筆／勝率 {v[2]}・回撤 {v[3]}・平均每天 {v[4]} 檔。注意：「等力竭」是看過 2020 年後資料才加的，這些數字不是樣本外證據，只有 12-28 之後的紀錄才算",
+                                  "doc": "docs/research/dt50_live.md"})
         out.append({"date": "2026-12-25", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/dt50.md", "concl": concl(L), "items": items})
     f = rd / "swing50.md"
     if f.exists():
@@ -394,8 +404,8 @@ def build_research_projects():
                   "doc": "docs/research/sw_ovndip.md"}]
         out.append({"date": "2026-12-25", "title": "隔日沖＋恐慌當沖：" + plain(L[0].lstrip("# ")), "doc": "docs/research/sw_ovndip.md",
                     "concl": "".join(plain(x.lstrip("- ")) for x in L if x.startswith("- 能賺") or x.startswith("- 當沖那一半")), "items": items})
-    # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655），其他都沒有追蹤
-    tracked = ("隔夜強、日內弱", "剛被列注意股", "營收連三月驚喜", "慢漲＋營收好＋不貴", "鎖漲停打開低接")
+    # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655、660），其他都沒有追蹤
+    tracked = ("隔夜強、日內弱", "當沖比暴增＋等力竭", "剛被列注意股", "營收連三月驚喜", "慢漲＋營收好＋不貴", "鎖漲停打開低接")
     for p in out:
         for x in p["items"]:
             x["track"] = any(x["idea"].startswith(t) for t in tracked)
