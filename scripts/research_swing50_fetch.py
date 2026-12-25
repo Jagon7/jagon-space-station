@@ -2,7 +2,7 @@
 """
 波段 50 想法研究（swing50）用的公開歷史資料（只在 GitHub Actions 跑；只讀公開網頁、不用任何密鑰）
   t86 <起年> <迄年>  每日個股法人買賣超（上市 T86、上櫃 insti/dailyTrade，2012-05 起）→ data/research/swing50/insti_<年>.json.gz
-                    {日期: {代號: [外資, 投信, 自營避險]}}，單位張（四捨五入）；三個都是 0 的不存；整天抓不到記 null、不猜
+                    {日期: {代號: [外資, 投信, 自營避險, 自營自行]}}，單位張（四捨五入）；都是 0 的不存；自營拆兩類從 2014-12 起，之前記 0；整天抓不到記 null、不猜
   qfii              每月最後一個交易日：發行股數（千股）、外資持股比率% → qfii.json {日期: {代號: [千股, %]}}
   redu              減資恢復買賣（上市 TWTAUU、上櫃 revivt）→ redu.json（原始列，含欄名）
   exright           除權除息計算結果（上市 TWT49U、上櫃 exDailyQ）→ exright.json.gz（原始列，含欄名）
@@ -79,12 +79,13 @@ def t86_day(d: str):
             f = [str(x).replace(" ", "") for x in t.get("fields") or []]
             a, b = _col(f, "外陸資買賣超股數", "外資買賣超股數"), _col(f, "投信買賣超股數")
             h = _col(f, "自營商買賣超股數(避險)")
+            s = _col(f, "自營商買賣超股數(自行買賣)")
             if a is None or b is None:
                 continue
             for r in t.get("data") or []:
                 c = str(r[0]).strip()
                 if STOCK.match(c):
-                    out[c] = [num(r[a]), num(r[b]), num(r[h]) if h is not None else 0.0]
+                    out[c] = [num(r[a]), num(r[b]), num(r[h]) if h is not None else 0.0, num(r[s]) if s is not None else 0.0]
     time.sleep(PAUSE)
     j = FS.get_json(TP + "insti/dailyTrade", {"type": "Daily", "sect": "EW", "date": d.replace("-", "/"), "response": "json"})
     if j is not None:
@@ -96,9 +97,9 @@ def t86_day(d: str):
                 if not STOCK.match(c):
                     continue
                 if len(r) >= 24:
-                    out[c] = [num(r[10]), num(r[13]), num(r[19])]
+                    out[c] = [num(r[10]), num(r[13]), num(r[19]), num(r[16])]
                 elif "外資及陸資淨買股數" in f and "投信淨買股數" in f:
-                    out[c] = [num(r[f.index("外資及陸資淨買股數")]), num(r[f.index("投信淨買股數")]), 0.0]
+                    out[c] = [num(r[f.index("外資及陸資淨買股數")]), num(r[f.index("投信淨買股數")]), 0.0, 0.0]
     time.sleep(1.0)
     if ok < 2 or not out:
         return None
