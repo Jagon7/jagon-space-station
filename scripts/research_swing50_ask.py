@@ -2,6 +2,7 @@
 """
 兩個通過的波段策略：每個策略 10 題專屬攻防的實測（使用者 2026-12-25 規定：十輪通用攻防之外，再加 10 題只針對該策略的）
   python scripts/research_swing50_ask.py month   營收連三月驚喜、月初卡位 → data/research/swing50/ask_sw_month_start.json
+  python scripts/research_swing50_ask.py timing  月初卡位的進場時點（使用者 2026-12-25 問：下個月第一天真的最好嗎）→ ask_timing.json
   python scripts/research_swing50_ask.py climb   慢漲＋營收好＋不貴       → ask_sw_slow_climb.json
 全部只是解釋現有規則，不拿來改規則：2020 年以後的資料已經看過，新版本不能當樣本外證據
 每一列：樣本內／2020 起「扣成本、對同日股池」的年化超額與 t（日曆組合），以及 10 格版的夏普、年化、DD、每筆
@@ -152,6 +153,60 @@ def do_month():
     hedge("10", r0, {"多＋空驚喜最差": r1.rets(), "多＋空驚喜最差且離高點遠": r2.rets()}, tw)
 
 
+# ------------------------------------------------------------------ 進場時點
+def pick(rows, day, win=3, q=.9, lo=.85, hi=9, band=None):
+    """在 rows 指定的日子 t 用第 i 月（含）以前的營收挑股；band＝改挑驚喜排名在中間的（對照組）"""
+    m = pd.DataFrame(X.sur()).rolling(win, min_periods=win).mean().to_numpy()
+    x = L.spread({t: m[i] for t, i in rows.items()})
+    p_, near = pct(x), B.near()
+    S = ((p_ >= band[0]) & (p_ < band[1])) if band else (p_ >= q)
+    return Sig(S & (near >= lo) & (near < hi), x, day)
+
+
+def do_timing():
+    st = "2013-07-01"
+    days, T = G["days"], len(G["days"])
+    eff = sorted((t, i) for i, t in L.rev_days().items())
+    ms = [s for s in L.month_starts() if s < T]
+    nx = {i: next((s for s in ms if s > t), None) for t, i in eff}          # 該月營收截止後的下一個月初
+    use = [(t, i, nx[i]) for t, i in eff if nx[i]]
+    gap = [(pd.Timestamp(days[s]) - pd.Timestamp(days[t - 1])).days for t, i, s in use if days[s] >= st]
+    note("age", label="月初買的時候，營收截止日已經過了幾天（日曆天）", median=float(np.median(gap)), lo=int(min(gap)), hi=int(max(gap)), example=[[L.revenue()["months"][i], days[t - 1], days[t], days[s]] for t, i, s in use[-3:]])
+    plan = {"截止日後第 1 個交易日收盤": {t: i for t, i, s in use}, "截止日後第 4 個交易日": {t + 3: i for t, i, s in use if t + 3 < T}, "截止日後第 6 個交易日（約 20 日前後）": {t + 5: i for t, i, s in use if t + 5 < T},
+            "截止日後第 11 個交易日": {t + 10: i for t, i, s in use if t + 10 < T}, "月底最後一個交易日": {s - 1: i for t, i, s in use},
+            "下月第 1 個交易日（採用）": {s: i for t, i, s in use}, "下月第 4 個交易日": {s + 3: i for t, i, s in use if s + 3 < T}}
+    early = {t - 1: i for t, i, s in use}
+    keep = {}
+    for H in (20, 21):
+        for nm, r in plan.items():
+            keep[nm, H] = row(f"entry{H}", nm, pick(r, H), st, "採用" in nm)
+        row(f"entry{H}", "截止日後第 1 個交易日開盤", pick(early, H), st, entry="open")   # 截止日當晚選股、隔天開盤買
+    a, c = "截止日後第 1 個交易日收盤", "下月第 1 個交易日（採用）"
+    for nm in (a, "截止日後第 6 個交易日（約 20 日前後）", "月底最後一個交易日", c):
+        z = [F.brief(L.slots(pick(plan[nm], 20), start=st, rnd=k)) for k in range(20)]
+        note("luck", label=nm, **{k: [float(v) for v in np.percentile([b_[k] for b_ in z], [5, 50, 95])] for k in ("sharpe", "ann", "mdd", "avg")})
+    A_, C_ = pd.Series(keep[a, 20].rets()), pd.Series(keep[c, 20].rets())
+    for nm, m in (("全期", A_.index >= st), ("2019 前", A_.index < OOS0), ("2020 起", A_.index >= OOS0)):
+        d = (A_ - C_.reindex(A_.index).fillna(0))[m]
+        note("diff", label=nm, ann=float(d.mean() * 24500), t=float(d.mean() / d.std() * len(d) ** .5))
+    note("years", label="逐年報酬 %", a={y: float(((1 + v).prod() - 1) * 100) for y, v in A_.groupby(A_.index.str[:4])}, c={y: float(((1 + v).prod() - 1) * 100) for y, v in C_.groupby(C_.index.str[:4])})
+    # 截止日後第 1 天選好的名單，超額在哪一段賺到；對照組＝一樣離高點 15% 內、但驚喜排名在中間 30～70%
+    ex = np.nan_to_num(G["r1"] - G["mkt"][:, None])
+    nxt = {i: t for t, i in eff}
+    for nm, band in (("驚喜最高 10%", None), ("對照組：驚喜普通", (.3, .7))):
+        E = pick(plan[a], 20, band=band).entries()
+        seg = {k: {"is": [], "oos": []} for k in ("截止後第 2～6 天", "第 7 天到月底", "下月初到下次截止日", "下次截止後 1～5 天")}
+        for t, i, s in use:
+            e = nxt.get(i + 1)
+            if days[t] < st or e is None or e + 5 > T or not E[t].any():
+                continue
+            for k, (x0, x1) in zip(seg, ((t + 1, t + 6), (t + 6, s), (s, e), (e, e + 5))):
+                if x1 > x0:
+                    seg[k]["oos" if days[t] >= OOS0 else "is"].append(ex[x0:x1][:, E[t]].mean(1).mean() * 100)
+        for k, v in seg.items():
+            note("path", label=nm, seg=k, **{w: [float(np.mean(u)), float(np.mean(u) / np.std(u, ddof=1) * len(u) ** .5), len(u)] for w, u in v.items()})
+
+
 def hedge(q, r0, legs, tw):
     d0 = r0.rets()
     ds = sorted(d0)
@@ -243,7 +298,7 @@ if __name__ == "__main__":
     which = sys.argv[1]
     L.load()
     F.BENCH.update(L.bench_0050())
-    {"month": do_month, "climb": do_climb}[which]()
-    p = L.SW / f"ask_{'sw_month_start' if which == 'month' else 'sw_slow_climb'}.json"
+    {"month": do_month, "climb": do_climb, "timing": do_timing}[which]()
+    p = L.SW / f"ask_{dict(month='sw_month_start', climb='sw_slow_climb').get(which, which)}.json"
     p.write_text(json.dumps(OUT, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
     print("→", p)
