@@ -24,6 +24,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 OUTD = ROOT / "data" / "research" / "dt50"
 SLIP, TOP, STOP, CUT = 0.001, 10, 0.075, "2023-12-31"
+OVERVIEW = "dt50_overview.png"
 _C: dict = {}
 T: dict = {}
 # signals.json.gz 欄位
@@ -462,7 +463,7 @@ def figs(_=()):
         a.set_visible(False)
     F.suptitle("09:05 放空、收盤回補：累積損益（佔本金 %，不複利，已扣 0.33%），2020-06 起", x=.01, ha="left")
     F.tight_layout(h_pad=1.6)
-    F.savefig(img / "dt50_overview.png", dpi=110)
+    F.savefig(img / OVERVIEW, dpi=110)
 
 
 def sop(only):

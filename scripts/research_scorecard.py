@@ -120,7 +120,8 @@ def sig_dtfade(P):
     for f in glob.glob(str(DATA / "research" / "dt_hist" / "20*.json")):
         for d, v in json.loads(Path(f).read_text(encoding="utf-8")).items():
             if v.get("tw") or v.get("tp"):
-                dt[d] = {**(v.get("tw") or {}), **(v.get("tp") or {})}
+                # 2014-06-27 以前櫃買的欄位是金額不是股數（比值會變成幾千 %，全部誤判成高當沖比），不用
+                dt[d] = {**(v.get("tw") or {}), **((v.get("tp") or {}) if d >= "2014-06-30" else {})}
     out = []
     for t, xs in by_day().items():
         x = dt.get(t)
@@ -207,6 +208,10 @@ def sig_gweak(P, lead=None):
 EX_SEEN: dict = {}   # 每週復盤診斷用：{(交易日, 代號): 有沒有 1 分 K}（exhaust_trades 跑過才有）
 
 
+EX_POOL: dict = {}   # 隨機對照用：{日期: [(代號, 1 分 K)]}＝當天有 1 分 K、開高 < 3% 的全部候選
+EX_TIMES: list = []  # 每筆真實進場的 (日期, 代號, 分鐘)
+
+
 def exhaust_trades():
     """早盤力竭反轉（research_intraday2 ①，不看量、停損昨收 +7.5%、開高 ≥ 3% 不做）；樣本＝intraday_1m 有的股票（熱門股為主，有偏差）"""
     import research_crowd_short as cs
@@ -226,8 +231,10 @@ def exhaust_trades():
                 cand.add((r["n"], r["code"]))
     EX_SEEN.clear()
     EX_SEEN.update({k: False for k in cand})
+    EX_POOL.clear()
+    EX_TIMES.clear()
     out = []
-    for d, stocks in ri.load_bars().items():
+    for d, stocks in ri.load_bars(cand).items():   # 只載候選，不然隨機對照會吃光記憶體
         for c, s in stocks.items():
             if (d, c) not in cand:
                 continue
@@ -235,12 +242,31 @@ def exhaust_trades():
             m = s["m"]
             if not m or m[min(m)][0] >= 300:
                 continue
+            EX_POOL.setdefault(d, []).append((c, m))
             x = r2.exhaust(m, s["pc"], "none")
             if not x or x[0] >= EX_LAST:
                 continue
             r = r2.short_from(m, x[0], stop_bp=750)
             if r is not None:
                 out.append((d, c, r[0], r[1]))
+                EX_TIMES.append((d, c, x[0]))
+    return out
+
+
+def exhaust_random(pool, times, rnd, same_stock=False):
+    """早盤力竭的隨機對照：同一天、同樣筆數，進場分鐘從真實進場分鐘裡隨機抽（同一套停損、收盤補、成本）
+    same_stock=False：股票從當天全部候選隨機抽（檢查「力竭型態」有沒有用）；True：股票不變、只有時間隨機"""
+    import research_intraday2 as r2
+    ts = [t for *_, t in times]
+    out = []
+    for d, c, _ in times:
+        xs = pool[d]
+        for _k in range(20):   # 抽到已經漲過停損價（+7.5%）的分鐘就重抽
+            c1, m = next(x for x in xs if x[0] == c) if same_stock else rnd.choice(xs)
+            r = r2.short_from(m, rnd.choice(ts), stop_bp=750)
+            if r is not None:
+                out.append((d, c1, r[0], r[1]))
+                break
     return out
 
 
@@ -437,7 +463,7 @@ def exdiv_trades(skip_tw_drop: float | None = -1.0):
     return out
 
 
-def newhigh_trades():
+def newhigh_trades(keep_lu: bool = False):
     """新高法（scan_new_high）：放量長紅突破一年新高＋龍頭＋加權 > MA60，1～3 天內 13:15 收黑／十字星、守住前高、在 5 日線上 → 當天收盤買、
     訊號日 +12 個交易日開盤賣（2026-12-23 使用者決定，原本隔天開盤買、第 11 天收盤賣）；營收加速（最新月年增 − 前 3 月平均）≥ −3.1 才買
     （沒營收資料不擋；截止日當天盤中還不算知道）；成本 0.47%
@@ -520,12 +546,13 @@ def newhigh_trades():
                     a = accel(c, d[b])
                     if a is not None and a < -3.1:
                         break
-                    if cl[b] / cl[b - 1] - 1 >= (0.065 if d[b] < "2015-06-01" else 0.095):   # 收盤漲停買不到
+                    lu = cl[b] / cl[b - 1] - 1 >= (0.065 if d[b] < "2015-06-01" else 0.095)   # 收盤漲停買不到
+                    if lu and not keep_lu:   # keep_lu 只給研究用（research_opt_fill 測漲停買不到的處理）
                         break
                     E = cl[b]
                     path = [(d[b], 0.0)] + [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, b + 12)]
                     path.append((d[b + 12], (o[b + 12] / E - 1) * 100 - 0.47))
-                    out.append({"code": c, "path": path})
+                    out.append({"code": c, "path": path, **({"lu": lu, "open1": o[b + 1] / E} if keep_lu else {})})
                     break
                 if cl[b] < prior:
                     break
@@ -597,10 +624,11 @@ def bottom_trades():
     return out, days
 
 
-def theme_trades(top: int | None = 3):
+def theme_trades(top: int | None = 3, pickf=None):
     """族群點火（build_theme_ignite）強訊號：RS（族群等權÷全市場等權）第一次創 250 日新高（之前 120 天沒創過），
     且量比 ≥ 1.5 或成員站上 MA50 ≥ 80% → 隔天收盤買（21:00 才推播，當天收盤買不到）、
     訊號日 +121 個交易日開盤賣（2026-12-23 使用者決定，原本寫當天收盤買、第 120 天收盤賣）；成本 0.47%；族群成員用現在的（有偏差）
+    pickf：研究用，傳函式改挑哪幾檔（回傳代號清單、空的＝不做；不影響上線規則）
     top：只買族群裡點火日前 60 天漲最多的 top 檔等權（2026-12-13 使用者同意採用，第六輪：夏普 0.95 → 1.05）；None＝買族群等權"""
     import numpy as np
     import research_theme_start as ts
@@ -617,7 +645,8 @@ def theme_trades(top: int | None = 3):
             doc = json.loads((DATA / "research" / "yahoo_adj" / f"{c}.json").read_text(encoding="utf-8"))["d"]
             opens[c] = {r[0]: r[1] * r[6] / r[4] for r in doc if all(r[1:5]) and r[6]}
         return opens[c].get(d)
-    T = ts.group_frame(sorted(px_), px_, days, {})["idx"]
+    TF = ts.group_frame(sorted(px_), px_, days, {})
+    T = TF["idx"]
     out = []
     for g, cs in G.items():
         fr = ts.group_frame(cs, px_, days, {})
@@ -644,6 +673,8 @@ def theme_trades(top: int | None = 3):
                 sc = sorted(((px_[c][days[i]][0] / px_[c][days[i - 60]][0] - 1, c) for c in cs
                              if c in px_ and days[i] in px_[c] and days[i - 60] in px_[c]), reverse=True)
                 pick = [c for _, c in sc[:top]]
+                if pickf:
+                    pick = pickf({"g": g, "i": i, "days": days, "px": px_, "tv": tv, "tvAll": TF["tv"], "sc": sc, "pick": pick})
                 if not pick:
                     continue
                 e = i + 1                                        # 隔天收盤買；收盤漲停的那一檔買不到
