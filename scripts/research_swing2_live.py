@@ -31,7 +31,7 @@ from research_swing50_rebuild import CANDS  # noqa: E402
 DATA = Path(os.environ.get("JSS_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 OUT = DATA / "strategy" / "swing2_paper.json"
 IDS, TARGET = ("sw_month_start", "sw_slow_climb"), 30
-START = os.environ.get("SW2_START") or "2026-12-28"          # SW2_START 只給試跑（配 --dry-run）
+START = "2026-12-28"
 BACKTEST = {"sw_month_start": {"sharpe": 1.16, "luckSharpe": 1.02, "avg": 3.79, "win": 47, "mdd": -40.6, "hold": 25},
             "sw_slow_climb": {"sharpe": 1.09, "luckSharpe": 1.06, "avg": 7.96, "win": 51, "mdd": -50.7, "hold": 58}}
 
@@ -142,5 +142,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["run", "check"])
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--start", help="試跑用：從這天開始記（要配 --dry-run）")
     z = ap.parse_args()
+    if z.start and not z.dry_run:
+        ap.error("--start 只能配 --dry-run")
+    START = z.start or START
     sys.exit(check() if z.cmd == "check" else run(z.dry_run))
