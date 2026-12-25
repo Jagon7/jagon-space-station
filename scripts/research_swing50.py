@@ -28,6 +28,9 @@ DOC = Path(__file__).resolve().parent.parent / "docs" / "research" / "swing50"
 Q = 0.10
 
 
+OUT.mkdir(parents=True, exist_ok=True)
+
+
 def pval(t):
     return 1.0 if t is None or not math.isfinite(t) else 0.5 * math.erfc(t / math.sqrt(2))
 
@@ -108,8 +111,44 @@ def screen(items, tag: str, prev: dict | None = None):
     print("過關", [k for k, v in allr.items() if v["pass"]], flush=True)
 
 
+def layers(ids: list):
+    """拆解（只用樣本內）：把訊號依 12 個條件各切三組，看報酬從哪裡來 → 重建的依據；切了幾格全部列出來"""
+    import research_swing50_ideas as X
+    from research_swing50_lib import div, pct, ret, rs
+    L.load(L.IS_END)
+    G = L.G
+    e4 = lambda: div(L.pd.DataFrame(L.pd.DataFrame(L.income()["eps"]).rolling(4, min_periods=4).sum().to_numpy()).pipe(  # noqa: E731
+        lambda d: L.pd.DataFrame(X._qsig(d.to_numpy())).ffill(limit=90)).to_numpy(), G["C"])
+    tw = (G["TW"] > X.tw_ma(60))[:, None] * np.ones((1, len(G["codes"])))
+    mk = {"成交值": lambda: G["val20"], "市值": X.cap, "當沖比20日": lambda: rs(L.dtr(), 20, "mean", 10), "60日漲幅": lambda: ret(60), "20日漲幅": lambda: ret(20),
+          "250日漲幅": lambda: ret(250), "波動60日": lambda: rs(G["r1"], 60, "std"), "離一年高": lambda: G["AF"] / X.hi(250), "融資20日變化": lambda: div(L.margin()["bal"], L.sh(L.margin()["bal"], 20)),
+          "益本比": e4, "投信20日": lambda: X.is_("t", 20), "外資20日": lambda: X.is_("f", 20),
+          "營收驚喜": lambda: L.pd.DataFrame(X.rev_spread(X.sur())).ffill(limit=25).to_numpy()}
+    F = {k: pct(f()) for k, f in mk.items()}
+    by = {i.id: i for i in X.ALL}
+    out = {}
+    for i in ids:
+        it = by[i]
+        base = it.fn()
+        S0 = base.S.copy()
+        out[i] = {"全部": ev(base, it.start)}
+        cells = [(k, nm, (f > a) & (f <= c)) for k, f in F.items() for nm, a, c in (("低", -1, 1 / 3), ("中", 1 / 3, 2 / 3), ("高", 2 / 3, 1))]
+        cells += [("大盤", "季線上", tw > 0), ("大盤", "季線下", tw <= 0)]
+        for k, nm, m in cells:
+            base.S = S0 & m
+            out[i][f"{k}{nm}"] = ev(base, it.start)
+        base.S = S0
+        g = lambda v: f"{f(v.get('gross'), 1)}/{f(v.get('tg'), 1)}"  # noqa: E731
+        print(i, it.name, "全部", g(out[i]["全部"]), flush=True)
+        for k in list(F) + ["大盤"]:
+            print("   ", k, " ".join(f"{q[len(k):]} {g(v)}({v.get('new')})" for q, v in out[i].items() if q.startswith(k)), flush=True)
+    (OUT / "layers.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
+    if cmd == "layers":
+        layers(sys.argv[2:])
     if cmd == "is":
         from research_swing50_ideas import ALL
         only = set(sys.argv[2:])
