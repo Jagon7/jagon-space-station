@@ -25,7 +25,29 @@
   }
  },
  "BA2": {
-  "err": "TypeError(\"ufunc 'bitwise_and' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''\")"
+  "n": 230,
+  "days": 205,
+  "from": "2014-07-01",
+  "to": "2019-12-31",
+  "gross": 0.504171042431571,
+  "net": 0.17437104243157095,
+  "win": 59.56521739130435,
+  "t_net": 0.9372370913492866,
+  "t_gross": 2.8637747815242016,
+  "excess": -0.03649559134988945,
+  "t_ex": -0.21105739854109593,
+  "sharpe": 0.399517551142021,
+  "mdd": -3.3068779575426976,
+  "ann": 0.7283771861392903,
+  "perday": 1.1219512195121952,
+  "yearly": {
+   "2014": -1.1,
+   "2015": 4.1,
+   "2016": -1.6,
+   "2017": 1.0,
+   "2018": 1.9,
+   "2019": -0.1
+  }
  },
  "BA3": {
   "n": 185,
