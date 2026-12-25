@@ -437,7 +437,7 @@ def exdiv_trades(skip_tw_drop: float | None = -1.0):
     return out
 
 
-def newhigh_trades():
+def newhigh_trades(keep_lu: bool = False):
     """新高法（scan_new_high）：放量長紅突破一年新高＋龍頭＋加權 > MA60，1～3 天內 13:15 收黑／十字星、守住前高、在 5 日線上 → 當天收盤買、
     訊號日 +12 個交易日開盤賣（2026-12-23 使用者決定，原本隔天開盤買、第 11 天收盤賣）；營收加速（最新月年增 − 前 3 月平均）≥ −3.1 才買
     （沒營收資料不擋；截止日當天盤中還不算知道）；成本 0.47%
@@ -520,12 +520,13 @@ def newhigh_trades():
                     a = accel(c, d[b])
                     if a is not None and a < -3.1:
                         break
-                    if cl[b] / cl[b - 1] - 1 >= (0.065 if d[b] < "2015-06-01" else 0.095):   # 收盤漲停買不到
+                    lu = cl[b] / cl[b - 1] - 1 >= (0.065 if d[b] < "2015-06-01" else 0.095)   # 收盤漲停買不到
+                    if lu and not keep_lu:   # keep_lu 只給研究用（research_opt_fill 測漲停買不到的處理）
                         break
                     E = cl[b]
                     path = [(d[b], 0.0)] + [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, b + 12)]
                     path.append((d[b + 12], (o[b + 12] / E - 1) * 100 - 0.47))
-                    out.append({"code": c, "path": path})
+                    out.append({"code": c, "path": path, **({"lu": lu, "open1": o[b + 1] / E} if keep_lu else {})})
                     break
                 if cl[b] < prior:
                     break

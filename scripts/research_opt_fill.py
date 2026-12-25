@@ -7,6 +7,9 @@
   exhaust 09:00～09:30 和 09:30～09:45 的力竭分開看；附 1 分 K 涵蓋率，另看涵蓋率高的月份結論一不一樣
   theme   和動能輪動重疊的不買；族群成交佔全市場比重放大才買（代替社群熱度，沒有歷史）；買成交值最大 10 檔（近似族群 ETF，沒有 ETF 歷史價）
   bottom  大盤融資維持率（2013 起自己推算）；恐慌開盤日收盤買；槓桿 2 倍（正 2 沒有歷史價 → 用加權每日 2 倍近似）、大台 1 口要準備多少保證金
+  dtFade15 高當沖比 2015、2016 年（當沖資料已補齊）單獨看
+  exdiv   除息黑K：用現行規則（前一天加權跌 ≥ 1% 不做）重跑持有天數、殖利率、停損、個股期、季線、檔數上限、旺季；除權（配股）另外測
+  newHigh 創新高動能 13:15 上線版：停損、檔數上限、排除生技、成交值、漲停買不到的處理、和動能輪動合併
 輸出 data/research/round7/opt_fill.json。用法（Actions study，要 yahoo_adj）：python scripts/research_opt_fill.py <上面任一個>
 """
 from __future__ import annotations
@@ -292,6 +295,219 @@ def bottom():
     return out
 
 
+def dtfade15():
+    sig, since = S.sig_dtfade(S.params())
+    a = open_trades(sig, since)
+    hist = {y: len(json.loads((S.DATA / "research" / "dt_hist" / f"{y}.json").read_text(encoding="utf-8"))) for y in ("2014", "2015", "2016", "2017")}
+    return {"當沖資料天數": hist, **{y: brief([x for x in a if x["in"][:4] == y]) for y in ("2014", "2015", "2016", "2017")},
+            "2015-16": brief([x for x in a if x["in"][:4] in ("2015", "2016")]), "全期": brief(a), "全期扣掉 2015-16": brief([x for x in a if x["in"][:4] not in ("2015", "2016")])}
+
+
+def _cap_n(tr, n):
+    """最多同時 n 筆：照進場日排，滿了就不進"""
+    out, open_ = [], []
+    for t in sorted(tr, key=lambda x: (x["path"][0][0], x["code"])):
+        open_ = [e for e in open_ if e >= t["path"][0][0]]
+        if len(open_) < n:
+            out.append(t)
+            open_.append(t["path"][-1][0])
+    return out
+
+
+def _splits(codes):
+    """Yahoo 的配股／分割事件 {代號: {日期: 倍數}}；抓不到的代號另外回報"""
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timedelta, timezone
+    tz = timezone(timedelta(hours=8))
+    q = json.loads(sorted((S.DATA / "daily").glob("20*.json"))[-1].read_text(encoding="utf-8"))["q"]
+
+    def one(c):
+        sym = c + (".TWO" if q[c][1] else ".TW")
+        for _ in range(3):
+            t = subprocess.run(["curl", "-s", "-m", "30", "-A", "Mozilla/5.0",
+                                f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?period1=1262304000&period2=1798761600&interval=1mo&events=split"],
+                               capture_output=True, text=True).stdout
+            if '"timestamp"' in t:
+                ev = (json.loads(t)["chart"]["result"][0].get("events") or {}).get("splits") or {}
+                return c, {datetime.fromtimestamp(int(v["date"]), tz).date().isoformat(): v["numerator"] / v["denominator"] for v in ev.values() if v.get("denominator")}
+        return c, None
+    with ThreadPoolExecutor(6) as ex:
+        res = dict(ex.map(one, [c for c in codes if c in q]))
+    return {c: v for c, v in res.items() if v is not None}, sum(v is None for v in res.values())
+
+
+def exdiv():
+    hist = json.loads((S.DATA / "strategy" / "exdiv_hq_hist.json").read_text(encoding="utf-8"))
+    sf = set((json.loads((S.DATA / "strategy" / "stockfutures.json").read_text(encoding="utf-8")) or {}).get("codes", []))
+    tw = S._twii()
+    twd = sorted(tw)
+    twi = {d: i for i, d in enumerate(twd)}
+    raw, ev = {}, []
+
+    def bars(c):
+        if c not in raw:
+            f = S.DATA / "research" / "yahoo_adj" / f"{c}.json"
+            R = [r for r in json.loads(f.read_text(encoding="utf-8"))["d"] if all(r[1:5]) and r[6]] if f.exists() else []
+            raw[c] = (R, {r[0]: i for i, r in enumerate(R)})
+        return raw[c]
+
+    def mk(c, d):
+        """事件日的共同欄位；資料不夠回 None"""
+        R, idx = bars(c)
+        i = idx.get(d)
+        if i is None or i < 21 or i + 4 > len(R):
+            return None
+        j = twi.get(d)
+        return {"code": c, "d": d, "y": (1 - (R[i - 1][6] / R[i - 1][4]) / (R[i][6] / R[i][4])) * 100, "val": st.mean(r[4] * r[5] for r in R[i - 20:i]),
+                "fut": c in sf, "bars": R[i:i + 8], "prevtw": (tw[twd[j - 1]] / tw[twd[j - 2]] - 1) * 100 if j and j >= 2 else None,
+                "bull": tw[twd[j - 1]] > st.mean(tw[x] for x in twd[j - 60:j]) if j and j >= 60 else None}
+    for k, (hq, _) in hist.items():
+        c, d = k.split("_")
+        e = mk(c, d) if hq is not None and hq >= 2 else None
+        if e and 4 <= e["y"] <= 30 and e["val"] >= 5e7:
+            ev.append(e)
+
+    def legs(h=4, ymin=4.0, stop=None, flt=None, src=None, drop=-1.0):
+        out = []
+        for e in ev if src is None else src:
+            if len(e["bars"]) < h or e["y"] < ymin or (flt and not flt(e)) or (drop is not None and e["prevtw"] is not None and e["prevtw"] <= drop):
+                continue
+            O, path = e["bars"][0][1], []
+            for n, b in enumerate(e["bars"][:h]):
+                if stop and n and b[1] >= O * (1 + stop):   # 跳空穿過停損：用開盤價
+                    path.append((b[0], -(b[1] / O - 1) * 100))
+                    break
+                if stop and b[2] >= O * (1 + stop):
+                    path.append((b[0], -stop * 100))
+                    break
+                path.append((b[0], -(b[4] / O - 1) * 100))
+            path[-1] = (path[-1][0], path[-1][1] - (0.10 if e["fut"] else 0.60))
+            out.append({"code": e["code"], "path": path})
+        return out
+    sp = "2025"   # 2022-03 起才有資料，用 2025 前後當樣本內外
+    summer = lambda e: e["d"][5:7] in ("06", "07", "08", "09")  # noqa: E731
+    V = {"現行": legs()}
+    assert len(V["現行"]) == len(S.exdiv_trades()), "和總表筆數不一致"
+    for h in (2, 3, 6, 8):
+        V[f"持有 {h} 天"] = legs(h=h)
+    for y in (5.0, 6.0):
+        V[f"殖利率 ≥ {y:.0f}%"] = legs(ymin=y)
+    for s in (0.05, 0.08):
+        V[f"停損 +{s:.0%}"] = legs(stop=s)
+    V["只做有個股期"] = legs(flt=lambda e: e["fut"])
+    V["沒有個股期（融券）的"] = legs(flt=lambda e: not e["fut"])
+    V["加權在季線上才做"] = legs(flt=lambda e: e["bull"])
+    V["加權在季線下才做"] = legs(flt=lambda e: e["bull"] is False)
+    V["不管前一天加權（舊規則）"] = legs(drop=None)
+    V["最多同時 8 檔"], V["最多同時 5 檔"] = _cap_n(legs(), 8), _cap_n(legs(), 5)
+    V["旺季 6～9 月"], V["淡季（其他月份）"] = legs(flt=summer), legs(flt=lambda e: not summer(e))
+    out = {k: swing(v, sp) for k, v in V.items()}
+    # 旺季集中度：每天同時持有幾檔
+    con, mon = defaultdict(int), defaultdict(int)
+    for t in V["現行"]:
+        mon[t["path"][0][0][5:7]] += 1
+        for d, _ in t["path"]:
+            con[d] += 1
+    for lab, f in (("旺季", lambda m: "06" <= m <= "09"), ("淡季", lambda m: not "06" <= m <= "09")):
+        xs = sorted(con.get(d, 0) for d in S.all_days() if d >= V["現行"][0]["path"][0][0] and f(d[5:7]))
+        out[f"{lab}同時持有檔數"] = {"平均": st.mean(xs), "p90": xs[int(len(xs) * 0.9)], "最多": xs[-1], "有部位的天數 %": sum(x > 0 for x in xs) / len(xs) * 100}
+    out["各月筆數"] = dict(sorted(mon.items()))
+    # 除權（配股）：Yahoo 分割事件倍數 1.02～1.5；沒有總公司分點歷史，所以不套總公司 ≥ 2%，另外列同口徑的除息當對照
+    sps, bad = _splits(sorted({c for c in S.px()}))
+    xs = []
+    for c, m in sps.items():
+        for d, r in m.items():
+            e = mk(c, d) if d >= "2022-02-24" and 1.02 <= r <= 1.5 else None
+            if e and e["val"] >= 5e7:
+                xs.append({**e, "r": r})
+    alldiv = [e for k in hist for e in [mk(*k.split("_"))] if e and 4 <= e["y"] <= 30 and e["val"] >= 5e7]
+    xk = {(e["code"], e["d"]) for e in xs}
+    out["除權資料"] = {"有回應的檔數": len(sps), "沒回應的檔數": bad, "除權事件": len(xs), "同一天也除息": sum(e["y"] > 0.3 for e in xs), "其中已在現行除息名單": len(xk & {(e["code"], e["d"]) for e in ev})}
+    out["除權全部（不看總公司）"] = swing(legs(ymin=-99, src=xs), sp)
+    out["除權：只配股、沒除息"] = swing(legs(ymin=-99, src=[e for e in xs if e["y"] <= 0.3]), sp)
+    out["除權：配股率 ≥ 5%"] = swing(legs(ymin=-99, src=[e for e in xs if e["r"] >= 1.05]), sp)
+    out["對照：除息殖利率 ≥ 4%、也不看總公司"] = swing(legs(src=alldiv), sp)
+    out["除權案例"] = [[e["code"], e["d"], e["r"]] for e in xs[:5]]
+    return out
+
+
+def newhigh():
+    import numpy as np
+    import research_momo_sop as MS
+    import research_new_high as nh
+    full = S.newhigh_trades(keep_lu=True)
+    base, sec = [t for t in full if not t["lu"]], nh.sector_map()
+    ix = {}
+
+    def row(c, d):
+        if c not in ix:
+            ix[c] = {r[0]: i for i, r in enumerate(S.px()[c])}
+        return ix[c].get(d)
+
+    def stop(t, s):
+        """收盤跌破 → 隔天開盤賣"""
+        E = None
+        for k, (d, v) in enumerate(t["path"][1:-1], 1):
+            if v <= -s * 100:
+                a, b = row(t["code"], t["path"][0][0]), row(t["code"], d)
+                if a is None or b is None:
+                    break
+                E, R = S.px()[t["code"]][a][4], S.px()[t["code"]]
+                return {"code": t["code"], "path": t["path"][:k + 1] + [(R[b + 1][0], (R[b + 1][1] / E - 1) * 100 - 0.47)]}
+        return t
+
+    def val(t):
+        i = row(t["code"], t["path"][0][0])
+        R = S.px()[t["code"]]
+        return st.mean(r[4] * r[5] for r in R[i - 20:i]) if i and i >= 20 else 0
+
+    def nextopen(t):
+        o1 = t["open1"]
+        p = [(d, ((1 + v / 100) / o1 - 1) * 100) for d, v in t["path"][1:-1]]
+        d, v = t["path"][-1]
+        return {"code": t["code"], "path": p + [(d, ((1 + (v + 0.47) / 100) / o1 - 1) * 100 - 0.47)]}
+    lu = [t for t in full if t["lu"]]
+    held = defaultdict(list)
+    momo = MS.run(MS.SPEC.params)
+    for t in momo.trades:
+        held[t["code"]].append((t["in"], t["out"]))
+    dup = {id(t) for t in base if any(a <= t["path"][0][0] < b for a, b in held[t["code"]])}
+    V = {"現行": base}
+    for s in (0.08, 0.10, 0.15):
+        V[f"收盤跌破 −{s:.0%}、隔天開盤賣"] = [stop(t, s) for t in base]
+    V["最多同時 5 檔"], V["最多同時 10 檔"] = _cap_n(base, 5), _cap_n(base, 10)
+    V["排除生技醫療"] = [t for t in base if "生技" not in (sec.get(t["code"]) or "")]
+    V["只做生技醫療"] = [t for t in base if "生技" in (sec.get(t["code"]) or "")]
+    V["20 日均成交 ≥ 5 億"] = [t for t in base if val(t) >= 5e8]
+    V["漲停的假設收盤買得到"] = full
+    V["漲停的隔天開盤補買"] = base + [nextopen(t) for t in lu]
+    V["只看漲停的：收盤買得到"], V["只看漲停的：隔天開盤補買"] = lu, [nextopen(t) for t in lu]
+    V["動能輪動也持有的"], V["扣掉動能輪動也持有的"] = [t for t in base if id(t) in dup], [t for t in base if id(t) not in dup]
+    out = {k: swing(v) for k, v in V.items()}
+    out["重疊"] = {"創新高筆數": len(base), "動能輪動也持有": len(dup)}
+    # 合併：兩個策略的每日損益（% 本金），各一半資金
+    pnl, con = defaultdict(float), defaultdict(int)
+    for t in base:
+        prev = 0.0
+        for d, v in t["path"]:
+            pnl[d] += v - prev
+            con[d] += 1
+            prev = v
+    cs = sorted(con.values())
+    eq = momo.eq
+    ds = sorted(d for d in eq if d >= min(pnl))
+    a = np.array([pnl.get(d, 0.0) / cs[int(len(cs) * 0.9)] for d in ds[1:]])
+    b = np.array([(eq[y] / eq[x] - 1) * 100 for x, y in zip(ds, ds[1:])])
+
+    def sh(x):
+        c = np.cumsum(x)
+        return {"sharpe": x.mean() / x.std() * 245 ** 0.5, "年化 %": x.mean() * 245, "mdd（單利）": float((c - np.maximum.accumulate(np.maximum(c, 0))).min())}
+    out["每日損益相關"] = float(np.corrcoef(a, b)[0, 1])
+    out["同一段期間"] = {"from": ds[0], "to": ds[-1], "創新高": sh(a), "動能輪動": sh(b), "各一半": sh((a + b) / 2)}
+    return out
+
+
 def rnd4(o):
     if isinstance(o, dict):
         return {str(k): rnd4(v) for k, v in o.items()}
@@ -301,7 +517,8 @@ def rnd4(o):
 
 
 def main():
-    fns = {"g85": g85, "dtFade": dtfade, "luLock": lulock, "exhaust": exhaust, "theme": theme, "bottom": bottom}
+    fns = {"g85": g85, "dtFade": dtfade, "luLock": lulock, "exhaust": exhaust, "theme": theme, "bottom": bottom,
+           "dtFade15": dtfade15, "exdiv": exdiv, "newHigh": newhigh}
     for k in sys.argv[1:] or fns:
         r = rnd4(fns[k]())
         res = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
