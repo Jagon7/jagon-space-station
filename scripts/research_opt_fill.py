@@ -154,16 +154,17 @@ def exhaust():
     return out
 
 
-def swing(trades, split="2020"):
+def swing(trades, split="2020", days=None):
     def one(xs):
         if len(xs) < 3:
             return {"n": len(xs)}
-        r = S.swing_report(xs, "", days=None)
+        r = S.swing_report(xs, "", days=days)
         return {"n": len(xs), "avg": r["trades"]["avg"], "win": r["trades"]["win"], "sharpe": r["sharpe"], "mdd": r["mdd"], "cap": r["conc"]["p90"]}
     return {"全期": one(trades), "樣本內": one([t for t in trades if t["path"][0][0] < split]), "樣本外": one([t for t in trades if t["path"][0][0] >= split])}
 
 
 def theme():
+    import numpy as np
     import research_momo_sop as MS
     res = MS.run(MS.SPEC.params)
     held = defaultdict(list)
@@ -184,7 +185,7 @@ def theme():
 
     def heat(x):
         i, a = x["i"], x["tv"] / x["tvAll"]
-        return a[i - 19:i + 1].mean() / a[i - 119:i + 1].mean()
+        return np.nanmean(a[i - 19:i + 1]) / np.nanmean(a[i - 119:i + 1])   # 沒有個股資料的日子（0÷0）略過
 
     def big(x):
         i = x["i"]
@@ -236,7 +237,7 @@ def bottom():
     base, days = S.bottom_trades()
     tw = S._twii()
     ix = {d: i for i, d in enumerate(days)}
-    out = {"現行": swing(base, "2017")}
+    out = {"現行": swing(base, "2017", days)}
 
     def legs(dates, cost=0.1, lev=1):
         r, last = [], -99
@@ -259,8 +260,8 @@ def bottom():
     same = [(mt[d][0], hist[d]) for d in hist if d in mt]
     out["維持率核對（2021-11 起，和每日公式比）"] = {"days": len(same), "平均差": st.mean(x - y for x, y in same), "平均絕對差": st.mean(abs(x - y) for x, y in same)}
     out["維持率涵蓋"] = {"from": min(mt), "to": max(mt), "days": len(mt), "張數有收盤價 %": [min(v[1] for v in mt.values()), st.mean(v[1] for v in mt.values())]}
-    rows = [{"d": t["path"][0][0], "ret": t["path"][-1][1], "maint": mt.get(t["path"][0][0], (None,))[0]} for t in base]
-    out["每次訊號"] = rows
+    rows = [{"d": t["path"][0][0], "ret": t["path"][-1][1], "maint": hist.get(t["path"][0][0]) or mt.get(t["path"][0][0], (None,))[0]} for t in base]
+    out["每次訊號"] = rows   # 2021-11 起用每天算的維持率（margin_hist），之前用 maint() 推算
     for th in (140, 145, 150, 155):
         for lab, f in ((f"維持率 < {th}%", lambda m, th=th: m < th), (f"維持率 ≥ {th}%", lambda m, th=th: m >= th)):
             xs = [r["ret"] for r in rows if r["maint"] is not None and f(r["maint"])]
@@ -270,15 +271,15 @@ def bottom():
     pan = {d for d, x in zip(N.G["days"], gd) if x >= 0.3 and d >= "2012-01-01"}
     out["恐慌開盤日"] = len(pan)
     a12 = [t for t in base if t["path"][0][0] >= "2012"]
-    out["2012 起：現行"], out["2012 起：恐慌開盤日收盤買"] = swing(a12, "2020"), swing(legs(pan), "2020")
-    out["2012 起：兩種訊號都做"] = swing(legs({d for d in sig if d >= "2012"} | pan), "2020")
+    out["2012 起：現行"], out["2012 起：恐慌開盤日收盤買"] = swing(a12, "2020", days), swing(legs(pan), "2020", days)
+    out["2012 起：兩種訊號都做"] = swing(legs({d for d in sig if d >= "2012"} | pan), "2020", days)
     rng, pool, rnd = random.Random(7), [d for d in days if "2012" <= d], []
     n = len(legs(pan))
     for _ in range(300):
         rnd.append(st.mean(t["path"][-1][1] for t in legs(rng.sample(pool, n))))
     out["隨機日收盤買抱 20 天（300 次）"] = {"平均": st.mean(rnd), "p95": sorted(rnd)[284]}
     # ③ 槓桿：正 2 近似（加權每日 2 倍、成本 0.1% ＋ 內扣約 1%／年 × 20 天）
-    out["每日 2 倍（近似正 2）"] = swing(legs(sig, 0.1 + 0.08, 2), "2017")
+    out["每日 2 倍（近似正 2）"] = swing(legs(sig, 0.1 + 0.08, 2), "2017", days)
     lo = {r[0]: r[3] for r in json.loads((S.DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"] if r[3]}
     mae = []
     for t in base:
