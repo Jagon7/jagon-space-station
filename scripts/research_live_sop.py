@@ -98,14 +98,16 @@ _EX: dict = {}
 
 
 def ex_run(params: dict, cost_mult: float = 1.0, seed: int | None = None) -> Result:
-    if seed is not None:
-        raise NotImplementedError("要 1 分 K 的隨機進場，還沒做")
     k = params["last"]
     if k not in _EX:
         SC.EX_LAST = k
-        _EX[k] = SC.exhaust_trades()
+        rows = SC.exhaust_trades()
+        _EX[k] = (rows, next(iter(_EX.values()))[1] if _EX else dict(SC.EX_POOL), list(SC.EX_TIMES))   # 候選池跟 last 無關，共用一份
+    rows, pool, times = _EX[k]
+    if seed is not None:
+        rows = SC.exhaust_random(pool, times, random.Random(seed))
     trades, byd = [], defaultdict(list)
-    for d, c, r, stopped in _EX[k]:
+    for d, c, r, stopped in rows:
         ret = r - SC.DT_COST * (cost_mult - 1)
         trades.append({"in": d, "out": d, "ret": ret / 100, "hold": 0, "code": c, "stopped": stopped})
         byd[d].append(ret)
@@ -219,6 +221,16 @@ def _tx_pct():
 TX_COST_PTS = 3.0
 
 
+def _regime_params() -> dict:
+    """線上現在用的一天一筆參數（每週自動調，data/futures/regime_params.json）"""
+    import tx_regime_review as trv
+    p = trv.params()["current"]
+    return {"narrow": p["narrow"], "cGap": p["cGap"], "dPlan": p.get("dPlan") or "不做"}
+
+
+_REG = _regime_params()
+
+
 def tx_run(name: str):
     def daily_of(params):
         rows = SC.tx_rows()
@@ -226,7 +238,9 @@ def tx_run(name: str):
             lo, hi = params["lo"], params["hi"]
             return {x["d"]: (x["S21"] if lo <= x["pos915"] < hi else x["M30"]) for x in rows}
         if name == "txRegime":
-            return {x["d"]: (x["BO"] if x["plan"] == "BO" else x["MR"] if x["plan"] == "MR" else 0.0) for x in rows}
+            import tx_regime_review as trv
+            P = {**trv.params()["current"], **params}
+            return {x["d"]: trv.pnl({"bo": x["BO"], "mr": x["MR"]}, trv.decide(x, P)[1]) for x in rows}
         if name == "txRebound":
             import tx_rebound_live as L
             L.RISE, L.MAX_RISK = params["rise"], params["maxRisk"]
@@ -339,7 +353,7 @@ JOBS = {
                        {"corr": [0.4, 0.5, 0.6], "rMin": [0.01, 0.02, 0.04]}, "2019-12-31", live="上線（daytrade 推播）",
                        hyp="族群裡跟漲但漲不多的，隔天沒有龍頭的買盤支撐，開高容易被賣"), dt_run("gWeak"), False),
     "exhaust": (Spec(id="live_exhaust", name="早盤力竭反轉（盤中當沖空）", kind="daytrade", hypothesis="散戶擁擠股早盤急拉後量能衰竭，追價買盤用完就回落",
-                     universe="散戶擁擠（週轉前 50、當沖比 ≥ 60%）或高週轉（週轉前 20、當沖比 ≥ 30%）", entry="開盤後到 09:00+last 分鐘內出現力竭型態就空",
+                     universe="散戶擁擠（週轉前 50、當沖比 ≥ 60%、收漲沒漲停、收紅K；2026-12-20 起不做高週轉那組）", entry="開盤後到 09:00+last 分鐘內出現力竭型態就空",
                      exit="13:25 前回補", stop="昨收 +7.5%", sizing="每筆 1 單位", execution="1 分 K 訊號出現的下一分鐘開盤成交；開高 ≥ 3% 不做",
                      data=["data/research/intraday_1m（2020-03 起，只有熱門股，有選樣偏差）"], start="2020-03-01", is_end="2023-12-31",
                      params={"last": SC.EX_LAST}, grid={"last": [30, 45, 60]}, cost="stock_daytrade", capital_note="每筆 1 單位",
@@ -377,8 +391,8 @@ JOBS = {
                      live="試行（tx_scalp_live）", script="scripts/research_live_sop.py", oos_clean=False), tx_run("txTrial"), False),
     "txRegime": (Spec(id="live_tx_regime", name="台指期 Regime 一天一筆", kind="futures", hypothesis="09:15 的型態分辨趨勢日（突破）與盤整日（均值回歸）",
                       universe="台指期大台日盤", entry="09:15 型態判斷 BO 或 MR，做其中一筆", exit="當天收盤前", stop="依子策略", sizing="大台 1 口",
-                      execution="1 分 K；每口來回 3 點", data=["data/futures/day（2020 起）"], start="2020-01-01", is_end="2023-12-31", params={},
-                      grid={}, cost="TX", capital_note="1 口原始保證金", live="小量（regime 推播）", script="scripts/research_live_sop.py",
+                      execution="1 分 K；每口來回 3 點", data=["data/futures/day（2020 起）"], start="2020-01-01", is_end="2023-12-31", params=_REG,
+                      grid={"narrow": sorted({0.25, 0.30, 0.34, 0.40, _REG["narrow"]}), "cGap": sorted({0.0, 0.1, 0.2, _REG["cGap"]}), "dPlan": ["MR", "BO", "不做"]}, cost="TX", capital_note="1 口原始保證金", live="小量（regime 推播）", script="scripts/research_live_sop.py",
                       oos_clean=False), tx_run("txRegime"), False),
     "txNight": (Spec(id="live_tx_night", name="台指期夜盤美股段突破", kind="futures", hypothesis="美股開盤後的區間突破反映美股方向，夜盤跟著走",
                      universe="台指期夜盤", entry="美股開盤後 orb 分鐘的區間，先突破哪邊做哪邊（BO1）", exit="夜盤收盤前", stop="區間另一端", sizing="大台 1 口",
