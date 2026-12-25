@@ -8,7 +8,7 @@
      85g（前一天成交前 50、漲停或 5 日漲 ≥ 8%）、高週轉＋漲停（週轉前 20、成交 ≥ 1 億）、高當沖比＋黑K收漲、
      空族群弱勢（日線版）、散戶擁擠（週轉前 50 且當沖比 ≥ 50%）
   ⑤ 訂單流挑波段（1 分 K 推估買賣盤）：SWING_FROM 起每個交易日，前 20 天平均成交金額前 SWING_TOP 名，連續每天都抓
-  ④ 族群最弱勢（使用者定義）：族群＝MoneyDJ 產業分類併成較寬的族群（scripts/theme_groups.py，3～30 檔，例：記憶體）；
+  ④ 族群最弱勢（使用者定義）：族群＝一檔一個主要業務（config/main_business.json，scripts/theme_groups.py main_groups，例：記憶體）；
      當天族群裡有股票收盤鎖漲停 → 抓族群裡所有當天成交 ≥ 5000 萬的成員（盤中再判斷鎖漲停那一刻誰最弱）
 期間：FROM 起（永豐 1 分 K 歷史）；用 data/research/yahoo_adj 日線
 用法：python scripts/intraday_need.py
@@ -35,9 +35,9 @@ SWING_TOP = 120
 
 
 def theme_groups() -> dict:
-    """MoneyDJ 產業分類併成較寬的族群（scripts/theme_groups.py；例：記憶體一個族群）"""
+    """一檔一個主要業務（scripts/theme_groups.py main_groups；2026-12-25 起，跟上線的族群弱勢一致）"""
     import theme_groups as tg
-    return tg.groups()
+    return tg.main_groups()
 
 
 def add_theme_groups(need: dict) -> int:

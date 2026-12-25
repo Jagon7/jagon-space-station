@@ -1382,7 +1382,7 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
                     f"{s_['valYi']:g} 億", color=sign_tone(s_["r20"]))
     if bt:
         m.note(f"⭐＝量比 ≥ 1.5 或站上 MA50 ≥ 80%（較強）。回測 2013 起：點火後 120 日相對全市場超額 {'／'.join(f'{v:+.1f}%' for v in bt['ignite120'])}"
-               f"（2013-18／2019-22／2023+；一般 {'／'.join(f'{v:+.1f}%' for v in bt['base120'])}），⭐ 一年內翻倍機率 2023+ 約 15%（一般 5%）。"
+               f"（2013-18／2019-22／2023+；一般 {'／'.join(f'{v:+.1f}%' for v in bt['base120'])}），⭐ 一年內翻倍機率 2023+ 約 12～21%（一般約 4%）。"
                "點火時族群通常已離低點漲約 5 成，是「題材成形」的確認，不是最低點；個股進場再看 EP／突破。🆕＝個股今天創 60 日新高")
     print(m.text())
     if not dry:

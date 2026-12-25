@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-題材起漲點研究：族群（MoneyDJ 併寬，scripts/theme_groups.py）什麼時候「開始」強？能不能事先抓到下一個翻倍題材？
+題材起漲點研究：族群（一檔一個主要業務，theme_groups.main_groups；2026-12-25 前是 MoneyDJ 併寬）什麼時候「開始」強？能不能事先抓到下一個翻倍題材？
 個案：2025～26 年的記憶體、銅箔基板（CCL）、被動元件、PCB（都從 2025/4/9 關稅低點起漲，但真正「點火」時間不同）
 族群指數：成員等權（還原日線，單日 > 11% 視為壞資料不算）；相對強弱 RS＝族群指數 ÷ 全市場等權指數（加權被台積電主導，不適合當等權族群的基準）
 點火（起漲點）候選定義：RS 創 250 日新高，且之前 120 天都沒有創過（第一次轉強）
@@ -31,8 +31,8 @@ import theme_groups as tg  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
-CASES = {"記憶體": ["記憶體"], "銅箔基板（CCL）": ["銅箔基板", "玻纖布", "銅箔"],
-         "被動元件": ["電容", "晶片電阻", "電感", "被動元件上游", "鋁質電解電容"], "PCB": ["HDI板", "PCB材料", "軟板"]}
+CASES = {"記憶體": ["記憶體"], "銅箔基板（CCL）": ["電路板材料"],
+         "被動元件": ["被動元件"], "PCB": ["印刷電路板", "IC載板", "軟板"]}
 
 
 def load_px(codes):
@@ -110,7 +110,7 @@ def main():
     tw = {r[0]: r[4] for r in json.loads((DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"] if r[4]}
     days = [d for d in sorted(tw) if d >= "2011-06"]
     T = np.array([tw[d] for d in days])
-    G = tg.groups()
+    G = tg.main_groups()   # 2026-12-25 起跟上線一致
     allc = sorted({c for cs in G.values() for c in cs})
     px = load_px(allc)
     ryoy = {c: rev_yoy(rev, c) for c in px}

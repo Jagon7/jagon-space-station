@@ -3,7 +3,7 @@
 族群換成「每檔只歸一個主要業務」（config/main_business.json）會怎樣（2026-12-25 使用者要求檢查分類）
   preview：用新分類算首頁族群五檔的今天名單 → data/research/trade_picks/main_preview.json（和 data/strategy/main_groups.json 同格式）
   gWeak／theme：上線策略「族群最弱勢」「族群點火」只換族群成員，其他規則、成本、切點照 research_live_sop.py → data/research/round7/main_groups.json
-  只比較，不改上線策略。用法（Actions study，要 yahoo_adj）：python scripts/research_main_groups.py preview gWeak theme
+  結果給使用者看後，2026-12-25 使用者決定兩個都換。用法（Actions study，要 yahoo_adj）：python scripts/research_main_groups.py preview gWeak theme
 """
 from __future__ import annotations
 
@@ -16,12 +16,12 @@ import theme_groups as tg  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
-_orig = tg.groups
+_main = tg.main_groups
 
 
 def preview():
     import build_theme_ignite as b
-    doc = b.compute(DATA, main=True)
+    doc = b.compute(DATA)
     out = {"updatedAt": doc["updatedAt"], "asof": doc["asof"], "groups": doc["groups"]}
     (DATA / "research" / "trade_picks" / "main_preview.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print("PREVIEW", doc["asof"], [(g["group"], g["n"], g["gap"]) for g in doc["groups"][:12]])
@@ -37,8 +37,8 @@ def compare(names):
     for name in names:
         spec, run, _ = L.JOBS[name]
         r = {}
-        for lab, fn in (("現在的分類", lambda *a, **k: _orig(filter_only=True)), ("一檔一個主要業務", lambda *a, **k: tg.main_groups())):
-            tg.groups = fn
+        for lab, fn in (("現在的分類", lambda: tg.groups(filter_only=True)), ("一檔一個主要業務", _main)):   # 「現在的分類」＝2026-12-25 換之前
+            tg.main_groups = fn   # research_scorecard 的 sig_gweak／theme_trades 讀 main_groups
             L._SIG.clear()
             L._SW.clear()          # 不清會拿到前一種分類的交易（第一次跑族群點火兩邊一模一樣就是這樣）
             out = run_pipeline(spec, run, n_random=2, walk_forward=False)
@@ -60,8 +60,28 @@ def compare(names):
     assert SC
 
 
+def delay0920():
+    """上線口徑（09:20 進場，有 1 分 K 的用 1 分 K）新舊分類同一份資料比；without1m＝2020-03 起缺 1 分 K、退回開盤價的筆數"""
+    import research_scorecard as SC
+    fp = DATA / "research" / "round7" / "main_groups.json"
+    res = json.loads(fp.read_text(encoding="utf-8")) if fp.exists() else {}
+    r, P = {}, SC.params()
+    for lab, fn in (("現在的分類", lambda: tg.groups(filter_only=True)), ("一檔一個主要業務", _main)):
+        tg.main_groups = fn
+        x = SC.daytrade_report_delay(SC.sig_gweak(P), "空族群弱勢（09:20 空）", 20)
+        late = sum(1 for _, c, i, lo, hi in SC.sig_gweak(P) if i + 1 < len(SC.px()[c]) and SC.px()[c][i + 1][0] >= "2020-03" and SC.short(SC.px()[c], i, lo, hi) is not None)
+        r[lab] = {k: x[k] for k in ("sharpe", "perYearPct", "mdd", "mddDays", "stopRate", "entry", "yearly", "parts")} | {
+            "n": x["trades"]["n"], "avg": x["trades"]["avg"], "win": x["trades"]["win"], "since2020": late,
+            "without1m": late - x["entry"]["with1m"] - x["entry"]["skippedRan"]}
+        print("0920", lab, {k: v for k, v in r[lab].items() if k not in ("yearly", "parts")}, flush=True)
+    res["gWeak0920"] = r
+    fp.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+
+
 if __name__ == "__main__":
     a = sys.argv[1:] or ["preview", "gWeak", "theme"]
+    if "0920" in a:
+        delay0920()
     if "preview" in a:
         preview()
     compare([x for x in a if x in ("gWeak", "theme")])
