@@ -45,6 +45,7 @@ STRATS = {
     "weakpop": ("P", "弱勢股急漲", (9, 5), (9, 7)),
 }
 BY_LETTER = {v[0]: k for k, v in STRATS.items()}
+RESERVE_W = 4   # 09:20 才進場的空族群弱勢先保留幾檔的額度（近兩個月平均每天約 4 檔）；不然每日總額會先被 09:01～09:05 的策略用完
 REPRICE_SEC, MAX_TRY = 20, 3
 EXIT_AT, END_AT = (13, 20), (13, 31)
 ACTIVE = {"PendingSubmit", "PreSubmitted", "Submitted", "PartFilled"}
@@ -280,8 +281,9 @@ class Engine:
         if n < 1:
             p["skip"] = "部分成交，剩下不足一張" if short else "一張就超過單檔上限"
             return
-        if (day := int((self.day_cap - self.used()) // (px * 1000))) < 1:
-            p["skip"] = "每日進場總額已滿"
+        hold = 0 if key[0] in "LW" else max(0, RESERVE_W * self.name_cap - sum(self.used(k) for k in self.pos if k[0] == "W"))
+        if (day := int((self.day_cap - hold - self.used()) // (px * 1000))) < 1:
+            p["skip"] = "每日進場總額已滿" + ("（已替空族群弱勢保留額度）" if hold else "")
             return
         if not p["try"]:
             p.update(ref=q["last"], high0=q["high"], bid0=q["bid"])

@@ -78,8 +78,12 @@ class T(unittest.TestCase):
     def test_day_cap(self):
         self.add(*[str(1000 + i) for i in range(25)])
         self.go((9, 1), 3)
-        self.assertEqual(sum(x["qty"] * x["price"] * 1000 for x in self.b.L), 2e7)
-        self.assertEqual(sum("總額" in p.get("skip", "") for p in self.e.pos.values()), 5)
+        tot = lambda: sum(x["qty"] * x["price"] * 1000 for x in self.b.L)  # noqa: E731
+        self.assertEqual(tot(), 1.6e7)      # 留 4 檔給 09:20 的空族群弱勢
+        self.assertEqual(sum("總額" in p.get("skip", "") for p in self.e.pos.values()), 9)
+        self.add(*[str(2000 + i) for i in range(6)], strat="gWeak")
+        self.go((9, 20), 3)
+        self.assertEqual(tot(), 2e7)
 
     def test_same_stock_two_strategies_separate(self):
         self.add("2330")
