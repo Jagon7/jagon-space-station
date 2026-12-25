@@ -83,9 +83,9 @@ def dtfade():
     ka, kb = {(x["in"], x["code"]) for x in a}, {(x["in"], x["code"]) for x in b}
     both = ka & kb
     return {"重疊筆數": len(both), "高當沖比筆數": len(a), "85g 筆數": len(b), "since": since,
-            "高當沖比（現行）": segs(a), "高當沖比：重疊的那些": segs([x for x in a if (x["in"], x["code"]) in both]),
-            "高當沖比：扣掉重疊": segs([x for x in a if (x["in"], x["code"]) not in both]),
-            "兩個都做、重疊做兩次": segs(a + b), "兩個都做、重疊只做一次": segs([x for x in a if (x["in"], x["code"]) not in both] + b)}
+            "高當沖比（現行）": segs(a, "2020-07"), "高當沖比：重疊的那些": segs([x for x in a if (x["in"], x["code"]) in both], "2020-07"),
+            "高當沖比：扣掉重疊": segs([x for x in a if (x["in"], x["code"]) not in both], "2020-07"),
+            "兩個都做、重疊做兩次": segs(a + b, "2020-07"), "兩個都做、重疊只做一次": segs([x for x in a if (x["in"], x["code"]) not in both] + b, "2020-07")}
 
 
 def lulock():
@@ -236,7 +236,7 @@ def bottom():
     base, days = S.bottom_trades()
     tw = S._twii()
     ix = {d: i for i, d in enumerate(days)}
-    out = {"現行": swing(base, "2016")}
+    out = {"現行": swing(base, "2017")}
 
     def legs(dates, cost=0.1, lev=1):
         r, last = [], -99
@@ -278,7 +278,7 @@ def bottom():
         rnd.append(st.mean(t["path"][-1][1] for t in legs(rng.sample(pool, n))))
     out["隨機日收盤買抱 20 天（300 次）"] = {"平均": st.mean(rnd), "p95": sorted(rnd)[284]}
     # ③ 槓桿：正 2 近似（加權每日 2 倍、成本 0.1% ＋ 內扣約 1%／年 × 20 天）
-    out["每日 2 倍（近似正 2）"] = swing(legs(sig, 0.1 + 0.08, 2), "2016")
+    out["每日 2 倍（近似正 2）"] = swing(legs(sig, 0.1 + 0.08, 2), "2017")
     lo = {r[0]: r[3] for r in json.loads((S.DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"] if r[3]}
     mae = []
     for t in base:
