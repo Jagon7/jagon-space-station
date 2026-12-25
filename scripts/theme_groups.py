@@ -144,7 +144,7 @@ def groups(data_dir: Path | None = None, clean: bool = False, filter_only: bool 
 
 def weak_groups(data_dir: Path | None = None) -> dict:
     """族群弱勢用的族群：MoneyDJ 併寬、一檔可屬多個族群、排除本業不符成員。
-    2026-12-25 曾換成 main_groups，當晚使用者決定換回（09:20 進場口徑夏普 2.14 vs 1.80）。要換族群只改這裡，復盤、總表、1 分 K 清單會一起變"""
+    2026-12-25 曾換成 main_groups，當晚使用者決定換回（09:20 進場口徑夏普 1.98 vs 1.80）。要換族群只改這裡，復盤、總表、1 分 K 清單會一起變"""
     return groups(data_dir, filter_only=True)
 
 
