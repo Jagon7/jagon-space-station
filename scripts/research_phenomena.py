@@ -13,6 +13,7 @@
   4 分層：單層每一組＋任兩層交叉；每層各組互補，所以「反過來」自動一起比；「不加條件」＝第 0 列
   5 現象門檻（只看樣本內 ≤ IS_END）：樣本內 ≥ 30 筆、超額 |t| ≥ 3、樣本內前後兩半同方向、超額 ≥ 成本門檻
      （隔天跳空／開→收：0.5%；3 天以上：1.5%）；樣本外只列出來驗證，不拿來挑
+     2026-12-26 起多列「月 t」（按月分群）：10、20 天的持有期重疊，每天算的 t 太樂觀；只供判讀，不是門檻
   6 報告列出總共掃了幾格（多重比較），通過的格子依樣本內 t 排序
 資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）
 輸出：data/research/phenomena/<事件>.json、docs/research/phenomena/<事件>.md
@@ -117,6 +118,49 @@ def short_bal() -> np.ndarray:
     return M
 
 
+def margin_flow() -> tuple:
+    """(前一天融資餘額, 當天現金償還)（張）：margin_stock_hist（2013～2021-11-12）＋ margin_stock_recent（2021-11-15 起），當天晚上才公布"""
+    if "MFLOW" in G:
+        return G["MFLOW"]
+    di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
+    M, R = np.full(G["C"].shape, np.nan), np.full(G["C"].shape, np.nan)
+    for f in ("margin_stock_hist.json.gz", "margin_stock_recent.json.gz"):
+        z = json.load(gzip.open(N.P.DATA / "research" / f))
+        rows = [di.get(d) for d in z["days"]]
+        for c, v in z["codes"].items():
+            j = ci.get(c)
+            if j is None:
+                continue
+            for t, x in zip(rows, v):
+                if t is not None and x and x[0] is not None and x[3] is not None:
+                    M[t, j], R[t, j] = x[0], x[3]
+    G["MFLOW"] = (_shift(M), R)
+    return G["MFLOW"]
+
+
+def peer_ret() -> np.ndarray:
+    """同族群「其他」股票當天平均漲跌（MoneyDJ 細分類；至少 4 檔其他成員、只算當天流動性夠的）；
+    一檔屬於好幾個細分類時，取跌最多的那一個。⚠ 分類是 2026-12 的版本，拿來回測過去有前視偏差"""
+    if "PEER" in G:
+        return G["PEER"]
+    z = json.loads((N.P.DATA / "industry" / "moneydj.json").read_text(encoding="utf-8"))["industries"]
+    ci = {c: j for j, c in enumerate(G["codes"])}
+    U = N.liquid(False) & np.isfinite(N.feats()["r1"])
+    r = np.where(U, N.feats()["r1"], 0.0)
+    out = np.full(G["C"].shape, np.nan)
+    groups = {tuple(sorted({ci[c] for c in lf["codes"] if c in ci})) for v in z.values() for lf in v["leaves"].values()}
+    for g in sorted(groups):
+        if len(g) < 5:
+            continue
+        js = list(g)
+        n = U[:, js].sum(1)[:, None] - U[:, js]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            m = np.where(n >= 4, (r[:, js].sum(1)[:, None] - r[:, js]) / n, np.nan)
+        out[:, js] = np.fmin(out[:, js], m)
+    G["PEER"] = out
+    return out
+
+
 def b(x) -> np.ndarray:
     return np.nan_to_num(x, nan=False).astype(bool)
 
@@ -202,6 +246,21 @@ def _ev_short(kind: str) -> np.ndarray:
             s3 = _shift(S, 3)
             return (S <= 0.7 * s3) & (A / _shift(A, 3) - 1 >= 0.10) & (s3 >= 500)
         return (S >= 1.5 * _shift(S, 5)) & (A / _shift(A, 5) - 1 >= 0.10) & (S >= 500)
+
+
+def _ev_margin_redeem() -> np.ndarray:
+    """融資大額現金償還：當天現償 ≥ 300 張、而且 ≥ 前一天融資餘額的 5%"""
+    M0, R = margin_flow()
+    with np.errstate(invalid="ignore"):
+        return (R >= 300) & (R >= 0.05 * M0)
+
+
+def _ev_drop(kind: str) -> np.ndarray:
+    """個股當天跌 ≥ 4%、加權當天跌幅 < 1%（不是大盤急殺）；group＝同族群其他股票平均也跌 ≥ 3%；solo＝同族群平均跌幅 < 1%"""
+    calm = ~_crash_day(-0.01)[:, None]
+    p = peer_ret()
+    with np.errstate(invalid="ignore"):
+        return calm & (N.feats()["r1"] <= -0.04) & ((p <= -0.03) if kind == "group" else (p > -0.01))
 
 
 def _disposals() -> list:
@@ -292,6 +351,21 @@ def _extra_layers(name: str) -> dict:
                 r = S / _shift(S, 3)
                 out["回補後融券剩"] = {"≤ 10%（多半是強制回補）": b(r <= 0.1), "> 10%（自願認賠）": b(r > 0.1)}
         return out
+    if name == "margin_redeem":
+        M0, R = margin_flow()
+        q = _ev_margin_redeem() & N.liquid(False)
+        seen = np.zeros(q.shape, bool)
+        for d in range(1, 21):
+            seen[d:] |= q[:-d]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return {"還款占融資": {"5～10%": b((R / M0 >= 0.05) & (R / M0 < 0.10)), "≥ 10%": b(R / M0 >= 0.10)},
+                    "近 20 天": {"第一次大額還款": ~seen, "20 天內還過": seen},
+                    "當天 K 棒": {"收紅（收 > 開）": b(G["C"] > G["O"]), "收黑或平": b(G["C"] <= G["O"])}}
+    if name in ("group_drop", "solo_drop"):
+        with np.errstate(invalid="ignore"):
+            v = G["V"] / N.feats()["v20p"]
+            return {"當天量": {"≥ 2 倍均量": b(v >= 2), "< 2 倍均量": b(v < 2)},
+                    "收盤": {"收跌停": b(G["C"] <= N.feats()["ld"]), "沒收跌停": b(G["C"] > N.feats()["ld"])}}
     if not name.startswith("disp_"):
         return {}
     _, R, M = _disp_mark(name[5:])
@@ -352,6 +426,14 @@ def _events() -> dict:
             # 空單被套＝還有一批人之後得買回 → 之後續強。若相反，就是融券戶有資訊、或只是動能
             "short_squeeze": ("軋空回補：融券餘額 3 天減 ≥ 30%、股價 3 天漲 ≥ 10%、3 天前融券 ≥ 500 張", lambda: _ev_short("squeeze")),
             "short_trapped": ("空單被套：融券餘額 5 天增 ≥ 50%、股價 5 天漲 ≥ 10%、融券 ≥ 500 張", lambda: _ev_short("trapped")),
+            # 2026-12-26（跑之前寫死）：誰有資訊 —— 融資大戶拿現金把借款還掉、把股票領回來（不是賣掉），要付出真的現金
+            # 事前假設：借錢短抱變成自有資金長抱，之後不會被追繳、籌碼被鎖住 → 10～20 天續強；
+            # 若相反（續弱），就是還款是為了把股票轉出去賣、出借，或被追繳
+            "margin_redeem": ("融資大額現金償還：當天現償 ≥ 300 張、≥ 前一天融資餘額的 5%", _ev_margin_redeem),
+            # 誰被迫賣 vs 誰有資訊：同族群一起跌＝題材資金一起撤（擁擠、流動性）→ 事前假設 3～5 天彈回；
+            # 只有自己跌＝公司自己有壞消息（資訊）→ 續弱。兩邊條件互相對照；都排除大盤急殺日（加權跌 ≥ 1%）
+            "group_drop": ("族群齊跌：個股跌 ≥ 4%、同族群其他股票平均跌 ≥ 3%、加權當天跌幅 < 1%", lambda: _ev_drop("group")),
+            "solo_drop": ("單獨大跌：個股跌 ≥ 4%、同族群其他股票平均跌幅 < 1%、加權當天跌幅 < 1%", lambda: _ev_drop("solo")),
         }
 
 
@@ -424,13 +506,19 @@ def _per_date(mask, R, U):
     return ok, ex, ev, n
 
 
+def _month_t(x, mon):
+    """同一個月先平均再算 t：持有期重疊時，每天算的 t 會太樂觀（2026-12-25 發現）；只列出來看，不是門檻"""
+    m = np.array([x[mon == k].mean() for k in np.unique(mon)])
+    return float(m.mean() / (m.std(ddof=1) / len(m) ** 0.5)) if len(m) > 5 and m.std() > 0 else None
+
+
 def _stat(ok, ex, ev, n, sel):
     k = ok & sel
     x = ex[k]
     if len(x) < 10:
         return None
     sd = x.std(ddof=1)
-    return {"days": int(k.sum()), "n": int(n[k].sum()), "ex": float(x.mean()), "raw": float(ev[k].mean()),
+    return {"days": int(k.sum()), "n": int(n[k].sum()), "ex": float(x.mean()), "raw": float(ev[k].mean()), "tm": _month_t(x, G["MON"][k]),
             "t": float(x.mean() / (sd / len(x) ** 0.5)) if sd else 0.0}
 
 
@@ -442,6 +530,7 @@ def scan(name: str) -> dict:
     LY = {**_layers(), **_extra_layers(name)}
     RET = _returns()
     days = np.array(G["days"])
+    G["MON"] = np.array([d[:7] for d in G["days"]])
     is_ = days <= IS_END
     is_days = np.where(is_)[0]
     half = days[is_days[len(is_days) // 2]] if len(is_days) else IS_END
@@ -474,11 +563,12 @@ def scan(name: str) -> dict:
     OUTD.mkdir(parents=True, exist_ok=True)
     DOCD.mkdir(parents=True, exist_ok=True)
     (OUTD / f"{name}.json").write_text(json.dumps(res, ensure_ascii=False, separators=(",", ":"), default=float), encoding="utf-8")
-    f = lambda s: "—" if not s else f"{s['ex']:+.2f}%（t {s['t']:+.1f}、{s['n']} 筆）"  # noqa: E731
+    mt = lambda s: "" if s["tm"] is None else f"、月 t {s['tm']:+.1f}"  # noqa: E731
+    f = lambda s: "—" if not s else f"{s['ex']:+.2f}%（t {s['t']:+.1f}{mt(s)}、{s['n']} 筆）"  # noqa: E731
     base = [r for r in rows if r["cell"] == "（不加條件）"]
     L = [f"# 現象掃描：{ev_def[0]}（{name}）", "",
          f"> `scripts/research_phenomena.py {name}`・{res['asOf']}・樣本內 ≤ {IS_END}（前後半以 {half} 切）・"
-         f"報酬＝事件 − 同日股池平均（超額，扣掉大盤 beta）・每天先平均再算 t", "",
+         f"報酬＝事件 − 同日股池平均（超額，扣掉大盤 beta）・每天先平均再算 t；月 t＝同一個月再平均一次（持有期重疊時比較可信，只供參考、不是門檻）", "",
          f"- 掃了 **{res['scanned']} 格**（{res['cells']} 種條件 × {res['horizons']} 個時間點）→ 通過 **{res['passed']} 格**"
          f"（樣本內 ≥ {N_MIN} 筆、|t| ≥ {T_MIN:g}、前後半同方向、超額 ≥ 成本門檻：當沖類 0.5%、波段 1.5%）",
          "- 多重比較：隨機情況下 |t| ≥ 3 約 0.27%，掃這麼多格會有約 " + f"{res['scanned'] * 0.0027:.1f} 格是運氣；通過的還要看樣本外和八步驗證", "",
