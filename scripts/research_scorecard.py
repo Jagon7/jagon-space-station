@@ -324,12 +324,12 @@ def daytrade_report_delay(sigs, name, m, since=None):
     return rep
 
 
-def _dt_rep(trades, byd, name):
+def _dt_rep(trades, byd, name, days=None):
     trades.sort(key=lambda x: x["in"])
     if not trades:
         return {"name": name, "n": 0}
     first = trades[0]["in"]
-    alld = [x for x in all_days() if x >= first]
+    alld = [x for x in (days or all_days()) if x >= first]
     per = [len(v) for v in byd.values()]
     cap = sorted(per)[int(len(per) * 0.9)]   # 每檔固定 1 單位（100），本金＝9 成的日子夠用的檔數
     pnl = {d: sum(byd.get(d, [])) for d in alld}
@@ -347,6 +347,18 @@ def _dt_rep(trades, byd, name):
     rep["worst"] = sorted(trades, key=lambda x: x["ret"])[:3]
     rep["name"] = name
     return rep
+
+
+def blackk2_report(fid, name):
+    """股性黑K、弱勢股急漲試行版：讀 research_blackk2.py 的 09:05 逐筆（2020-06 起、1 分 K、每天 Z 最高 10 檔、已扣成本）"""
+    import csv
+    trades, byd = [], defaultdict(list)
+    with open(DATA / "research" / "reports" / f"dt_{fid}_0905_trades.csv", encoding="utf-8-sig") as fh:
+        for r in csv.DictReader(fh):
+            d, v = r["日期"], float(r["報酬%（扣成本）"])
+            trades.append({"in": d, "out": d, "ret": v / 100, "hold": 0, "code": r["代號"], "stopped": r["出場"].startswith("停損")})
+            byd[d].append(v)
+    return _dt_rep(trades, byd, name, [d for d in sorted(_twii()) if d <= max(byd)])
 
 
 # ---------------- 股票波段（每筆固定 1 單位、逐日按收盤計損益） ----------------
@@ -821,6 +833,8 @@ def main():
         "dtFade": lambda: (lambda s: daytrade_report(s[0], "高當沖比＋開高走低", s[1]))(sig_dtfade(P)),
         "luLock": lambda: (lambda s: daytrade_report_delay(s[0], "漲停隔日黑K（一家主鎖，09:05 空）", DELAY["luLock"], s[1]))(sig_lulock(P)),
         "gWeak": lambda: daytrade_report_delay(sig_gweak(P), "空族群弱勢（09:20 空）", DELAY["gWeak"]),
+        "blackbody": lambda: blackk2_report("blackbody", "股性黑K（試行，09:05 空、收盤補，每天 Z 最高 10 檔）"),
+        "weakpop": lambda: blackk2_report("weakpop", "弱勢股急漲（不建議・只記錄，09:05 空、收盤補，每天 Z 最高 10 檔）"),
         "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中，只做藍燈散戶擁擠）"),
         "euphoria": lambda: intraday_report(euphoria_trades(), "狂歡開盤放空（09:00 開盤空、收盤補）"),
         "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),

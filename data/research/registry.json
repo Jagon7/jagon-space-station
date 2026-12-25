@@ -1740,7 +1740,7 @@
    "oosSharpe": 0.9736477688903001,
    "script": "scripts/research_blackk2.py sop",
    "doc": "docs/research/dt_blackbody.md",
-   "live": "未上線（研究）",
+   "live": "小量試行（2026-12-25 使用者決定；只記錄不下單，推播交給營運）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
@@ -1764,7 +1764,7 @@
    "oosSharpe": 0.7627666081667771,
    "script": "scripts/research_blackk2.py sop",
    "doc": "docs/research/dt_weakpop.md",
-   "live": "未上線（研究）",
+   "live": "不建議・只記錄（2026-12-25 使用者決定試行；不下單，推播交給營運）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,

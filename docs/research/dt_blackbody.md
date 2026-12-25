@@ -2,6 +2,8 @@
 
 > 制式流程 docs/BACKTEST_SOP.md・產生日 2026-12-24・程式 `scripts/research_blackk2.py sop`
 
+> **狀態**：2026-12-25 使用者決定小量試行，只記錄不下單；規格見 [blackk2_live.md](blackk2_live.md)。
+
 ## 1. 結論
 
 **判定：小量試行**（門檻 9 過、1 沒過、0 未測）
