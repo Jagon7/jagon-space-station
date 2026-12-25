@@ -388,7 +388,7 @@ def tstat(x, lag=10):
 
 def slots(sig: Sig, N=10, start="2012-06-01", end=None, cost_mult=1.0, stop=None, rnd=None, gate=None, slip=0.0, entry=None,
           exit_="open", trail=None, maxind=None, extend=True, score=None, one_per_day=None) -> Result:
-    """N 個等權格子、複利。到期日前一天收盤還有訊號 → 續抱（extend）。rnd：同樣訊號、順序隨機（運氣檢查）
+    """N 個等權格子、複利。持有期內又出訊號 → 從那天重新算 H 天（extend）。rnd：同樣訊號、順序隨機（運氣檢查）
     entry：None＝照 sig（多：收盤、空：開盤）；"open"＝成交日改成 t+1 開盤買。stop：進場價 −x 收盤判斷、隔天開盤出（多）"""
     E = sig.entries()
     O, C, A, AF, K, BAD, lu, ld = (G[k] for k in ("O", "C", "A", "AF", "K", "BAD", "lu", "ld"))
@@ -465,10 +465,9 @@ def slots(sig: Sig, N=10, start="2012-06-01", end=None, cost_mult=1.0, stop=None
             if not np.isfinite(A[t, j]):
                 continue
             mark(p, A[t, j])
+            if extend and t > p["t"] - (1 if opening else 0) and sig.S[t - (0 if opening else sig.lag), j]:
+                p["x"] = t + sig.H                       # 持有期內又出訊號 → 重新算 H 天（和 calendar 一致）
             last = p["x"]                                # 最後一個完整持有的交易日
-            if t >= last and extend and sig.S[t - (0 if opening else sig.lag), j]:
-                p["x"] = t + sig.H
-                continue
             r = side * (A[t, j] / p["px"] - 1)
             p["hi"] = max(p["hi"], A[t, j])
             if (stop and r <= -stop) or (trail and A[t, j] <= p["hi"] * (1 - trail)):
