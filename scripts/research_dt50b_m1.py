@@ -26,6 +26,7 @@ ROOT = TXB.ROOT
 OUT = TXB.OUT
 COST, TOP, STOP, CUT = costs.cost("stock_daytrade") + 0.001, 10, 0.075, "2023-12-31"
 KS = [k for k in S.ORDER if k.startswith("BC")]
+STOPS = {"BC7": 0.095}                                                  # BC7 進場前就漲過 8.5%，7.5% 停損永遠不能進場（登記時漏掉；跑出 0 筆、沒看到任何損益時修正）
 GRID = list(range(5, 241, 5))
 _P: dict = {}
 
@@ -162,7 +163,7 @@ def month(f):
         for k in _P["ks"]:
             z = sig(k, r, a, T.get(d) or {})
             if z and z[0] is not None and z[0] < len(a):
-                x = short(a, z[0], r[2], r[6])
+                x = short(a, z[0], r[2], r[6], STOPS.get(k, STOP))
                 if x is not None:
                     s[k] = (int(a[z[0], 0]), float(z[1]), x)
         out.append((d, c, g, s))
@@ -234,7 +235,7 @@ def go(ks, oos):
         h = len(ex) // 2
         res[k] = {"n": n, "days": len(act), "from": days[0], "to": days[-1], "gross": float(r.mean() + COST) * 100, "net": float(r.mean()) * 100, "win": float((r > 0).mean()) * 100, "t_net": TXB.tstat([p[d] for d in act]),
                   "excess": float(np.mean(ex)) * 100, "t_ex": TXB.tstat(ex), "ex1": float(np.mean(ex[:h])) * 100, "ex2": float(np.mean(ex[h:])) * 100, "sharpe": float(v.mean() / v.std(ddof=1) * 245 ** .5),
-                  "mdd": float(dd.min()) * 100, "ann": float(v.mean()) * 24500, "yearly": {y: round(sum(p[d] for d in days if d[:4] == y) * 100, 1) for y in sorted({d[:4] for d in days})}}
+                  "mdd": float(dd.min()) * 100, "ann": float(v.mean()) * 24500, "yearly": {y: round(float(sum(p[d] for d in days if d[:4] == y)) * 100, 1) for y in sorted({d[:4] for d in days})}}
         daily[k] = {d: round(x, 7) for d, x in p.items() if d in t}
         tr[k] = {d: [(x[5], x[3], round(x[1] - COST, 5)) for x in w] for d, w in t.items()}
         print(k, S.I.IDEAS[k]["name"], {a: round(b, 3) if isinstance(b, float) else b for a, b in res[k].items()}, flush=True)
@@ -245,6 +246,8 @@ if __name__ == "__main__":
     era, *a = sys.argv[1:]
     R_, P_, T_ = go(a or KS, era == "oos")
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{era}_c.json").write_text(json.dumps(R_, ensure_ascii=False, indent=1), encoding="utf-8")
-    (OUT / f"{era}_c_daily.json.gz").write_bytes(gzip.compress(json.dumps(P_).encode(), 9, mtime=0))
-    (OUT / f"{era}_c_trades.json.gz").write_bytes(gzip.compress(json.dumps(T_).encode(), 9, mtime=0))
+    for f, x in ((f"{era}_c.json", R_), (f"{era}_c_daily.json.gz", P_), (f"{era}_c_trades.json.gz", T_)):
+        gz = f.endswith(".gz")
+        old = json.loads(gzip.decompress((OUT / f).read_bytes()) if gz else (OUT / f).read_bytes()) if a and (OUT / f).exists() else {}
+        b = json.dumps({**old, **x}, ensure_ascii=False, indent=None if gz else 1).encode()
+        (OUT / f).write_bytes(gzip.compress(b, 9, mtime=0) if gz else b)
