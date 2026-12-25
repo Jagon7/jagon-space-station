@@ -391,6 +391,14 @@ def build_research_projects():
             items.append({"kind": "波段", "idea": name, "verdict": g("判定"),
                           "summary": f"夏普 {g('夏普（全期）')}（樣本內／外 {g('夏普：樣本內／樣本外')}）・每筆 {g('平均損益率（每筆，扣成本）')}・勝率 {g('勝率')}・回撤 {g('DD（全期）')}・年化 {g('年化報酬')}・平均抱 {g('預計持倉天數（平均）')}・停損：{g('停損機制')}",
                           "doc": f"docs/research/{m.group(2)}" if m else "docs/research/swing50.md"})
+            # 同一套營收選股、截止日後第 1 個交易日買（sw_month_start_early），使用者 2026-12-25 選兩種進場都紙上追蹤（PR 662）；數字照抄 swing2_live.md
+            fl = rd / "swing2_live.md"
+            if name.startswith("營收連三月驚喜") and fl.exists():
+                bt = next((plain(x.lstrip("- ")) for x in fl.read_text(encoding="utf-8").splitlines() if x.startswith("- 回測（")), "")
+                if bt:
+                    items.append({"kind": "波段", "idea": "營收連三月驚喜、截止日後第 1 個交易日買（上一列的另一種進場）", "verdict": "另一種進場，要靠新資料驗證",
+                                  "summary": f"{bt} 注意：2020 年後的資料已經看過，和月初版的差距還不確定（每日報酬相減 t 1.1）；名單只在每月營收截止日後第 1 個交易日出現，第一份預計 2027-01-12",
+                                  "doc": "docs/research/swing2_live.md"})
         out.append({"date": "2026-12-25", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/swing50.md", "concl": concl(L), "items": items})
     f = rd / "sw_ovndip.md"
     if f.exists():
@@ -404,7 +412,7 @@ def build_research_projects():
                   "doc": "docs/research/sw_ovndip.md"}]
         out.append({"date": "2026-12-25", "title": "隔日沖＋恐慌當沖：" + plain(L[0].lstrip("# ")), "doc": "docs/research/sw_ovndip.md",
                     "concl": "".join(plain(x.lstrip("- ")) for x in L if x.startswith("- 能賺") or x.startswith("- 當沖那一半")), "items": items})
-    # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655、660），其他都沒有追蹤
+    # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655、660、662），其他都沒有追蹤
     tracked = ("隔夜強、日內弱", "當沖比暴增＋等力竭", "剛被列注意股", "營收連三月驚喜", "慢漲＋營收好＋不貴", "鎖漲停打開低接")
     for p in out:
         for x in p["items"]:
