@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""
+當沖策略自動下單：**只進永豐模擬環境**（2026-12-25 使用者：只做當沖、先接永豐模擬、每個策略每檔上限＋每日進場總額上限）
+
+鎖死只能模擬（要接正式環境得使用者另外同意、改程式、過 PR）：
+  1. 連線一律 simulation=True，程式裡沒有切換選項，也不載入憑證
+  2. 金鑰用獨立的 SHIOAJI_SIM_*；和看行情的正式金鑰相同就拒跑（模擬金鑰請不要勾「正式環境」權限）
+  3. 金額上限讀環境變數（repo 是公開的，不寫進檔案），沒設定就不跑
+策略（訊號直接用現有盤中程式的判斷，不另寫一份）：
+  漲停隔日黑K、85g、高當沖比：09:01 判斷後空，最晚 09:07；空族群弱勢：09:20 空，最晚 09:22；股性黑K、弱勢股急漲：09:05 空，最晚 09:07
+  還沒接：早盤力竭（要逐筆成交）、恐慌／連跌／狂歡（要開盤前試撮）
+下單：
+  進場 限價賣在買一（現股先賣），20 秒沒成交就刪單改價，最多 3 次；停損 昨收 +7.5% → 限價買在漲停價（等於市價，鎖漲停就排隊）
+  13:20 起全部回補（實測 13:20 補夏普 2.49、收盤補 2.37），留 10 分鐘處理沒補到的
+部位完全由券商回報推算（委託的自訂欄位＝策略字母＋代號＋E 進場／X 回補）→ 程式重開不會重複送單；送單結果不明時先對帳、不盲目重送
+紀錄：data/strategy/autotrade_sim.json（只有價格、報酬、滑價檔數，不寫張數和金額）；異常與收盤總結發 Telegram
+用法：python scripts/autotrade_sim.py run｜check（只驗證登入和設定，不下單）
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bt import costs  # noqa: E402
+from build_strategy import tick  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
+OUT = DATA / "strategy" / "autotrade_sim.json"
+TPE = timezone(timedelta(hours=8))
+COST = costs.cost("stock_daytrade")
+STOP = 0.075
+# 策略：字母（自訂欄位用）、名稱、最早／最晚進場。順序＝每日總額不夠時誰先用
+STRATS = {
+    "luLock": ("L", "漲停隔日黑K", (9, 1), (9, 7)),
+    "gWeak": ("W", "空族群弱勢", (9, 20), (9, 22)),
+    "blackbody": ("B", "股性黑K", (9, 5), (9, 7)),
+    "g85": ("G", "85g", (9, 1), (9, 7)),
+    "dtFade": ("D", "高當沖比", (9, 1), (9, 7)),
+    "weakpop": ("P", "弱勢股急漲", (9, 5), (9, 7)),
+}
+BY_LETTER = {v[0]: k for k, v in STRATS.items()}
+REPRICE_SEC, MAX_TRY = 20, 3
+EXIT_AT, END_AT = (13, 20), (13, 31)
+ACTIVE = {"PendingSubmit", "PreSubmitted", "Submitted", "PartFilled"}
+
+
+def log(*a):
+    print(datetime.now(TPE).strftime("%H:%M:%S"), *a, flush=True)
+
+
+class Unknown(Exception):
+    """送單結果不明（逾時、斷線）：可能已經送到，不能直接重送"""
+
+
+class SimBroker:
+    """永豐模擬環境。唯一會碰到下單介面的地方"""
+
+    def __init__(self):
+        key, sec = os.environ.get("SHIOAJI_SIM_API_KEY", ""), os.environ.get("SHIOAJI_SIM_SECRET_KEY", "")
+        if not key or not sec:
+            raise SystemExit("沒有設定模擬金鑰 SHIOAJI_SIM_API_KEY／SHIOAJI_SIM_SECRET_KEY")
+        if key == os.environ.get("SHIOAJI_API_KEY"):
+            raise SystemExit("模擬金鑰和看行情的正式金鑰相同，拒絕執行")
+        import shioaji as sj
+        self.sj = sj
+        self.api = sj.Shioaji(simulation=True)   # 只准 True
+        self.api.login(api_key=key, secret_key=sec)
+        for _ in range(120):   # 等商品檔下載
+            try:
+                if self.api.Contracts.Stocks["2330"] is not None:
+                    return
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(1)
+        raise SystemExit("等不到商品檔")
+
+    def info(self, code):
+        """(可否先賣後買, 參考價, 漲停, 跌停)；查不到 → None"""
+        try:
+            c = self.api.Contracts.Stocks[code]
+        except Exception:  # noqa: BLE001
+            c = None
+        if c is None:
+            return None
+        dt = c.day_trade
+        return str(getattr(dt, "value", dt)) == "Yes", float(c.reference), float(c.limit_up), float(c.limit_down)
+
+    def quotes(self, codes):
+        """{code: {last, open, high, bid, ask}}"""
+        cons = [self.api.Contracts.Stocks[c] for c in codes]
+        return {s.code: {"last": float(s.close or 0), "open": float(s.open or 0), "high": float(s.high or 0), "bid": float(s.buy_price or 0), "ask": float(s.sell_price or 0)}
+                for s in (self.api.snapshots([c for c in cons if c is not None]) if codes else [])}
+
+    def send(self, action, code, price, qty, tag):
+        sj = self.sj
+        o = sj.StockOrder(action=getattr(sj.Action, action), price=price, quantity=qty, price_type=sj.StockPriceType.LMT, order_type=sj.OrderType.ROD,
+                          order_lot=sj.StockOrderLot.Common, order_cond=sj.StockOrderCond.Cash, daytrade_short=action == "Sell", custom_field=tag,
+                          account=self.api.stock_account)
+        try:
+            self.api.place_order(self.api.Contracts.Stocks[code], o, timeout=10000)
+        except (sj.OrderOutcomeUnknownError, sj.ShioajiTimeoutError, sj.ShioajiConnectionError, TimeoutError) as e:
+            raise Unknown(type(e).__name__) from e
+
+    def _trades(self):
+        return self.api.list_trades()
+
+    def cancel(self, oid):
+        for t in self._trades():
+            if t.status.id == oid:
+                self.api.cancel_order(t, timeout=10000)
+
+    def orders(self):
+        self.api.update_status(self.api.stock_account, timeout=10000)
+        out = []
+        for t in self._trades():
+            deals = [(float(d.price), int(d.quantity)) for d in t.status.deals]
+            st = t.status.status
+            out.append({"id": t.status.id, "tag": t.order.custom_field or "", "status": str(getattr(st, "value", st)), "msg": t.status.msg or "",
+                        "price": float(t.order.price), "qty": int(t.order.quantity), "filled": sum(q for _, q in deals), "value": sum(p * q for p, q in deals) * 1000})
+        return out
+
+
+class Engine:
+    def __init__(self, broker, name_cap, day_cap, signals, alert=lambda s: None, halt=False):
+        self.b, self.name_cap, self.day_cap, self.signals, self.alert, self.halt = broker, name_cap, day_cap, signals, alert, halt
+        self.pos: dict[str, dict] = {}      # 策略字母＋代號 → 狀態
+        self.o: list[dict] = []
+        self.alerted: set = set()
+        self.synced: datetime | None = None
+        self.q_ok: datetime | None = None
+
+    # ---------------- 由委託回報推算
+    def legs(self, key, side):
+        return [x for x in self.o if x["tag"] == key + side]
+
+    def qty(self, key):
+        """(空單成交, 回補成交, 進場在途, 回補在途) 張"""
+        e, x = self.legs(key, "E"), self.legs(key, "X")
+        live = lambda L: sum(z["qty"] - z["filled"] for z in L if z["status"] in ACTIVE)  # noqa: E731
+        return sum(z["filled"] for z in e), sum(z["filled"] for z in x), live(e), live(x)
+
+    def used(self, key=None):
+        """已用的進場金額：成交照成交價、在途照委託價；剛送出還沒在回報裡的、結果不明的先算進去"""
+        L = [z for z in self.o if z["tag"].endswith("E") and (key is None or z["tag"] == key + "E")]
+        unk = sum(p[f][2] for k, p in self.pos.items() for f in ("wait", "unknown") if p.get(f) and p[f][0] == "E" and key in (None, k))
+        return sum(z["value"] + ((z["qty"] - z["filled"]) * z["price"] * 1000 if z["status"] in ACTIVE else 0) for z in L) + unk
+
+    def once(self, k, text):
+        if k not in self.alerted:
+            self.alerted.add(k)
+            log("⚠", text)
+            self.alert(text)
+
+    def _send(self, now, key, side, price, qty):
+        p, action = self.pos[key], "Sell" if side == "E" else "Buy"
+        n0 = len(self.legs(key, side))
+        amt = price * qty * 1000 if side == "E" else 0
+        p["sent_" + side] = now
+        try:
+            self.b.send(action, key[1:], price, qty, key + side)
+            p["wait"] = (side, n0, amt, now)      # 等這筆出現在回報裡再做下一步
+        except Unknown as e:
+            p["unknown"] = (side, n0, amt, now)
+            self.once((key, "unk", now), f"{p['name']}{key[1:]} 送單結果不明（{e}），先對帳、不重送")
+        except Exception as e:  # noqa: BLE001  券商明確退單
+            p["err"] = p.get("err", 0) + 1
+            if side == "E":
+                p["skip"] = f"委託失敗（{type(e).__name__}）"
+            else:
+                self.once((key, "xerr"), f"{p['name']}{key[1:]} 回補委託失敗（{type(e).__name__}），持續重試；請準備手動處理")
+
+    def _settle(self, now, key):
+        """上一筆還沒在回報裡出現 → 先不送（busy）。不明的 30 秒（回補）後仍查不到就當作沒送到；進場不明一律不再送"""
+        p = self.pos[key]
+        p["busy"] = False
+        for f in ("wait", "unknown"):
+            if not p.get(f):
+                continue
+            side, n0, t = p[f][0], p[f][1], p[f][-1]
+            if len(self.legs(key, side)) > n0:
+                p[f] = None
+            elif (now - t).total_seconds() < 30:
+                p["busy"] = True
+            else:
+                p[f] = None
+                if side == "E":
+                    p["skip"] = "送單後 30 秒查不到委託，不再重送"
+
+    # ---------------- 主循環
+    def step(self, now):
+        hm = (now.hour, now.minute)
+        try:
+            self.o = self.b.orders()
+            self.synced = now
+        except Exception as e:  # noqa: BLE001
+            if self.synced is None or (now - self.synced).total_seconds() > 60:
+                self.once(("sync", hm), f"超過 1 分鐘拿不到委託回報（{type(e).__name__}），暫停送單")
+            return       # 沒對帳就不送任何單
+        for tag in {x["tag"] for x in self.o}:   # 程式重開：從回報認回今天的部位
+            key = tag[:-1]
+            if len(tag) > 2 and tag[0] in BY_LETTER and tag[-1] in "EX" and key not in self.pos:
+                i = self.b.info(key[1:])
+                self.pos[key] = {"name": "", "stop": i[1] * (1 + STOP) if i else None, "high0": 0, "try": MAX_TRY, "recovered": True}
+        for key in self.pos:
+            self._settle(now, key)
+        if hm < EXIT_AT:
+            for strat, code, x in self.signals(now):
+                key = STRATS[strat][0] + code
+                self.pos.setdefault(key, {"name": x.get("name", ""), "stop": x["stop"], "try": 0})
+        live = [k for k in self.pos if self._needs_quote(k, hm)]
+        try:
+            q = self.b.quotes(sorted({k[1:] for k in live})) if live else {}
+            self.q_ok = now
+        except Exception as e:  # noqa: BLE001
+            q = {}
+            if self.q_ok is None or (now - self.q_ok).total_seconds() > 60:
+                self.once(("quote", hm), f"超過 1 分鐘拿不到行情（{type(e).__name__}），停損沒有在盯")
+        order = list(STRATS)
+        for key in sorted(self.pos, key=lambda k: order.index(BY_LETTER[k[0]])):
+            self._one(now, hm, key, q.get(key[1:]))
+
+    def _needs_quote(self, key, hm):
+        s, c, e, _ = self.qty(key)
+        p = self.pos[key]
+        return s > c or e > 0 or (not p.get("skip") and not s and hm <= STRATS[BY_LETTER[key[0]]][3])
+
+    def _one(self, now, hm, key, q):
+        p, code = self.pos[key], key[1:]
+        short, cov, e_live, x_live = self.qty(key)
+        if q and short > cov and not p.get("exit") and p.get("stop") and (q["last"] >= p["stop"] - 1e-6 or (q["high"] >= p["stop"] - 1e-6 and q["high"] > p.get("high0", 0))):
+            p["exit"] = "停損"
+        if hm >= EXIT_AT and short > cov and not p.get("exit"):
+            p["exit"] = "13:20 回補"
+        if p.get("busy"):
+            return
+        if p.get("exit") or hm >= EXIT_AT:
+            if e_live:
+                self._cancel(key, "E")
+            need = short - cov - x_live
+            if need > 0 and not (p.get("sent_X") and (now - p["sent_X"]).total_seconds() < 5):   # 被退單時最快 5 秒重送一次
+                self._send(now, key, "X", self.b.info(code)[2], need)
+            elif x_live and p.get("sent_X") and (now - p["sent_X"]).total_seconds() > 60:
+                self.once((key, "stuck"), f"{p['name']}{code} 回補單 1 分鐘還沒全部成交（可能鎖漲停），已掛漲停價排隊；收盤沒補到要借券")
+            return
+        self._entry(now, hm, key, q, short, e_live)
+
+    def _entry(self, now, hm, key, q, short, e_live):
+        p, code = self.pos[key], key[1:]
+        _, _, t0, t1 = STRATS[BY_LETTER[key[0]]]
+        if e_live:
+            if hm > t1 or (p.get("sent_E") and (now - p["sent_E"]).total_seconds() >= REPRICE_SEC):
+                self._cancel(key, "E")
+            return
+        if p.get("skip") or hm < t0:
+            return
+        if p.get("recovered") or p["try"] >= MAX_TRY or hm > t1:
+            p["skip"] = "部分成交，剩下的不追" if short else "掛 3 次都沒成交，不追" if p["try"] >= MAX_TRY else f"超過最晚進場時間 {t1[0]:02d}:{t1[1]:02d}"
+            return
+        if self.halt:
+            p["skip"] = "暫停開關打開，不進場"
+            return
+        i = self.b.info(code)
+        if not i or not i[0]:
+            p["skip"] = "不能先賣後買（永豐商品檔）"
+            return
+        if not q or not q["bid"]:
+            return    # 還沒有買價，下一輪再看
+        if max(q["last"], q["high"]) >= p["stop"] - 1e-6:
+            p["skip"] = "進場前已碰停損價" if not short else "碰停損價，剩下的不追"
+            return
+        px = max(q["bid"], i[3])
+        room = self.name_cap - self.used(key)
+        n = int(room // (px * 1000))
+        if n < 1:
+            p["skip"] = "部分成交，剩下不足一張" if short else "一張就超過單檔上限"
+            return
+        if (day := int((self.day_cap - self.used()) // (px * 1000))) < 1:
+            p["skip"] = "每日進場總額已滿"
+            return
+        if not p["try"]:
+            p.update(ref=q["last"], high0=q["high"], bid0=q["bid"])
+        p["try"] += 1
+        self._send(now, key, "E", px, min(n, day))
+
+    def _cancel(self, key, side):
+        for x in self.legs(key, side):
+            if x["status"] in ACTIVE:
+                try:
+                    self.b.cancel(x["id"])
+                except Exception as e:  # noqa: BLE001  下一輪對帳後再刪
+                    log(f"{key[1:]} 刪單失敗 {type(e).__name__}")
+
+    # ---------------- 收盤紀錄
+    def report(self, day):
+        rows = []
+        for key, p in self.pos.items():
+            s, c, _, _ = self.qty(key)
+            r = {"strat": BY_LETTER[key[0]], "code": key[1:], "name": p["name"], "stop": p.get("stop")}
+            if s:
+                a = sum(x["value"] for x in self.legs(key, "E")) / s / 1000
+                r.update(entry=round(a, 3), why=p.get("exit"))
+                if p.get("ref"):
+                    r["slipTicks"] = round((p["ref"] - a) / tick(p["ref"]), 2)
+                if c:
+                    b = sum(x["value"] for x in self.legs(key, "X")) / c / 1000
+                    r.update(exit=round(b, 3), ret=round((-(b / a - 1) - COST) * 100, 2))
+                if c != s:
+                    r["uncovered"] = True
+            else:
+                r["skip"] = p.get("skip") or "沒成交"
+            rows.append(r)
+        return {"date": day, "rows": rows}
+
+
+def make_signals(today, api, quotes):
+    """現有盤中程式的判斷（不推播、不寫檔）→ 每輪回傳 [(策略, 代號, {name, stop})]"""
+    import dt_open_live as D
+    import limitup_live as L
+    lu = L.LimitupLive.load(DATA / "strategy" / "limitup_lock.json", today, log=log)
+    a = D.OpenWatch.load(DATA / "strategy" / "dt_morning.json", today, log=log)
+    b = D.OpenWatch.load(DATA / "strategy" / "blackk2_today.json", today, log=log, strats=D.TRIAL)
+    b.path = None
+    a.api = b.api = api
+    seen: dict = {}
+
+    def f(now):
+        if (8, 50) <= (now.hour, now.minute) <= (9, 25):
+            naive = now.replace(tzinfo=None)
+            if lu and not lu.pushed_open and now.hour >= 9 and now.minute >= 1:   # 09:00 前快照的開盤價還是前一天的
+                try:
+                    lu.open.update({c: q["open"] for c, q in quotes(lu.codes()).items() if q["open"]})
+                    lu.check(naive)
+                except Exception as e:  # noqa: BLE001
+                    log(f"漲停隔日黑K 判斷失敗 {type(e).__name__}")
+            for w in (a, b):
+                w.check(naive)
+            for c, g in (lu.go if lu else {}).items():
+                seen[("luLock", c)] = {"name": lu.c[c]["name"], "stop": g["stop"]}
+            for w in (a, b):
+                for (k, c), g in w.go.items():
+                    seen[(k, c)] = {"name": w.c[k][c]["name"], "stop": g["stop"]}
+        return [(k, c, x) for (k, c), x in seen.items()]
+    return f
+
+
+def caps():
+    try:
+        n, d = float(os.environ["AUTOTRADE_NAME_CAP"]), float(os.environ["AUTOTRADE_DAY_CAP"])
+    except (KeyError, ValueError):
+        raise SystemExit("沒有設定金額上限 AUTOTRADE_NAME_CAP／AUTOTRADE_DAY_CAP，不執行") from None
+    if not 0 < n <= d:
+        raise SystemExit("金額上限不合理：要 0 < 單檔上限 ≤ 每日總額")
+    return n, d
+
+
+def telegram(text):
+    if os.environ.get("TELEGRAM_BOT_TOKEN"):
+        try:
+            import notify
+            notify.send_telegram("🧪【模擬下單】" + text)
+        except Exception as e:  # noqa: BLE001
+            log(f"Telegram 發送失敗 {type(e).__name__}")
+
+
+def summary(rep):
+    done = [r for r in rep["rows"] if "ret" in r]
+    out = [f"{rep['date']} 當沖模擬：成交 {len(done)} 檔、沒做 {sum('skip' in r for r in rep['rows'])} 檔"]
+    if done:
+        sl = [r["slipTicks"] for r in done if "slipTicks" in r]
+        out.append(f"平均每檔 {sum(r['ret'] for r in done) / len(done):+.2f}%（扣成本），進場滑價平均 " + (f"{sum(sl) / len(sl):.2f} 檔" if sl else "不知道"))
+    out += [f"・{STRATS[r['strat']][1]} {r['name']}{r['code']} 空 {r['entry']:g} 補 {r['exit']:g} → {r['ret']:+.2f}%（{r['why']}）" for r in done]
+    out += [f"⚠ {r['name']}{r['code']} 還有空單沒補回" for r in rep["rows"] if r.get("uncovered")]
+    return "\n".join(out + ["這是永豐模擬環境，不是真的成交"])
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd not in ("run", "check"):
+        raise SystemExit("用法：autotrade_sim.py run｜check")
+    n, d = caps()
+    now = datetime.now(TPE)
+    today = now.strftime("%Y-%m-%d")
+    hol = json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", [])
+    if cmd == "run" and (now.weekday() > 4 or today in hol):
+        log("今天休市")
+        return
+    b = SimBroker()
+    log("模擬環境登入成功、商品檔已載入")
+    if cmd == "check":
+        log("委託回報可讀，今天模擬委託", len(b.orders()), "筆；沒有送單")
+        return
+    eng = Engine(b, n, d, make_signals(today, b.api, b.quotes), telegram, halt=os.environ.get("AUTOTRADE_HALT", "") == "1")
+    while (now := datetime.now(TPE)).hour * 60 + now.minute < END_AT[0] * 60 + END_AT[1]:
+        if (now.hour, now.minute) >= (8, 50):
+            try:
+                eng.step(now)
+            except Exception as e:  # noqa: BLE001  一輪出錯不能讓停損停掉
+                eng.once(("step", type(e).__name__, now.hour), f"程式這一輪出錯（{type(e).__name__}），下一輪繼續")
+        time.sleep(3)
+    try:
+        eng.o = b.orders()
+    except Exception as e:  # noqa: BLE001
+        log(f"收盤對帳失敗 {type(e).__name__}，用最後一次回報")
+    rep = eng.report(today)
+    try:
+        doc = json.loads(OUT.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {"note": "永豐模擬環境的當沖自動下單紀錄，不是真的成交；ret＝扣成本 %；slipTicks＝進場比訊號當下成交價差幾檔（正的＝比較差）；張數與金額不公開", "days": []}
+    doc["days"] = [x for x in doc["days"] if x["date"] != today] + [rep]
+    OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding="utf-8")
+    telegram(summary(rep))
+    log("完成", len(rep["rows"]), "檔")
+
+
+if __name__ == "__main__":
+    main()
+    sys.stdout.flush()
+    os._exit(0)   # 不等 shioaji 背景連線關閉
