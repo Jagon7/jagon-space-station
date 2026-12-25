@@ -159,10 +159,10 @@ def sig_lulock(P):
 
 
 def sig_gweak(P):
-    from theme_groups import main_groups
+    from theme_groups import weak_groups
     p = P.get("gWeak", {})
     mem_of = defaultdict(list)
-    for g, cs in main_groups().items():   # 跟上線一致（2026-12-25 起一檔一個主要業務）
+    for g, cs in weak_groups().items():   # 跟上線一致
         for c in cs:
             mem_of[c].append(g)
     out = []

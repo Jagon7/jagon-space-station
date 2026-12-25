@@ -3,7 +3,7 @@
 族群換成「每檔只歸一個主要業務」（config/main_business.json）會怎樣（2026-12-25 使用者要求檢查分類）
   preview：用新分類算首頁族群五檔的今天名單 → data/research/trade_picks/main_preview.json（和 data/strategy/main_groups.json 同格式）
   gWeak／theme：上線策略「族群最弱勢」「族群點火」只換族群成員，其他規則、成本、切點照 research_live_sop.py → data/research/round7/main_groups.json
-  結果給使用者看後，2026-12-25 使用者決定兩個都換。用法（Actions study，要 yahoo_adj）：python scripts/research_main_groups.py preview gWeak theme
+  結果給使用者看後，2026-12-25 使用者先選兩個都換，看到 09:20 口徑後把族群弱勢換回舊分類。用法（Actions study，要 yahoo_adj）：python scripts/research_main_groups.py preview gWeak theme
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def compare(names):
         spec, run, _ = L.JOBS[name]
         r = {}
         for lab, fn in (("現在的分類", lambda: tg.groups(filter_only=True)), ("一檔一個主要業務", _main)):   # 「現在的分類」＝2026-12-25 換之前
-            tg.main_groups = fn   # research_scorecard 的 sig_gweak／theme_trades 讀 main_groups
+            tg.main_groups = tg.weak_groups = fn   # research_scorecard：theme_trades 讀 main_groups、sig_gweak 讀 weak_groups
             L._SIG.clear()
             L._SW.clear()          # 不清會拿到前一種分類的交易（第一次跑族群點火兩邊一模一樣就是這樣）
             out = run_pipeline(spec, run, n_random=2, walk_forward=False)
@@ -67,7 +67,7 @@ def delay0920():
     res = json.loads(fp.read_text(encoding="utf-8")) if fp.exists() else {}
     r, P = {}, SC.params()
     for lab, fn in (("現在的分類", lambda: tg.groups(filter_only=True)), ("一檔一個主要業務", _main)):
-        tg.main_groups = fn
+        tg.weak_groups = fn
         x = SC.daytrade_report_delay(SC.sig_gweak(P), "空族群弱勢（09:20 空）", 20)
         late = sum(1 for _, c, i, lo, hi in SC.sig_gweak(P) if i + 1 < len(SC.px()[c]) and SC.px()[c][i + 1][0] >= "2020-03" and SC.short(SC.px()[c], i, lo, hi) is not None)
         r[lab] = {k: x[k] for k in ("sharpe", "perYearPct", "mdd", "mddDays", "stopRate", "entry", "yearly", "parts")} | {
