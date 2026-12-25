@@ -1,0 +1,67 @@
+name: Day-trade Auto Order (Simulation)
+
+# 當沖策略自動下單：只進永豐「模擬環境」（scripts/autotrade_sim.py，寫死 simulation=True）。
+# 提早 08:17 啟動，吸收 GitHub 排程延遲；金鑰或金額上限沒設定就直接結束。
+on:
+  schedule:
+    - cron: '17 0 * * 1-5'    # 08:17 台灣時間
+  workflow_dispatch:
+    inputs:
+      check:
+        description: 只檢查登入和設定，不下單
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: autotrade-sim
+  cancel-in-progress: false
+
+jobs:
+  sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      SHIOAJI_SIM_API_KEY: ${{ secrets.SHIOAJI_SIM_API_KEY }}
+      SHIOAJI_SIM_SECRET_KEY: ${{ secrets.SHIOAJI_SIM_SECRET_KEY }}
+      AUTOTRADE_NAME_CAP: ${{ secrets.AUTOTRADE_NAME_CAP }}
+      AUTOTRADE_DAY_CAP: ${{ secrets.AUTOTRADE_DAY_CAP }}
+      AUTOTRADE_HALT: ${{ vars.AUTOTRADE_HALT }}
+      JSS_DATA_DIR: ./data
+    steps:
+      - id: cfg
+        run: |
+          if [ -n "$SHIOAJI_SIM_API_KEY" ] && [ -n "$SHIOAJI_SIM_SECRET_KEY" ] && [ -n "$AUTOTRADE_NAME_CAP" ] && [ -n "$AUTOTRADE_DAY_CAP" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "模擬金鑰或金額上限還沒設定，不執行"; fi
+      - uses: actions/checkout@v7
+        if: steps.cfg.outputs.ok
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        if: steps.cfg.outputs.ok
+        with:
+          python-version: '3.11'
+      - if: steps.cfg.outputs.ok
+        run: pip install shioaji==1.7.9 requests numpy && python3 scripts/test_autotrade_sim.py
+      - name: Run (simulation only)
+        if: steps.cfg.outputs.ok
+        # 永豐登入訊息會印出身分證字號格式的識別碼，公開的 log 一律遮掉
+        run: |
+          set -o pipefail
+          TZ=Asia/Taipei python3 -u scripts/autotrade_sim.py ${{ inputs.check && 'check' || 'run' }} 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Save result
+        if: always() && steps.cfg.outputs.ok
+        run: |
+          rm -f shioaji.log
+          [ -e data/strategy/autotrade_sim.json ] || exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add data/strategy/autotrade_sim.json
+          git diff --staged --quiet && exit 0
+          git commit -m "data: autotrade sim $(TZ=Asia/Taipei date +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do git push && exit 0; git pull --rebase --autostash origin main; done
+          exit 1
