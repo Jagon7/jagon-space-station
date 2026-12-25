@@ -16,7 +16,7 @@ const vcls = (v: string) =>
         : "bg-[#64748b]/25 text-[#94a3b8]";
 const hot = (v: string) => /^(可用|小量試行|有現象)/.test(v);
 
-type Project = { date: string; title: string; doc: string; concl: string; items: Item[] };
+type Project = { date: string; title: string; doc: string; concl: string; status?: string; items: Item[] };
 
 // 專題研究（大規模發想）：public/data/research_projects.json（build_views.build_research_projects 照抄研究報告）
 function Projects() {
@@ -26,13 +26,14 @@ function Projects() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="text-sm font-semibold text-white">專題研究：大規模策略發想</h2>
-        <span className="rounded bg-[#f59e0b]/15 px-2 py-0.5 text-[11px] text-[#f59e0b]">都還沒上線、沒有推播、沒有追蹤</span>
+        <span className="rounded bg-[#f59e0b]/15 px-2 py-0.5 text-[11px] text-[#f59e0b]">都還沒上線、沒有推播、沒有下單</span>
       </div>
       {data.projects.map((p) => (
         <section key={p.doc} className="rounded-xl border border-[#243247] bg-[#0d1220]">
           <div className="flex flex-wrap items-baseline gap-x-3 px-4 pt-3 pb-1">
             <span className="font-mono text-sm font-semibold text-white">{p.date}</span>
             <span className="text-sm text-slate-200">{p.title}</span>
+            {p.status && <span className={`rounded px-2 py-0.5 text-[11px] ${p.status.startsWith("紙上") ? "bg-[#3b82f6]/15 text-[#93b4ff]" : "bg-[#64748b]/15 text-[#a3adbd]"}`}>{p.status}</span>}
             <a href={REPO + p.doc} target="_blank" rel="noreferrer" className="ml-auto text-xs text-[#93b4ff] hover:underline">完整報告 ↗</a>
           </div>
           {p.concl && <p className="px-4 pb-2 text-xs leading-relaxed text-[#a3adbd]">{p.concl}</p>}
