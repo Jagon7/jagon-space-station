@@ -2087,6 +2087,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt_grouprebound": {
+   "name": "族群齊跌隔天做多（個股跌 ≥ 4%、同族群平均跌 ≥ 3%，當沖多）",
+   "kind": "daytrade",
+   "verdict": "不建議",
+   "date": "2026-12-25",
+   "sharpe": -0.3940761687759416,
+   "ann": -6.214524429920165,
+   "mdd": -121.1930947389507,
+   "n": 2330,
+   "oosSharpe": -0.8825639398930747,
+   "script": "scripts/research_ideas_20261226.py",
+   "doc": "docs/research/dt_grouprebound.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
