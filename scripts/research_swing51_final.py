@@ -139,9 +139,26 @@ def full(cands, ids):
     (S.OUT / "mix.json").write_text(json.dumps({"from": ds[0], "to": ds[-1], "mix": res, "corr": {a: {c: float(np.corrcoef(Z[a], Z[c])[0, 1]) for c in Z} for a in Z}}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def luck(cands, ids):
+    """同樣訊號、順序隨機抽 20 次：5%、50%、95% → luck.json"""
+    L.load()
+    out = {}
+    for r in cands:
+        if r.id in ids:
+            a = [F.run_of(r)(r.params, rnd=k) for k in range(20)]
+            q = [brief(x) for x in a]
+            o = [brief(x, "2020-01-01") for x in a]
+            pc = lambda v, k: [float(np.percentile([z[k] for z in v], p)) for p in (5, 50, 95)]  # noqa: E731
+            out[r.id] = {"sharpe": pc(q, "sharpe"), "ann": pc(q, "ann"), "mdd": pc(q, "mdd"), "oosSharpe": pc(o, "sharpe")}
+            print(r.id, out[r.id], flush=True)
+    (S.OUT / "luck.json").write_text(json.dumps(out), encoding="utf-8")
+
+
 if __name__ == "__main__":
     from research_swing51_rebuild import CANDS
     if sys.argv[1] == "full":
         full(CANDS, sys.argv[2:] or ["sx_early_rev", "sx_low_accrual", "sx_rev_cash", "sx_newhigh_value"])
+    if sys.argv[1] == "luck":
+        luck(CANDS, ["sx_early_rev", "sx_low_accrual", "sx_rev_cash", "sx_newhigh_value"])
     if sys.argv[1] == "oos":
         oos(CANDS)
