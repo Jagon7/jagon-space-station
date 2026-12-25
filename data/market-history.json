@@ -799,29 +799,29 @@
     },
     {
       "date": "2026-12-24",
-      "limitUpCount": 47,
-      "marketMood": "偏強",
+      "limitUpCount": 20,
+      "marketMood": "中性",
       "taiexChange": 2.06,
       "topSectors": [
         {
-          "name": "生技醫療",
-          "count": 10
-        },
-        {
-          "name": "通信網路",
-          "count": 5
-        },
-        {
-          "name": "數位雲端",
-          "count": 5
-        },
-        {
           "name": "電腦週邊",
-          "count": 4
+          "count": 3
         },
         {
-          "name": "電機機械",
-          "count": 4
+          "name": "電子零組件",
+          "count": 3
+        },
+        {
+          "name": "生技醫療",
+          "count": 3
+        },
+        {
+          "name": "存託憑證",
+          "count": 2
+        },
+        {
+          "name": "其他電子",
+          "count": 1
         }
       ]
     }
