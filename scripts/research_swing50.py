@@ -153,3 +153,12 @@ if __name__ == "__main__":
         from research_swing50_ideas import ALL
         only = set(sys.argv[2:])
         screen([i for i in ALL if not only or i.id in only], "is" if not only else "is_test")
+    if cmd == "rb":                                   # 重建版；和 is.json（沒有就用 is_test.json）全部想法一起做多重檢定
+        from research_swing50_rebuild import RB
+        only = set(sys.argv[2:])
+        prev = {}
+        for nm in ("is_test", "is", "is_rb"):
+            p_ = OUT / f"{nm}.json"
+            if p_.exists():
+                prev.update(json.loads(p_.read_text(encoding="utf-8")))
+        screen([i for i in RB if not only or i.id in only], "is_rb", prev)
