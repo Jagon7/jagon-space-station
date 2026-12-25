@@ -16,7 +16,8 @@ const vcls = (v: string) =>
         : "bg-[#64748b]/25 text-[#94a3b8]";
 const hot = (v: string) => /^(可用|小量試行|有現象)/.test(v);
 
-type Project = { date: string; title: string; doc: string; concl: string; status?: string; items: Item[] };
+type PItem = Item & { track?: boolean };
+type Project = { date: string; title: string; doc: string; concl: string; status?: string; items: PItem[] };
 
 // 專題研究（大規模發想）：public/data/research_projects.json（build_views.build_research_projects 照抄研究報告）
 function Projects() {
@@ -33,7 +34,7 @@ function Projects() {
           <div className="flex flex-wrap items-baseline gap-x-3 px-4 pt-3 pb-1">
             <span className="font-mono text-sm font-semibold text-white">{p.date}</span>
             <span className="text-sm text-slate-200">{p.title}</span>
-            {p.status && <span className={`rounded px-2 py-0.5 text-[11px] ${p.status.startsWith("紙上") ? "bg-[#3b82f6]/15 text-[#93b4ff]" : "bg-[#64748b]/15 text-[#a3adbd]"}`}>{p.status}</span>}
+            {p.status && <span className={`rounded px-2 py-0.5 text-[11px] ${p.status !== "沒有追蹤" ? "bg-[#3b82f6]/15 text-[#93b4ff]" : "bg-[#64748b]/15 text-[#a3adbd]"}`}>{p.status}</span>}
             <a href={REPO + p.doc} target="_blank" rel="noreferrer" className="ml-auto text-xs text-[#93b4ff] hover:underline">完整報告 ↗</a>
           </div>
           {p.concl && <p className="px-4 pb-2 text-xs leading-relaxed text-[#a3adbd]">{p.concl}</p>}
@@ -46,7 +47,7 @@ function Projects() {
                 <tr key={i} className={`border-b border-[#1a2436] align-top ${hot(x.verdict) ? "bg-[#141c2e]" : ""}`}>
                   <td className="px-3 py-2 whitespace-nowrap text-[#8b97ab]">{x.kind}</td>
                   <td className="px-3 py-2 text-slate-200 min-w-[180px] max-w-[260px]"><a href={REPO + x.doc} target="_blank" rel="noreferrer" className="hover:underline">{x.idea}</a></td>
-                  <td className="px-3 py-2 min-w-[110px]"><span className={`inline-block rounded px-1.5 py-px ${vcls(x.verdict)}`}>{x.verdict}</span></td>
+                  <td className="px-3 py-2 min-w-[110px]"><span className={`inline-block rounded px-1.5 py-px ${vcls(x.verdict)}`}>{x.verdict}</span>{x.track && <span className="mt-1 block w-fit whitespace-nowrap rounded bg-[#3b82f6]/15 px-1.5 py-px text-[#93b4ff]">紙上追蹤（12-28 起）</span>}</td>
                   <td className="px-3 py-2 text-[#a3adbd] min-w-[300px]">{x.summary || "—"}</td>
                 </tr>))}</tbody>
             </table>
