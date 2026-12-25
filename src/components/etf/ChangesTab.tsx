@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { ChangeRow, CoreData } from "./data";
-import { fmtLots, fmtPct, fmtSignedLots, fmtYi, isTw, mmdd, signColor } from "./data";
+import { fmtLots, fmtPct, fmtSignedLots, fmtYi, isTw, mmdd, signColor, useEtfJson } from "./data";
 import { useStockSuggestions } from "./HoldersTab";
 import { Empty, KindBadge, Kpi, KpiRow, Note, Pills, SearchBox, SortTable, type Column } from "@/components/data-ui";
 
@@ -50,8 +50,115 @@ export default function ChangesTab({ core, query, setQuery }: {
 
       {!query && <Overview core={core} changes={changes} setQuery={setQuery} />}
       {query && isEtf && <EtfView core={core} idx={etfIdx} />}
-      {query && !isEtf && <StockView core={core} code={query} changes={changes} />}
+      {query && !isEtf && <StockPeriod core={core} code={query} changes={changes} kind={kind} />}
     </div>
+  );
+}
+
+// 個股近 N 日的 ETF 異動（2026-12-25 使用者要求）：public/data/etf/stockhist/<代號前 2 碼>.json＝{代號: [[ETF, 前一份日, 資料日, 前股數, 新股數, 前權重, 新權重, 金額億], ...]}（新到舊）
+type HistRow = [number, string, string, number, number, number | null, number | null, number | null];
+type EtfSum = { etf: number; n: number; diff: number; value: number; first: number; last: number; from: string; to: string };
+const NS = ["1", "5", "10", "20", "60"] as const;
+type N = (typeof NS)[number];
+
+function StockPeriod({ core, code, changes, kind }: { core: CoreData; code: string; changes: [number, ChangeRow[]][]; kind: Kind }) {
+  const [n, setN] = useState<N>("1");
+  const pills = (
+    <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-[#8b97ab]">
+      <span>期間</span>
+      <Pills<N> value={n} onChange={setN} options={NS.map((v) => ({ value: v, label: v === "1" ? "最新一份" : `近 ${v} 個交易日` }))} />
+    </div>
+  );
+  return (
+    <>
+      {pills}
+      {n === "1" ? <StockView core={core} code={code} changes={changes} /> : <StockHist core={core} code={code} n={Number(n)} kind={kind} />}
+    </>
+  );
+}
+
+function StockHist({ core, code, n, kind }: { core: CoreData; code: string; n: number; kind: Kind }) {
+  const { data: shard, error } = useEtfJson<Record<string, HistRow[]>>(`stockhist/${code.slice(0, 2)}.json`);
+  const { data: dates } = useEtfJson<string[]>("stockhist/_dates.json");
+  const cut = dates ? dates[Math.min(n, dates.length) - 1] : null;
+  const rows = useMemo(() => (shard?.[code] ?? []).filter((r) => cut != null && r[2] >= cut && core.etfs[r[0]] && (kind === "all" || core.etfs[r[0]].k === kind)), [shard, code, cut, core, kind]);
+  const sums = useMemo(() => {
+    const m = new Map<number, EtfSum>();
+    for (const r of [...rows].reverse()) {   // 舊到新
+      const x = m.get(r[0]) ?? { etf: r[0], n: 0, diff: 0, value: 0, first: r[3], last: r[4], from: r[1], to: r[2] };
+      x.n += 1; x.diff += r[4] - r[3]; x.value += r[7] ?? 0; x.last = r[4]; x.to = r[2];
+      m.set(r[0], x);
+    }
+    return [...m.values()];
+  }, [rows]);
+  const head = (
+    <div className="flex items-baseline gap-3 mb-4">
+      <h2 className="text-2xl font-bold text-white">{core.names[code] ?? code}</h2>
+      <span className="font-mono text-sm text-[#8b97ab]">{code}</span>
+      {core.close[code] && <span className="font-mono text-sm text-[#8b97ab]">收盤 {core.close[code].toLocaleString()}</span>}
+    </div>
+  );
+  if (error && !shard) return <>{head}<Empty>近 {n} 個交易日沒有 ETF 買賣這檔股票（或資料讀取失敗）。</Empty></>;
+  if (!shard || !dates) return <>{head}<Empty>載入中…</Empty></>;
+  const diff = sums.reduce((a, x) => a + x.diff, 0);
+  const value = sums.reduce((a, x) => a + x.value, 0);
+  const buy = sums.filter((x) => x.diff > 0), sell = sums.filter((x) => x.diff < 0);
+  const byDay = new Map<string, { diff: number; value: number }>();
+  for (const r of rows) { const d = byDay.get(r[2]) ?? { diff: 0, value: 0 }; d.diff += r[4] - r[3]; d.value += r[7] ?? 0; byDay.set(r[2], d); }
+  const days = dates.slice(0, n).filter((d) => byDay.has(d));
+  const mx = Math.max(1e-9, ...days.map((d) => Math.abs(byDay.get(d)!.value)));
+
+  const cSum: Column<EtfSum>[] = [
+    { key: "etf", label: "ETF", sort: (r) => core.etfs[r.etf].c, render: (r) => <EtfCell core={core} idx={r.etf} /> },
+    { key: "n", label: "異動次數", align: "right", sort: (r) => r.n, render: (r) => <span className="text-slate-400">{r.n}</span> },
+    { key: "period", label: "期間", align: "right", render: (r) => <span className="text-slate-400">{mmdd(r.from)} → {mmdd(r.to)}</span> },
+    { key: "first", label: "期初", align: "right", sort: (r) => r.first, render: (r) => <span className="text-slate-400">{fmtLots(r.first, code)}</span> },
+    { key: "last", label: "期末", align: "right", sort: (r) => r.last, render: (r) => <span className="text-slate-200">{fmtLots(r.last, code)}</span> },
+    { key: "diff", label: "合計增減", align: "right", sort: (r) => r.diff, render: (r) => <span className={signColor(r.diff)}>{fmtSignedLots(r.diff, code)}</span> },
+    { key: "value", label: "估計金額（億）", align: "right", sort: (r) => Math.abs(r.value), render: (r) => <span className={signColor(r.value)}>{fmtYi(r.value, true)}</span> },
+  ];
+  const cDay: Column<HistRow>[] = [
+    { key: "date", label: "資料日", sort: (r) => r[2], render: (r) => <span className="font-mono text-slate-300">{r[2]}</span> },
+    { key: "etf", label: "ETF", sort: (r) => core.etfs[r[0]].c, render: (r) => <EtfCell core={core} idx={r[0]} /> },
+    { key: "prev", label: "前一份", align: "right", sort: (r) => r[3], render: (r) => <span className="text-slate-400">{fmtLots(r[3], code)}</span> },
+    { key: "curr", label: "這份", align: "right", sort: (r) => r[4], render: (r) => <span className="text-slate-200">{fmtLots(r[4], code)}</span> },
+    { key: "diff", label: "增減", align: "right", sort: (r) => r[4] - r[3], render: (r) => <span className={signColor(r[4] - r[3])}>{fmtSignedLots(r[4] - r[3], code)}</span> },
+    { key: "value", label: "估計金額（億）", align: "right", sort: (r) => (r[7] == null ? null : Math.abs(r[7])), render: (r) => <span className={signColor(r[7])}>{fmtYi(r[7], true)}</span> },
+    { key: "w", label: "權重", align: "right", render: (r) => <span className="text-slate-400">{fmtPct(r[5])} → {fmtPct(r[6])}</span> },
+  ];
+  return (
+    <>
+      {head}
+      <p className="mb-3 text-[11px] text-[#7c8aa0]">資料日 {cut} 起（近 {n} 個交易日，以各 ETF 公告的資料日算；每檔 ETF 最多看最近 60 份持股）。</p>
+      <KpiRow>
+        <Kpi label="合計買進的 ETF" value={buy.length} unit="檔" color="text-[#f05252]" />
+        <Kpi label="合計賣出的 ETF" value={sell.length} unit="檔" color="text-[#22c55e]" />
+        <Kpi label="合計增減" value={fmtSignedLots(diff, code).replace(/ (張|股)$/, "")} unit={isTw(code) ? "張" : "股"} color={signColor(diff)} />
+        <Kpi label="估計淨金額" value={isTw(code) ? fmtYi(value, true) : "—"} unit={isTw(code) ? "億" : undefined} color={signColor(value)} />
+      </KpiRow>
+      {!rows.length ? <Empty>近 {n} 個交易日沒有 ETF 買賣這檔股票。</Empty> : (
+        <>
+          {isTw(code) && (
+            <div className="mb-6">
+              <div className="mb-2 text-sm font-semibold text-white">每天所有 ETF 合計（估計金額，億）</div>
+              <div className="space-y-1">
+                {days.map((d) => { const v = byDay.get(d)!; return (
+                  <div key={d} className="flex items-center gap-2 font-mono text-xs">
+                    <span className="w-12 shrink-0 text-[#8b97ab]">{mmdd(d)}</span>
+                    <div className="relative h-3 flex-1"><div className="absolute top-0 left-1/2 h-3 w-px bg-[#243247]" />
+                      <div className={`absolute top-0 h-3 rounded-sm ${v.value >= 0 ? "left-1/2 bg-[#f05252]/70" : "right-1/2 bg-[#22c55e]/70"}`} style={{ width: `${(Math.abs(v.value) / mx) * 50}%` }} /></div>
+                    <span className={`w-16 shrink-0 text-right ${signColor(v.value)}`}>{fmtYi(v.value, true)}</span>
+                  </div>); })}
+              </div>
+            </div>
+          )}
+          <div className="mb-2 text-sm font-semibold text-white">各 ETF 合計</div>
+          <SortTable rows={sums} columns={cSum} rowKey={(r) => core.etfs[r.etf].c} initialSort={{ key: "value", desc: true }} />
+          <div className="mt-6 mb-2 text-sm font-semibold text-white">逐日明細（{rows.length} 筆）</div>
+          <SortTable rows={rows} columns={cDay} rowKey={(r) => `${r[0]}-${r[2]}`} initialSort={{ key: "date", desc: true }} limit={50} />
+        </>
+      )}
+    </>
   );
 }
 
