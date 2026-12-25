@@ -47,7 +47,7 @@ COMMON = [
 TIMELINE = [
     ("前一晚 21:00", [("live_g85", "當沖預覽：85g"), ("live_gweak", "族群弱勢"), ("live_dtfade", "高當沖比"), ("live_exhaust", "力竭候選"),
                      ("live_lulock", "漲停隔日黑K"), ("dt_margincall_pre", "連跌開低掛單名單"), ("live_theme", "族群點火")]),
-    ("前一晚資料到齊", [("live_exdiv", "明天除息的放空名單、要回補的部位"), ("dt_exday", "除息日當沖空名單"), ("live_newhigh", "明天進場／到期出場")]),
+    ("前一晚資料到齊", [("dt_blackbody", "股性黑K 名單前 20 檔"), ("dt_weakpop", "弱勢股急漲名單前 20 檔（不建議・只記錄）"), ("live_exdiv", "明天除息的放空名單、要回補的部位"), ("dt_exday", "除息日當沖空名單"), ("live_newhigh", "明天進場／到期出場")]),
     ("平日 20:50", [("momo_rotation", "動能輪動：到期賣、補股；週二週檢查")]),
     ("07:40", [("live_bottom", "底部訊號 A（美股收盤後就確定）")]),
     ("08:30", [("live_g85", "85g 正式版＋大小型股預測"), ("live_lulock", "漲停隔日黑K 名單"), ("live_exhaust", "今天要盯的力竭候選")]),
@@ -55,7 +55,8 @@ TIMELINE = [
     ("08:58:40", [("dt_panic", "恐慌開盤（試撮）"), ("dt_margincall_pre", "掛單的試撮狀態：開跌停的刪單")]),
     ("09:00", [("live_dtfade", "開盤空"), ("dt_panic", "開盤價買"), ("dt_margincall_pre", "限價單成交"),
                ("live_exdiv", "除息日開盤空"), ("dt_exday", "個股期開盤空")]),
-    ("09:01～09:05", [("live_lulock", "推今日標的（開高 2～5% 才空），09:01～09:05 放空"), ("live_g85", "09:01～09:05 放空")]),
+    ("09:01～09:05", [("live_lulock", "推今日標的（開高 2～5% 才空），09:01～09:05 放空"), ("live_g85", "09:01～09:05 放空"),
+                       ("dt_blackbody", "定案 10 檔，09:05 放空（紙上）"), ("dt_weakpop", "定案 10 檔，09:05 放空（紙上・不建議）")]),
     ("09:20", [("live_gweak", "09:20 放空")]),
     ("09:00～09:45", [("live_exhaust", "盤中偵測力竭，有訊號才推，下一分鐘空")]),
     ("09:15", [("live_tx_trial", "09:15 位置決定 2:1 或順勢"), ("live_tx_regime", "判斷 BO／MR"), ("dt_panic", "加權比開盤低 ≥ 0.5% 全賣")]),
@@ -126,6 +127,28 @@ SOP = [
              "部位：每筆 1 單位；每天平均 2.3 筆、最多 9 筆。",
          ],
          why=[("報酬集中在 2026（2024 每筆 +0.17%、2025 +0.31%）", D), ("回測只有 1 分 K 抓得到的熱門股（2020-03 起），有選樣偏差", D)]),
+    dict(id="dt_blackbody", key="blackbody", liveFirst=True, score=None, group="dtshort", side="空", status="小量試行（2026-12-25 使用者決定；只記錄不下單，推播交給營運）", when="隔天 09:05 空 → 收盤補",
+         use="小量試行：2020-06 起 09:05 放空夏普 2.55、每筆 +0.35%、DD −22.4%；2025 起夏普 1.70，多付 0.2% 滑價每筆剩 +0.15%。",
+         steps=[
+             "前一晚選股：成交金額 > 5000 萬的普通股裡，近 60 日「收黑那幾天的平均黑K幅度」Z > 1，而且當天收紅K；Z 由大到小推前 20 檔。",
+             "09:00 扣掉不能先賣後買、開盤漲跌停、開盤已 ≥ 停損價的，取前 10 檔。",
+             "09:05 放空（最晚 09:07），不追低；之前已碰到昨收 +7.5% 就不空，也不遞補。",
+             "停損昨收 +7.5%；沒停損就收盤回補。每檔本金 1/10。",
+             "完整規格和要記的欄位：docs/research/blackk2_live.md。",
+         ],
+         why=[("樣本外變弱：2020-22 夏普 3.79，2023-24 1.77，2025 起 1.70", D), ("大盤單日漲 ≥ 1% 那天平均賠本金 0.31%", D),
+              ("歷史券源不知道，急漲股借不到券會讓實際成績變差", P)]),
+    dict(id="dt_weakpop", key="weakpop", liveFirst=True, score=None, group="dtshort", side="空", status="不建議・只記錄（2026-12-25 使用者決定試行；不下單，推播交給營運）", when="隔天 09:05 空 → 收盤補",
+         use="不建議，只記錄：2020-06 起 09:05 放空夏普 0.98、每筆 +0.12%、DD −63.1%、最長回撤 1,027 個交易日；多付 0.1% 滑價幾乎沒賺。",
+         steps=[
+             "前一晚選股：成交金額 > 5000 萬的普通股裡，前 20 日平均報酬輸股池平均、當天漲幅 Z > 1；Z 由大到小推前 20 檔。",
+             "09:00 扣掉不能先賣後買、開盤漲跌停、開盤位階不在 −3%～+7% 的，取前 10 檔。",
+             "09:05 放空（最晚 09:07），不追低；之前已碰到昨收 +7.5% 就不空，也不遞補。",
+             "停損昨收 +7.5%；沒停損就收盤回補。只記紙上成績。",
+             "完整規格和要記的欄位：docs/research/blackk2_live.md。",
+         ],
+         why=[("每筆毛利約 0.35%，扣 0.23% 成本後剩太少", D), ("2022～2024 連三年沒賺到錢（−32%、−7%、+1%）", D),
+              ("前一天漲停的股票後面常續漲，開盤空沒有優勢", D)]),
     # ───────────── 當沖多
     dict(id="dt_panic", key=None, score="panic", group="dtlong", side="多", status="試行推播（2026-12-14 起）", when="09:00 開盤買 → 09:15 檢查 → 13:25 前賣",
          use="可用，但要在開盤前用試撮判斷、09:00 前掛限價單；晚 1 分鐘反彈就少一大半。一年約 8 天有訊號，分數只排序。",
@@ -423,6 +446,15 @@ def metric(rows: list, *keys) -> str:
     return "不知道"
 
 
+def live_first(rows: list) -> list:
+    """報告第 2 節有兩張表（開盤價口徑、09:05 口徑）的策略：09:05 那張放前面當主要數字，開盤價那張標「參考」"""
+    i = [j for j, r in enumerate(rows) if r[0].startswith("夏普")]
+    if len(i) < 2:
+        raise SystemExit("第 2 節找不到 09:05 那張表")
+    keep = [r for r in rows[:i[1]] if r[0].startswith("預計使用資金")]
+    return rows[i[1]:] + keep + [(f"開盤價口徑（參考）・{k}", v) for k, v in rows[:i[1]] if not k.startswith("預計使用資金")]
+
+
 def brief(val: str) -> str:
     """總表用：去掉括號裡的中位數／日期"""
     return re.sub(r"（[^）]*）", "", val).strip()
@@ -431,7 +463,7 @@ def brief(val: str) -> str:
 def ddann(x: dict) -> tuple[str, str]:
     """總表的最大回撤、年化。台指期的資金是 1 口原始保證金：−208% 其實是「虧掉 2.1 倍保證金」，換成倍數寫"""
     dd = brief(metric(x["rows"], "最大回撤").split("／")[0])
-    ann = metric(x["rows"], "年化報酬")
+    ann = metric(x["rows"], "年化報酬", "每年損益")
     if "保證金" in metric(x["rows"], "預計使用資金") and x["group"] == "tx":
         m = re.match(r"[-−](\d+(?:\.\d+)?)%$", dd)
         if m:
@@ -506,6 +538,8 @@ def build() -> dict:
     items = []
     for e in SOP:
         info = doc_info(e["id"], reg)
+        if e.get("liveFirst"):
+            info["rows"] = live_first(info["rows"])
         rules, tht, bt = score_lines(e.get("score"))
         w = wk.get(e.get("key") or "", ("", ""))
         items.append({**e, **info, "rules": rules, "threshold": tht, "scorebt": bt, "levels": level_rows(e.get("score")), "wk": w, "why": e.get("why") or []})
