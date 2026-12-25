@@ -34,6 +34,7 @@ OUT = DATA / "strategy" / "swing2_paper.json"
 IDS, EARLY, TARGET = ("sw_month_start", "sw_slow_climb"), "sw_month_start_early", 30
 START = "2026-12-28"
 BACKTEST = {"sw_month_start": {"sharpe": 1.16, "luckSharpe": 1.02, "avg": 3.79, "win": 47, "mdd": -40.6, "hold": 25},
+            EARLY: {"sharpe": 1.41, "luckSharpe": 1.23, "avg": 4.27, "win": 54, "mdd": -32.5, "hold": 26, "note": "看過全部資料才找到的進場日，不是樣本外證據"},
             "sw_slow_climb": {"sharpe": 1.09, "luckSharpe": 1.06, "avg": 7.96, "win": 51, "mdd": -50.7, "hold": 58}}
 
 
@@ -59,7 +60,7 @@ def run(dry: bool) -> int:
     t0 = int(np.searchsorted(days, START))
     print(f"資料 {days[0]}～{days[-1]}，{len(codes)} 檔；{START} 起記", flush=True)
     for k, c in cands().items():
-        x = st["strategies"].setdefault(k, {"name": c.name, "params": c.params, "backtest": BACKTEST.get(k), "days": {}})
+        x = st["strategies"].setdefault(k, {"name": c.name, "params": c.params, "backtest": BACKTEST[k], "days": {}})
         s = sig_of(c)
         ms, ed = set(L.month_starts()), set(L.rev_days().values())
         for t in range(t0, len(days)):
