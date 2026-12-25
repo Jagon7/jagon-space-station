@@ -422,6 +422,8 @@ def figs(_=()):
             a.spines[q].set_visible(False)
         a.tick_params(colors=ink, length=0)
     for k, (x, c) in cum.items():
+        if res[k]["正式：09:05 空、收盤補"]["sharpe"] < .8:       # 沒過最後一關的只放總圖
+            continue
         n = {}
         for r in tr[k]:
             n[r[0]] = n.get(r[0], 0) + 1
@@ -454,7 +456,7 @@ def figs(_=()):
     for a in list(ax.flat)[len(ks):]:
         a.set_visible(False)
     F.suptitle("09:05 放空、收盤回補：累積損益（佔本金 %，不複利，已扣 0.33%），2020-06 起", x=.01, ha="left")
-    F.tight_layout()
+    F.tight_layout(h_pad=1.6)
     F.savefig(img / "dt50_overview.png", dpi=110)
 
 
