@@ -231,7 +231,7 @@ def build_tx(asof: str) -> dict | None:
 
 def build_groups(asof: str, tx: dict | None, shorts: set) -> dict | None:
     """族群相對強度離一年高最近的 5 個族群，各拿離一年高最近的 1 檔（同分看 60 日漲幅）；20 日已漲 ≥ 30% 的不追、同股票不重複"""
-    ti, res = _load(DATA / "strategy" / "theme_ignite.json", {}) or {}, (_load(RES / "groups.json") or {}).get("live")
+    ti, res = _load(DATA / "strategy" / "main_groups.json", {}) or {}, (_load(RES / "groups.json") or {}).get("live")
     if ti.get("asof") != asof or not res:
         return None
     q = quotes(1)[-1][1]
@@ -261,7 +261,7 @@ def build_groups(asof: str, tx: dict | None, shorts: set) -> dict | None:
         good = b["tPool"] >= 2
         valid += (f"現在加權在三條均線{'上' if d == 'up' else '下'}，這種時候每筆 {b['avg']:+.1f}%、比全部股票多 {b['exPool']:+.1f}%"
                   + ("" if good else "，等於沒有優勢 → 只當觀察名單，不建議照單買"))
-    return {"note": "20 天內已漲超過 30% 的不列（追高，歷史上較差）。族群成員用現在的分類，歷史數字會偏樂觀。買賣時點用隔天收盤買、第 20 個交易日後的早盤賣", "valid": valid, "horizon": "20 個交易日", "rows": rows}
+    return {"note": "20 天內已漲超過 30% 的不列（追高，歷史上較差）。每檔股票只歸一個主要業務；用現在的分類，歷史數字會偏樂觀。買賣時點用隔天收盤買、第 20 個交易日後的早盤賣", "valid": valid, "horizon": "20 個交易日", "rows": rows}
 
 
 def main() -> int:

@@ -7,7 +7,7 @@
       每年用「那年以前」的資料算每格（策略 × 波動）的收黑機率、賺賠比、夏普，等權排名取前 5（使用者指定的三個條件，不另外挑權重）
       隔天條件沒過的那格空著、不遞補；09:05 放空、收盤補、停損昨收 +7.5%、成本 0.23%；沒有 1 分 K 的用開盤價口徑代替
       測試期 2023 起（漲停分點 2022 才有）；對照＝同一批候選隨機抽 5 檔 200 次、全部候選等權
-  groups：族群＝theme_groups（現在的成分，有後見偏差）；收盤後排名 → 隔天收盤買 → 第 20 天之後的開盤賣（使用者的「收盤買、早盤賣」）
+  groups：族群＝theme_groups.main_groups（每檔只歸一個主要業務，2026-12-25 改；現在的成分，有後見偏差）；收盤後排名 → 隔天收盤買 → 第 20 天之後的開盤賣（使用者的「收盤買、早盤賣」）
       樣本內 ≤ 2019 挑方法、2020 起只驗證；對照＝同股池隨機 5 檔、同一個選股因子但不看族群
   tx：加權在 20／60／200 日均線全部之上＝向上、全部之下＝向下，其他不明；看之後 1／5／20 天
 用法：python scripts/research_trade_picks.py dt（本機，要 overlap_signals.json.gz）｜groups（Actions，要 yahoo_adj）｜tx
@@ -249,7 +249,7 @@ def grp_data():
     G, PX = N.G, N.P
     F = N.feats()
     ci = {c: j for j, c in enumerate(G["codes"])}
-    gs = {g: [ci[c] for c in cs if c in ci] for g, cs in tg.groups(filter_only=True).items()}
+    gs = {g: [ci[c] for c in cs if c in ci] for g, cs in tg.main_groups().items()}
     gs = {g: js for g, js in gs.items() if len(js) >= 3}
     return G, PX, F, gs
 
