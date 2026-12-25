@@ -40,7 +40,12 @@ def intraday(mode: str, dry: bool, rows: list, ma200s: float) -> int:
     today = now.date().isoformat()
     tw = json.loads((DATA / "research" / "yahoo" / "_TWII.json").read_text(encoding="utf-8"))["d"]
     hist = [r for r in tw if r[0] < today][-59:]  # 不含今天的前 59 天
-    if now.weekday() >= 5 and not dry and "--test" not in sys.argv:
+    try:
+        hol = set(json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", []))
+    except (OSError, ValueError):
+        hol = set()
+    if (now.weekday() >= 5 or today in hol) and not dry and "--test" not in sys.argv:
+        print("今天休市，訊號 B 不判斷")
         return 0
     px, day_hi, _ = live_twii()
     prev = hist[-1][4]  # 昨收用自己存的日線（Yahoo 即時資料的前收有時不對）
