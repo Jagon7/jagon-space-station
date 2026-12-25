@@ -2,14 +2,18 @@
 """
 當沖 7 個策略的「專屬攻防」（2026-12-25 使用者要求：十輪通用攻防之外，每個策略再加 10 題只針對它的）
   daily   Actions：日線口徑的變體（開盤空、收盤補，扣 0.33%）＋每個訊號的特徵 → data/research/dt50/deep_daily.json、deep_feat.json.gz
-  m1      本機：09:05 版逐筆依特徵拆開、等力竭才空的比較 → deep_m1.json
-  write   本機：把 10 題寫進 docs/research/dt50_<代號>.md 第 11 節（文字在 deep_texts.py 產的 deep_texts.json）
+  m1      本機：逐月讀 1 分 K，算 09:05 空、等力竭才空、分段報酬 → /tmp/dt50_m1x.json.gz（中間檔）
+  write   本機：把 10 題寫進 docs/research/dt50_<代號>.md 第 11 節、總報告附錄（題目在 research_dt50_deep_texts.py；數字全部當場算）
+          research_dt50_final.py sop 會重寫報告，之後要再跑一次 write
+  deep_feat.json.gz 約 12 MB，不進 repo，放 /mnt/project-files/research/dt50/data/，或重跑 daily
 注意：2020 年以後的資料這批策略已經看過，這裡找到的改良版都不是樣本外證據；只有樣本內（2014～2019）和 2020 年後方向一致的才值得往下驗證
 """
 from __future__ import annotations
 
+import glob
 import gzip
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -256,6 +260,180 @@ def daily(_=()):
     print("特徵", {k: len(v) for k, v in res.items()}, flush=True)
 
 
+
+# ------------------------------------------------------------------ 本機：1 分 K
+M1X = Path("/tmp/dt50_m1x.json.gz")
+_SG: dict = {}
+
+
+def _short(a, i, ref, c1):
+    """第 i 根開盤空：昨收 +7.5% 停損、收盤補 → [毛報酬, 停損否]；進場前已碰停損＝None"""
+    e, sp = a[i, 1], ref * 1.075
+    if e >= sp or (i and a[:i, 2].max() >= sp):
+        return None
+    q = np.flatnonzero(a[i:, 2] >= sp)
+    if len(q):
+        z = i + int(q[0])
+        return [-((max(sp, a[z, 1]) if z > i else sp) / e - 1), 1]
+    return [-(c1 / e - 1), 0]
+
+
+def _exh(a, ref, last=45):
+    """現行早盤力竭的進場：開盤後拉高 ≥ 2%、最高 +3%～+9%，第一根 5 分 K 收盤跌破前一根最低 → 下一分鐘開盤空"""
+    o, pl, pk = a[0, 1], None, 0.0
+    for s in range(0, last, 5):
+        w = a[(a[:, 0] >= s) & (a[:, 0] < s + 5)]
+        if not len(w):
+            continue
+        if pl is not None and pk - o >= .02 * ref and .03 <= pk / ref - 1 <= .09 and w[-1, 4] < pl:
+            i = int(np.searchsorted(a[:, 0], s + 5))
+            return i if i < len(a) else None
+        pk, pl = max(pk, w[:, 2].max()), w[:, 3].min()
+    return None
+
+
+def _brk(a, last=60):
+    """拉高 ≥ 1% 後 1 分 K 收盤跌破開盤價 → 下一分鐘開盤空（09:05～10:00）"""
+    o, pk = a[0, 1], 0.0
+    for i in range(len(a) - 1):
+        if a[i, 0] >= last:
+            return None
+        if pk >= o * 1.01 and a[i, 4] < o and a[i, 0] >= 4:
+            return i + 1
+        pk = max(pk, a[i, 2])
+    return None
+
+
+def _month(f):
+    M, ym, out = json.loads(gzip.decompress(Path(f).read_bytes())), os.path.basename(f)[:7], {}
+    for k in KS:
+        for r in _SG[k]:
+            key = f"{r[0]}|{r[1]}"
+            v = M.get(key) if r[0][:7] == ym and key not in out else None
+            if not v or not v[1] or v[1][0][0] != 0:
+                continue
+            a = np.array(v[1], float)
+            a[:, 1:5] = r[3] / (1 + a[0, 1] / 1e4) * (1 + a[:, 1:5] / 1e4)
+            i, d = int(np.searchsorted(a[:, 0], 5)), {}
+            if i < len(a) and a[i, 0] <= 7:
+                d["b"] = _short(a, i, r[2], r[6])
+            for n, j in (("ex", _exh(a, r[2])), ("brk", _brk(a))):
+                if j is not None:
+                    d[n] = _short(a, j, r[2], r[6])
+            d["p"] = [r[3]] + [float(a[min(int(np.searchsorted(a[:, 0], m)), len(a) - 1), 1]) for m in (5, 30, 60, 120, 180, 240)] + [r[6]]
+            out[key] = d
+    return out
+
+
+def m1(_=()):
+    from multiprocessing import get_context
+    _SG.update(json.loads(gzip.decompress((OUTD / "signals.json.gz").read_bytes())))
+    fs, out = [f for f in sorted(glob.glob(str(ROOT / "data" / "research" / "intraday_1m" / "*.json.gz"))) if os.path.basename(f) >= "2020-06"], {}
+    with get_context("fork").Pool(2, maxtasksperchild=2) as p:
+        for x in p.imap_unordered(_month, fs):
+            out.update(x)
+    M1X.write_bytes(gzip.compress(json.dumps(out).encode(), 5))
+    print("股票日", len(out))
+
+
+# ------------------------------------------------------------------ 本機：拆解
+class D:
+    """rows[k]＝每筆 dict：特徵、r（09:05 版淨報酬 %）、o（開盤價口徑淨 %）、ex（扣掉同日同類股票 %）、st（停損）"""
+
+    def __init__(self):
+        J = lambda p: json.loads(gzip.decompress(Path(p).read_bytes()))  # noqa: E731
+        fp = next(p for p in (OUTD / "deep_feat.json.gz", Path("/tmp/deep_feat.json.gz"), Path("/mnt/project-files/research/dt50/data/deep_feat.json.gz")) if p.exists())
+        F, self.E, self.day = J(fp), J(M1X), json.loads((OUTD / "deep_daily.json").read_text(encoding="utf-8"))
+        peers, mk = F.pop("_peers"), {c: m for m, c, _ in J(ROOT / "data" / "research" / "swing50" / "notice.json.gz")}
+        self.rows = {}
+        for k, v in F.items():
+            L = []
+            for key, e in v.items():
+                d, c = key.split("|")
+                m = self.E.get(key, {})
+                x = m.get("b")
+                L.append({**e, **(peers.get(key, {}) if k == "X7+" else {}), "key": key, "d": d, "c": c, "mk": mk.get(c), "m1": m, "r": (x[0] - COST) * 100 if x else None, "st": x[1] if x else None,
+                          "o": (e["開空毛"] - COST) * 100, "ex": (e["開空毛"] - e["對照"]) * 100 if e["對照"] is not None else None})
+            self.rows[k] = L
+        self.days = sorted({r["d"] for v in self.rows.values() for r in v if r["d"] >= "2020-06-01"})
+
+    def sel(self, k, f=None, lo=-9e9, hi=9e9, a="2020-06-01", z="2099"):
+        g = (lambda x: 0) if f is None else (lambda x: x.get(f)) if isinstance(f, str) else f
+        return [x for x in self.rows[k] if a <= x["d"] < z and g(x) is not None and lo <= g(x) < hi]
+
+    def port(self, pairs):
+        """[(日期, %)] → 夏普、DD、年損益（每筆 1/10 本金）"""
+        p = dict.fromkeys(self.days, 0.0)
+        for d, v in pairs:
+            p[d] += v / TOP
+        a = np.array([p[d] for d in self.days])
+        c = np.cumsum(a)
+        return float(a.mean() / a.std(ddof=1) * 245 ** .5), float((c - np.maximum.accumulate(np.maximum(c, 0))).min()), float(a.mean() * 245)
+
+    def s(self, k, f=None, lo=-9e9, hi=9e9, a="2020-06-01", z="2099", sharpe=True):
+        """09:05 版"""
+        L = [x for x in self.sel(k, f, lo, hi, a, z) if x["r"] is not None]
+        if len(L) < 10:
+            return f"只有 {len(L)} 筆"
+        return f"每筆 {np.mean([x['r'] for x in L]):+.2f}%（{len(L):,} 筆" + (f"、夏普 {self.port([(x['d'], x['r']) for x in L])[0]:.2f}" if sharpe else "") + f"、停損 {np.mean([x['st'] for x in L]) * 100:.0f}%）"
+
+    def i(self, k, f, lo=-9e9, hi=9e9):
+        """同一個條件在 2014～2019（開盤價口徑）"""
+        L = [x["o"] for x in self.sel(k, f, lo, hi, "2014", "2020")]
+        return f"{np.mean(L):+.2f}%" if len(L) >= 20 else "筆數太少"
+
+    def v(self, st, lab):
+        """日線變體：樣本內／2020 起"""
+        o = self.day[st][lab]
+        f = lambda x: f"{x['avg']:+.2f}%（夏普 {x['sharpe']:.2f}、超額 t {x['t']:.1f}）" if "avg" in x and x["t"] is not None else f"{x['avg']:+.2f}%（夏普 {x['sharpe']:.2f}）" if "avg" in x else f"只有 {x['n']} 筆"  # noqa: E731
+        return f"2014～19 {f(o['內'])}、2020 起 {f(o['後'])}"
+
+    def e(self, k, n, f=None, lo=-9e9, hi=9e9):
+        """其他進場方式：ex＝力竭、brk＝拉高後跌破開盤；same＝同一批股票照樣 09:05 空"""
+        L = [x for x in self.sel(k, f, lo, hi) if n in x["m1"]]
+        P = [(x["d"], (x["m1"][n][0] - COST) * 100) for x in L if x["m1"][n]]
+        q, B = self.port(P), [x["r"] for x in L if x["r"] is not None]
+        return f"每筆 {np.mean([v for _, v in P]):+.2f}%（{len(P):,} 筆、夏普 {q[0]:.2f}、回撤 {q[1]:.0f}%、每年 {q[2]:+.0f}%）；同一批股票 09:05 直接空 {np.mean(B):+.2f}%"
+
+    def seg(self, k):
+        """空方分段毛報酬 %：開→05、05→30、30→10、10→11、11→12、12→13、13→收"""
+        q = np.array([x["m1"]["p"] for x in self.rows[k] if x["m1"].get("b")])
+        return -(q[:, 1:] / q[:, :-1] - 1).mean(0) * 100
+
+    def m(self, k, f, a="2020", z="2099"):
+        return float(np.mean([x[f] for x in self.sel(k, f, a=a, z=z)]))
+
+    def hedge(self, k, entry=20, out=284):
+        """09:05 同時買等額台指期、13:30 平倉（期貨來回成本＋滑價算 0.03%）→ 不避險、避險的 (夏普, DD, 年)"""
+        if not hasattr(self, "tx"):
+            self.tx = {}
+            for f in sorted((ROOT / "data" / "futures" / "day").glob("20*.json")):
+                for d, v in json.loads(f.read_text(encoding="utf-8")).items():
+                    b = {x[0]: x for x in v.get("bars") or []}
+                    if entry in b and out in b:
+                        self.tx[d] = (b[out][4] / b[entry][1] - 1) * 100
+        L = [(x["d"], x["r"]) for x in self.rows[k] if x["r"] is not None and x["d"] in self.tx]
+        return self.port(L), self.port([(d, r + self.tx[d] - .03) for d, r in L]), len({x["d"] for x in self.rows[k] if x["r"] is not None} - set(self.tx))
+
+
+def write(only=()):
+    import research_dt50_deep_texts as TX
+    d = D()
+    allq = TX.questions(d)
+    for k in only or KS:
+        q = allq[k]
+        assert len(q) == 10, (k, len(q))
+        b = k.rstrip("+").lower()
+        p = DOCD / f"dt50_{b}.md"
+        s = p.read_text(encoding="utf-8").split("\n## 11. ")[0].rstrip()
+        s += "\n\n## 11. 十題專屬攻防（只針對這個策略）\n\n" + TX.HEAD + "\n\n| 題 | 質疑 | 實測 | 結論 |\n|---|---|---|---|\n" + "\n".join(f"| {i} | {a} | {c} | {w} |" for i, (a, c, w) in enumerate(q, 1))
+        s += "\n\n**這 10 題改變了什麼**：" + TX.CHANGE[k] + "\n"
+        p.write_text(s, encoding="utf-8")
+        print("\n#", k)
+        for i, (a, c, w) in enumerate(q, 1):
+            print(i, a, "\n   ", c, "\n    →", w)
+
+
 if __name__ == "__main__":
     c, *a = sys.argv[1:]
-    {"daily": daily}[c](a)
+    {"daily": daily, "m1": m1, "write": write}[c](a)
