@@ -47,7 +47,7 @@ def main():
     for name in want:
         spec, run, _ = L.JOBS[name]
         spec = dataclasses.replace(spec, id=spec.id + "_clean", name=spec.name + "（族群排除本業不符成員）",
-                                   live="未上線（重測：族群清理版）", script="scripts/research_groups_clean.py")
+                                   live="已停用（族群清理版對照，2026-12-26）", script="scripts/research_groups_clean.py")
         spec.idea, spec.economics = L.IDEA[name]
         print(f"===== {name}", flush=True)
         out = run_pipeline(spec, run, n_random=5, walk_forward=bool(spec.grid), train_years=3 if spec.start >= "2014" else 5)
