@@ -287,7 +287,7 @@ def m1324(r: R, base) -> dict:
 def full(cands: list, ids: list):
     L.load()
     BENCH.update(L.bench_0050())
-    allx = {}
+    allx, daily = {}, {}
     for r in cands:
         if ids and r.id not in ids:
             continue
@@ -298,14 +298,40 @@ def full(cands: list, ids: list):
              "cases": {"best": sorted(base.trades, key=lambda t: -t["ret"])[:5], "worst": sorted(base.trades, key=lambda t: t["ret"])[:5], "last": base.trades[-5:]},
              "open": base.extra["open"]}
         allx[r.id] = x
+        daily[r.id] = base.rets()
         (L.SW / f"full_{r.id}.json").write_text(json.dumps(x, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
         _md(r, out, x)
+    mix(daily)
     print("完成", list(allx))
 
 
+def mix(daily: dict):
+    """候選彼此與 0050 的日報酬相關、等權合併（每天再平衡近似）"""
+    ds0 = sorted(BENCH)
+    b = {d: BENCH[d] / BENCH[p] - 1 for p, d in zip(ds0, ds0[1:])}
+    S = {**daily, "0050": b}
+    ds = [d for d in ds0[1:] if all(d in v for v in S.values())]
+    X = {k: np.array([v[d] for d in ds]) for k, v in S.items()}
+    out = {"from": ds[0], "to": ds[-1], "corr": {a: {c: float(np.corrcoef(X[a], X[c])[0, 1]) for c in X} for a in X}, "mix": {}}
+    me = list(daily)
+    sets = {k: [k] for k in X} | {"全部等權": me} | {f"{a}＋{c}": [a, c] for i, a in enumerate(me) for c in me[i + 1:]} | {"全部等權一半＋0050 一半": me + ["0050"] * len(me)}
+    oosm = np.array(ds) > L.IS_END
+    for nm, ks in sets.items():
+        r = np.mean([X[k] for k in ks], 0)
+        row = {}
+        for lab, m in (("全期", oosm | True), ("樣本外", oosm)):
+            e = np.cumprod(1 + r[m])
+            row[lab] = {"夏普": float(r[m].mean() / r[m].std() * 245 ** .5), "年化%": float((e[-1] ** (245 / m.sum()) - 1) * 100),
+                        "DD%": float((e / np.maximum(np.maximum.accumulate(e), 1) - 1).min() * 100)}
+        out["mix"][nm] = row
+        print(nm, row, flush=True)
+    (L.SW / "mix.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def _md(r: R, out, x):
-    g = lambda b: f"夏普 {f(b['sharpe'], 2, '')}、年化 {f(b['ann'], 1)}%、DD {f(b['mdd'], 0)}%、每筆 {f(b['avg'])}%"  # noqa: E731
-    opt = [(nm, "已測：" + "；".join(f"{lab} → {g(a)}（樣本內／外夏普 {f(i['sharpe'], 2, '')}／{f(o['sharpe'], 2, '')}）" for lab, a, i, o in xs)) for nm, xs in x["opt"]]
+    g = lambda b: f"{f(b['sharpe'], 2, '')}／{f(b['ann'], 0)}%／{f(b['mdd'], 0)}%／{f(b['avg'], 1)}%"  # noqa: E731
+    opt = [(nm.split(" ", 1)[1], "已測（夏普／年化／DD／每筆，括號是樣本內、樣本外夏普）：" + "；".join(
+        f"{lab} {g(a)}（{f(i['sharpe'], 2, '')}、{f(o['sharpe'], 2, '')}）" for lab, a, i, o in xs)) for nm, xs in x["opt"]]
     nm = report._names()
     cs = [f"{lab}：{t['in']}～{t['out']} {t['code']} {nm.get(t['code'], '')} {t['ret'] * 100:+.1f}%" for lab, k in (("最好", "best"), ("最差", "worst"), ("最近", "last")) for t in x["cases"][k]]
     ex = ["", "## 8. 破壞與重建、十輪實務攻防、SOP", "", f"@@攻防 {r.id}@@", "", "### 和現行策略的重疊", "", "| 現行策略 | 持股重疊 | 日報酬相關 | 扣掉股池平均後的相關 |", "|---|---|---|---|"]
