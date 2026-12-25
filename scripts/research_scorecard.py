@@ -597,10 +597,11 @@ def bottom_trades():
     return out, days
 
 
-def theme_trades(top: int | None = 3):
+def theme_trades(top: int | None = 3, pickf=None):
     """族群點火（build_theme_ignite）強訊號：RS（族群等權÷全市場等權）第一次創 250 日新高（之前 120 天沒創過），
     且量比 ≥ 1.5 或成員站上 MA50 ≥ 80% → 隔天收盤買（21:00 才推播，當天收盤買不到）、
     訊號日 +121 個交易日開盤賣（2026-12-23 使用者決定，原本寫當天收盤買、第 120 天收盤賣）；成本 0.47%；族群成員用現在的（有偏差）
+    pickf：研究用，傳函式改挑哪幾檔（回傳代號清單、空的＝不做；不影響上線規則）
     top：只買族群裡點火日前 60 天漲最多的 top 檔等權（2026-12-13 使用者同意採用，第六輪：夏普 0.95 → 1.05）；None＝買族群等權"""
     import numpy as np
     import research_theme_start as ts
@@ -617,7 +618,8 @@ def theme_trades(top: int | None = 3):
             doc = json.loads((DATA / "research" / "yahoo_adj" / f"{c}.json").read_text(encoding="utf-8"))["d"]
             opens[c] = {r[0]: r[1] * r[6] / r[4] for r in doc if all(r[1:5]) and r[6]}
         return opens[c].get(d)
-    T = ts.group_frame(sorted(px_), px_, days, {})["idx"]
+    TF = ts.group_frame(sorted(px_), px_, days, {})
+    T = TF["idx"]
     out = []
     for g, cs in G.items():
         fr = ts.group_frame(cs, px_, days, {})
@@ -644,6 +646,8 @@ def theme_trades(top: int | None = 3):
                 sc = sorted(((px_[c][days[i]][0] / px_[c][days[i - 60]][0] - 1, c) for c in cs
                              if c in px_ and days[i] in px_[c] and days[i - 60] in px_[c]), reverse=True)
                 pick = [c for _, c in sc[:top]]
+                if pickf:
+                    pick = pickf({"g": g, "i": i, "days": days, "px": px_, "tv": tv, "tvAll": TF["tv"], "sc": sc, "pick": pick})
                 if not pick:
                     continue
                 e = i + 1                                        # 隔天收盤買；收盤漲停的那一檔買不到
