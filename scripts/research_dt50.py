@@ -37,6 +37,11 @@ OUTD, DOCD = ROOT / "data" / "research" / "dt50", ROOT / "docs" / "research" / "
 START, IS_END, STOP, SLIP, TOP = "2014-07-01", "2019-12-31", 0.075, 0.001, 10
 
 
+# 重建版（第二輪攻防後、看樣本外前登記）：第一輪放空想法裡扣成本後 t > 0 的，加上同一個修正，不逐一調參數
+for _k in ("H1", "H3", "H6", "H8", "H9", "H10", "H11", "V1", "V2", "V3", "V4", "V8", "F1", "F4", "F5", "F7", "F10", "F11", "X7", "R1", "R2", "R3", "R4", "R5", "R6"):
+    I.IDEAS[_k + "+"] = {**I.IDEAS[_k], "reb": True, "cat": "九、重建版（同一個修正：開平高、排除漲停）", "rule": f"{_k} 原規則＋T+1 開盤 ≥ 平盤＋T 日沒收漲停", "name": I.IDEAS[_k]["name"] + "（重建）"}
+
+
 def prereg():
     DOCD.mkdir(parents=True, exist_ok=True)
     L = ["# 當沖想法登記表（看結果之前寫死）", "", __doc__.split("用法")[0].strip(), "",
@@ -76,7 +81,7 @@ def setup():
     X["zs"] = lambda x: B.zs(x, X["pool"])[0]
     tw = G["TW"]
     X["mkt"] = np.r_[np.nan, tw[1:] / tw[:-1] - 1]
-    X["insti"], X["notice"] = insti, notice
+    X["insti"], X["notice"], X["side_file"] = insti, notice, side_file
 
 
 def side_file(name):
@@ -220,9 +225,12 @@ def control(side, how):
 
 
 def picks(k, top=TOP, sig=None):
-    """[(t, j, 分數)]：交易日 t、每天分數最高 top 檔"""
+    """[(t, j, 分數)]：交易日 t、每天分數最高 top 檔。代號加 + ＝第三輪重建版：T+1 開盤 ≥ 平盤、T 日沒收漲停"""
     v = I.IDEAS[k]
     m, sc = sig or v["fn"]()
+    if v.get("reb"):
+        with np.errstate(invalid="ignore"):
+            m = m & (I.X["on"] >= 0) & ~N.prev(I.X["islu"])
     R = gross()[0 if v["side"] < 0 else 1]
     m = m & base_mask(v["side"]) & np.isfinite(R) & np.isfinite(sc)
     out = []
@@ -358,7 +366,7 @@ def scan(only=()):
     out = json.loads(fp.read_text(encoding="utf-8")) if fp.exists() else {}
     pp = OUTD / "is_daily.json.gz"
     daily = json.loads(gzip.decompress(pp.read_bytes())) if pp.exists() else {}
-    for k, v in I.IDEAS.items():
+    for k, v in list(I.IDEAS.items()):
         if v.get("m1") or (only and k not in only):
             continue
         try:

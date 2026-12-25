@@ -329,15 +329,26 @@ def _r5():
     return lag(cond(np.isfinite(q), X["red"]), q)
 
 
-@idea("R6", -1, R_, "減資恢復交易隔天", "T 日是減資後恢復買賣第一天（還原因子跳動 > 5%、前面停牌 ≥ 5 天）；T+1 放空",
+@idea("R6", -1, R_, "減資恢復交易隔天", "T 日是減資後恢復買賣第一天（證交所、櫃買公告名單；第一輪用還原因子抓不到，2026-12-25 改成官方名單，規則沒變）；T+1 放空",
       "停牌期間賣不掉的股東恢復交易後陸續賣；每股價格變高造成看起來變好的錯覺。失效：減資搭配轉機")
 @E
 def _r6():
-    G = X["G"]
-    k = np.abs(G["K"] / pd.DataFrame(G["K"]).ffill().shift(1).to_numpy() - 1) > 0.05
-    has = np.isfinite(G["C"]) & (G["V"] > 0)
-    gap5 = X["prev"](rm(has.astype(float), 5, 5)) < 0.01
-    return lag(cond(k, gap5, has), np.nan_to_num(X["r1"]))
+    import re
+    z = X["side_file"]("redu.json.gz")
+    if not z:
+        raise RuntimeError("還沒有減資資料")
+    m = np.zeros(X["intr"].shape, bool)
+    for gs in z.values():
+        for g in gs:
+            for r in g["rows"]:
+                c = next((str(v).strip() for v in r[:4] if re.match(r"^[1-9]\d{3}$", str(v).strip())), None)
+                q = re.search(r"(\d{2,3})[/.年](\d{1,2})[/.月](\d{1,2})", str(r[0]))
+                q = date(int(q[1]) + 1911, int(q[2]), int(q[3])).isoformat() if q else (lambda w: f"{int(w[:-4]) + (1911 if int(w[:-4]) < 1911 else 0)}-{w[-4:-2]}-{w[-2:]}" if w.isdigit() and len(w) >= 7 else None)(str(r[0]).strip())
+                t, j = X["G"]["di"].get(q), X["ci"].get(c)
+                if t is not None and j is not None:
+                    m[t, j] = True
+    print("減資恢復買賣", int(m.sum()), "筆", flush=True)
+    return lag(m, np.nan_to_num(X["r1"]))
 
 
 @idea("R7", -1, R_, "融券最後回補日隔天", "T+1 是除息日前第 3 個交易日（最後回補日約在前第 4 個交易日）；5 天前券資比 ≥ 10%、融券 ≥ 300 張",
@@ -682,6 +693,154 @@ def _c6():
 def _c7():
     q = np.r_[False, _gapd()[:-1] >= 5]
     return cond(q[:, None], X["on"] >= 0.01), X["on"]
+
+
+# ------------------------------------------------------------------ 八、第二批（2026-12-25 第一輪之後登記；還沒看這些的結果，也還沒看任何樣本外）
+# 第一輪的教訓（樣本內）：放空只在 T+1 開平高時有用、T 日收漲停的要排除、做多當沖幾乎全虧 → 第二批一律放空，而且內建「開盤 ≥ 平盤、T 日沒收漲停」（reb）
+W_ = "八、第二批（第一輪之後登記，內建開平高、排除漲停）"
+
+
+def _shares():
+    """發行股數（股）：每月底公布值，用上一個月底的"""
+    if "SHR" not in X:
+        z = X["side_file"]("qfii.json.gz")
+        if not z:
+            raise RuntimeError("還沒有發行股數資料")
+        M = np.full(X["intr"].shape, np.nan)
+        for d, v in sorted(z.items()):
+            t = X["G"]["di"].get(d)
+            if t is None:
+                continue
+            for c, r in v.items():
+                j = X["ci"].get(c)
+                if j is not None and r[0]:
+                    M[t, j] = r[0] * 1000
+        X["SHR"] = X["prev"](pd.DataFrame(M).ffill(limit=70).to_numpy())
+    return X["SHR"]
+
+
+def _wap(n):
+    G = X["G"]
+    v = np.nan_to_num(G["V"])
+    a = np.nan_to_num(G["A"]) * v
+    return rm(a, n) / rm(v, n)
+
+
+@idea("S1", -1, W_, "近 5 天都在開盤漲、盤中跌", "近 5 日隔夜報酬合計 ≥ 4%、日內報酬合計 ≤ 0；分數＝兩者差", reb=True,
+      econ="短期版的拉鋸：每天早上有人搶買、白天有人固定倒貨，倒貨的單子還沒倒完；早盤追價的人天天付錢。失效：倒貨結束")
+@E
+def _s1():
+    a, z = X["P"].rmean(X["on"], 5, 5) * 5, X["P"].rmean(X["intr"], 5, 5) * 5
+    return lag(cond(a >= 0.04, z <= 0), a - z)
+
+
+@idea("S2", -1, W_, "週轉率特別高的股票收紅", "近 20 日平均週轉率（量 ÷ 發行股數）Z > 1、T 日收紅K", reb=True,
+      econ="週轉率高＝看多看空意見分歧大，放空受限時價格由最樂觀的人決定（意見分歧理論）；樂觀的人隔天早上繼續付高價。失效：券源充足、分歧消失")
+@E
+def _s2():
+    z = X["zs"](np.log(np.maximum(rm(X["G"]["V"], 20, 15) / _shares(), 1e-6)))
+    return lag(cond(z > 1, X["red"]), z)
+
+
+@idea("S3", -1, W_, "超高當沖比收紅", "T 日當沖比 ≥ 60%、收紅K", reb=True,
+      econ="成交有六成當天就沖掉，真正留下的買盤很少；紅K是短線對做出來的。失效：當沖客隔天再推一次")
+@E
+def _s3():
+    d = X["PH"].dt_ratio()
+    return lag(cond(d >= 0.6, X["red"]), d)
+
+
+@idea("S4", -1, W_, "融資占股本比高又收紅", "融資餘額 ÷ 發行股數 Z > 1.5、T 日收紅K", reb=True,
+      econ="籌碼被槓桿散戶占滿，後面沒有散戶可以再買；一反彈就有融資解套賣壓。失效：軋空或轉為法人買")
+@E
+def _s4():
+    z = X["zs"](X["PH"].margin_bal() * 1000 / _shares())
+    return lag(cond(z > 1.5, X["red"]), z)
+
+
+@idea("S5", -1, W_, "離近 20 日平均成本太遠", "收盤 ÷ 近 20 日成交均價 − 1 的 Z > 2、T 日收紅K", reb=True,
+      econ="近一個月買進的人平均都賺很多，散戶愛先賣賺錢的（處分效果），隔天開高就賣。失效：主升段籌碼鎖定")
+@E
+def _s5():
+    z = X["zs"](X["G"]["A"] / _wap(20) - 1)
+    return lag(cond(z > 2, X["red"]), z)
+
+
+@idea("S6", -1, W_, "反彈到套牢區", "60 日跌 ≥ 15%、收盤反彈到近 60 日成交均價下方 3% 以內、T 日收紅K；分數＝T 日漲幅", reb=True,
+      econ="均價附近＝大家的成本，套牢的人等到回本就賣；早盤追反彈的人撞上解套賣壓。失效：基本面反轉")
+@E
+def _s6():
+    q = X["G"]["A"] / _wap(60) - 1
+    return lag(cond(X["F"]["r60"] <= -0.15, q >= -0.03, q <= 0, X["red"]), X["r1"])
+
+
+@idea("S7", -1, W_, "借券費率很高的股票", "前一日當沖券差借券費率 ≥ 3%（證交所，2015-10 起）", reb=True,
+      econ="借券費貴＝想放空的人多而券少，價格偏高（借券費率高的股票之後報酬低，國外研究一致）；早盤買的人付偏高的價格。失效：借不到券就空不到")
+@E
+def _s7():
+    if "FEE" not in X:
+        import gzip
+        M = np.full(X["intr"].shape, np.nan)
+        for d, v in json.loads(gzip.decompress((X["P"].DATA / "research" / "lu_short" / "bfif8u.json.gz").read_bytes())).items():
+            t = X["G"]["di"].get(d)
+            if t is not None:
+                for c, r in v.items():
+                    j = X["ci"].get(c)
+                    if j is not None:
+                        M[t, j] = r[1]
+        X["FEE"] = M
+    return lag(cond(X["FEE"] >= 3), X["FEE"])
+
+
+@idea("S8", -1, W_, "連三天開高走低", "連續 3 天都開高又收黑K，第 4 天再開高", reb=True,
+      econ="有人連續幾天趁開高倒貨，單子大要分批；第 4 天早上還在追的人再接一次。失效：倒完貨")
+@E
+def _s8():
+    q = X["P"].rmean((X["b"](X["on"] > 0) & X["black"]).astype(float), 3, 3)
+    return lag(cond(q > 0.99), -X["P"].rmean(X["intr"], 3, 3))
+
+
+@idea("S9", -1, W_, "爬回爆量套牢區", "近 60 日最大量那天的最高價，收盤在它下方 5% 以內、那天是 5 天以前、T 日收紅K；分數＝T 日漲幅", reb=True,
+      econ="最大量那天買的人最多，套牢後最想解套；價格回到那裡賣單最密集。失效：帶量突破")
+@E
+def _s9():
+    G = X["G"]
+    V, HH, T, n = np.nan_to_num(G["V"]), G["H"] * G["K"], X["T"], 60
+    out = np.full(V.shape, np.nan)
+    c = np.arange(X["S"])
+    for t in range(n, T):
+        w = V[t - n + 1:t + 1]
+        i = w.argmax(0)
+        out[t] = np.where(i <= n - 6, G["A"][t] / HH[t - n + 1 + i, c] - 1, np.nan)
+    return lag(cond(out >= -0.05, out <= 0, X["red"]), X["r1"])
+
+
+@idea("S10", -1, W_, "突然衝上成交值排行", "T 日成交值排名前 50、前 20 天平均成交值排名在 200 名以後、T 日收紅K", reb=True,
+      econ="看盤軟體的成交值排行榜只有前幾十名，新上榜＝一大批本來不看它的散戶看到了；注意力買盤隔天早上用完。失效：基本面重估")
+@E
+def _s10():
+    G = X["G"]
+    rk = lambda x: pd.DataFrame(np.where(np.isfinite(x), -x, np.nan)).rank(axis=1).to_numpy()  # noqa: E731
+    a, z = rk(G["VAL"]), rk(X["F"]["val20p"])
+    return lag(cond(a <= 50, z > 200, X["red"]), z - a)
+
+
+@idea("S11", -1, W_, "三大法人同步買超又大漲", "外資、投信、自營商（自行）都買超、合計 ≥ 成交量 10%、T 日漲幅 Z > 1", reb=True,
+      econ="「三大法人同步買超」是每天晚上新聞和選股軟體的標準榜單，跟單散戶隔天早上一起買；法人的單已經買完。失效：法人連續買")
+@E
+def _s11():
+    f, t, h, p = X["insti"]()
+    q = (f + t + p) / X["G"]["V"]
+    return lag(cond(f > 0, t > 0, p > 0, q >= 0.1, X["zs"](X["r1"]) > 1), q)
+
+
+@idea("S12", -1, W_, "投信認養股漲多", "投信近 20 日合計買超 ÷ 成交量 Z > 2、20 日漲 ≥ 20%、T 日收紅K", reb=True,
+      econ="投信推升的中小型股，散戶看投信買超排行追；投信買力有上限（單一基金持股 10%），漲多後白天調節。失效：季底作帳")
+@E
+def _s12():
+    t = X["insti"]()[1]
+    z = X["zs"](rm(np.nan_to_num(t), 20) / X["F"]["v20"])
+    return lag(cond(z > 2, X["F"]["r20"] >= 0.2, X["red"]), z)
 
 
 # ------------------------------------------------------------------ 七、盤中（research_dt50_m1.py 算；樣本內 2020-06～2023-12、樣本外 2024 起）
