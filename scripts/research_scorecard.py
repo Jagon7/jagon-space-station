@@ -158,7 +158,8 @@ def sig_lulock(P):
     return out, first
 
 
-def sig_gweak(P):
+def sig_gweak(P, lead=None):
+    """lead：給一個 dict 就順便記下每筆的龍頭 {(訊號日, 代號): (龍頭代號, 龍頭在 px 的位置)}（研究用，不影響訊號）"""
     from theme_groups import weak_groups
     p = P.get("gWeak", {})
     mem_of = defaultdict(list)
@@ -194,10 +195,12 @@ def sig_gweak(P):
                 except st.StatisticsError:
                     continue
                 if cor >= p.get("corr", 0.4) and (c not in best or cor > best[c][0]):
-                    best[c] = (cor, i)
+                    best[c] = (cor, i, lc, li)
         top = sorted(best.items(), key=lambda kv: -(px()[kv[0]][kv[1][1]][4] * px()[kv[0]][kv[1][1]][5]))[:int(p.get("top", 10))]
-        for c, (_, i) in top:
+        for c, (_, i, lc, li) in top:
             out.append((t, c, i, p.get("gapMin", 0.0), p.get("gapMax", 99.0)))
+            if lead is not None:
+                lead[(t, c)] = (lc, li)
     return out
 
 
