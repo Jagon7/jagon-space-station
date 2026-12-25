@@ -2,7 +2,7 @@
 族群點火掃描（題材起漲點）→ public/data/theme_ignite.json（暫存 data/strategy/theme_ignite.json，收盤資料更新才重算）
 
 研究：scripts/research_theme_start.py（2013 起 241 個 MoneyDJ 族群；2025～26 記憶體／CCL／被動元件／PCB 個案）
-族群：MoneyDJ 產業分類併寬（scripts/theme_groups.py），成員等權指數；RS＝族群指數 ÷ 全市場等權指數
+族群：一檔只歸一個主要業務（config/main_business.json，theme_groups.main_groups；2026-12-25 使用者決定改用，原本是 MoneyDJ 產業分類併寬），成員等權指數；RS＝族群指數 ÷ 全市場等權指數
 點火：RS 創 250 日新高，而且之前 120 個交易日都沒創過（第一次轉強）
   強訊號：量比（族群成交 20 日 ÷ 120 日）≥ 1.5，或成員站上 MA50 ≥ 80%
   回測（之後 120 日相對全市場等權的超額報酬；2013-18／2019-22／2023+）：
@@ -24,6 +24,8 @@ from datetime import datetime
 from pathlib import Path
 
 from build_strategy import TPE, _load
+
+CLS = "main_business"   # 族群分類版本；換分類時改名，build() 會重算
 
 # 噴出分數：各因子「之後 60 日漲 ≥ 50%」的倍數（scripts/research_big_move.py，只用 2012-18 的值）相乘；
 # 驗證（樣本外 2019-22／2023+）：分數最高 1/10 的股票之後 60 日漲 ≥ 50% 機率 14.0%／19.6%，最低 1/10 只有 2.3%／5.9%；
@@ -139,15 +141,14 @@ def _frame(mem, px, days):
     return {"idx": idx, "tv": tv, "br60": br60, "ab50": ab50}
 
 
-def compute(data_dir: Path, main: bool = False, series=None):
-    """main=False：族群點火（上線策略）；main=True：每檔只歸一個主要業務的族群（首頁交易推薦用）。series：先算好的 _series()"""
+def compute(data_dir: Path):
     import theme_groups as tg
-    G = tg.main_groups() if main else tg.groups(data_dir, filter_only=True)   # 排除本業不符成員（2026-12-14 使用者同意；重測 live_theme_clean 夏普 1.05→1.11、回撤 −42.7%→−34.7%）
+    G = tg.main_groups()   # 一檔一個主要業務（2026-12-25 使用者決定；重測夏普 1.07→1.13、回撤 −32.3%→−36.4%）
     if not G:
         return None
     codes = {c for cs in G.values() for c in cs}
-    px, names, raw = series or _series(data_dir, codes)
-    px = {c: s for c, s in px.items() if c in codes}      # 大盤基準只用這份分類的股票，兩份互不影響
+    px, names, raw = _series(data_dir, codes)
+    px = {c: s for c, s in px.items() if c in codes}      # 大盤基準只用有歸類的股票
     shares = (_load(data_dir / "strategy" / "shares.json", {}) or {}).get("shares", {})
     yoy = {}
     revs = sorted((data_dir / "fund" / "revenue").glob("20*.json"))
@@ -228,7 +229,7 @@ def compute(data_dir: Path, main: bool = False, series=None):
     today.sort(key=lambda x: (not x["strong"], -(x["vol"] or 0)))
     recent.sort(key=lambda x: x["date"], reverse=True)
     near.sort(key=lambda x: x["gap"], reverse=True)
-    return {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "asof": days[-1],
+    return {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "asof": days[-1], "cls": CLS,
             "rule": {"rsHigh": 250, "quiet": 120, "volStrong": 1.5, "ab50Strong": 80, "near": NEAR},
             "backtest": {"base120": [0.4, 0.6, 1.4], "ignite120": [2.1, 3.1, 5.5], "vol120": [3.6, 6.4, 6.1], "ab50120": [2.7, 6.7, 9.2],
                          "dblBase": [1.5, 4.7, 4.8], "dblIgnite": [2.0, 5.9, 9.8], "dblVol": [5.9, 6.5, 15.5], "dblAb50": [1.8, 7.8, 14.8],
@@ -248,12 +249,10 @@ def missing(data_dir: Path) -> list:
     return sorted({c for cs in tg.main_groups().values() for c in cs} - have)
 
 
-def build_main(data_dir: Path, series=None):
-    """主要業務族群 → data/strategy/main_groups.json（trade_picks.py 的族群五檔讀這份；不影響族群點火）"""
-    doc = compute(data_dir, main=True, series=series)
-    if doc:
-        out = {"updatedAt": doc["updatedAt"], "asof": doc["asof"], "groups": doc["groups"]}
-        (data_dir / "strategy" / "main_groups.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+def _write_main(data_dir: Path, doc: dict):
+    """全部族群 → data/strategy/main_groups.json（trade_picks.py 的族群五檔讀這份）"""
+    out = {"updatedAt": doc["updatedAt"], "asof": doc["asof"], "groups": doc["groups"]}
+    (data_dir / "strategy" / "main_groups.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 def build(data_dir: Path, public_dir: Path):
@@ -261,15 +260,8 @@ def build(data_dir: Path, public_dir: Path):
     last = sorted(p.stem for p in (data_dir / "daily").glob("20*.json"))
     last = last[-1] if last else None
     doc = _load(cache, {}) or {}
-    if not doc or doc.get("asof") != last or (_load(data_dir / "strategy" / "main_groups.json", {}) or {}).get("asof") != last:
-        import theme_groups as tg
-        G, M = tg.groups(data_dir, filter_only=True), tg.main_groups()
-        series = _series(data_dir, {c for g in (G, M) for cs in g.values() for c in cs}) if G else None
-        new = compute(data_dir, series=series)
-        try:
-            build_main(data_dir, series)
-        except Exception as e:  # noqa: BLE001  首頁名單算不出來不能影響族群點火
-            print(f"主要業務族群失敗：{type(e).__name__} {e}")
+    if not doc or doc.get("asof") != last or doc.get("cls") != CLS:   # 換分類也要重算
+        new = compute(data_dir)
         if new:
             doc = new
         elif not doc:
@@ -281,5 +273,6 @@ def build(data_dir: Path, public_dir: Path):
             return
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        _write_main(data_dir, doc)
     shutil.copy(cache, public_dir / "theme_ignite.json")
     print(f"族群點火：{doc['asof']} 今天點火 {len(doc['today'])} 個（強 {sum(x['strong'] for x in doc['today'])}）、近 120 天 {len(doc['recent'])} 次、接近 {len(doc['near'])} 個")

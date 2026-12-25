@@ -159,10 +159,10 @@ def sig_lulock(P):
 
 
 def sig_gweak(P):
-    from theme_groups import groups
+    from theme_groups import main_groups
     p = P.get("gWeak", {})
     mem_of = defaultdict(list)
-    for g, cs in groups(filter_only=True).items():   # 跟上線一致（2026-12-14）
+    for g, cs in main_groups().items():   # 跟上線一致（2026-12-25 起一檔一個主要業務）
         for c in cs:
             mem_of[c].append(g)
     out = []
@@ -604,7 +604,7 @@ def theme_trades(top: int | None = 3):
     import theme_groups as tg
     tw = _twii()
     days = [d for d in sorted(tw) if d >= "2011-06"]
-    G = tg.groups(filter_only=True)   # 跟上線一致（2026-12-14）
+    G = tg.main_groups()   # 跟上線一致（2026-12-25 起一檔一個主要業務）
     px_ = ts.load_px(sorted({c for cs in G.values() for c in cs}))
     opens = {}
 

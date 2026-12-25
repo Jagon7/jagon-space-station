@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
 上線策略「族群最弱勢（gWeak）」「族群點火（theme）」用清理過的族群重測（2026-12-14 使用者同意重測）
+（歷史比較：2026-12-25 起上線改用 main_groups，本程式替換 tg.groups 已不影響 sig_gweak／theme_trades）
 族群：theme_groups.groups(filter_only=True)＝族群與名稱照舊，只排除 MoneyDJ 主要產業與官方產業別都不符的成員
 （例：景碩不再算「隱形眼鏡」族群；249 個族群共排除 197 個成員）
 規則、參數、成本、樣本內切點全部照 research_live_sop.py 的現行設定；報告存成 live_gweak_clean／live_theme_clean，

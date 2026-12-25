@@ -168,7 +168,7 @@ jobs:
         run: YAHOO_PERIOD1=$(date -d '3 years ago' +%s) python3 -u scripts/fetch_yahoo_adj.py
         env:
           JSS_DATA_DIR: ./data
-      - name: Fill missing price history for main-business groups (首頁族群五檔)
+      - name: Fill missing price history for main-business groups (族群點火、首頁族群五檔)
         if: always() && steps.fetch.conclusion != 'cancelled' && hashFiles('data/research/theme_px.json.gz') != ''
         continue-on-error: true
         timeout-minutes: 10
