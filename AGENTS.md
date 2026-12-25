@@ -61,7 +61,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - 任何 secret／token 都不能貼進聊天、commit、PR、排程任務的提示文字。
 - **網站網址保密**：不寫進任何檔案、PR、聊天；log 裡要遮蔽。
 - 使用者的 email 是私人資料。
-- **Shioaji 只用來看報價，絕不下單。** log 裡的身分證字號要遮蔽：`sed -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'`。
+- **Shioaji 只准在永豐模擬環境下單（`scripts/autotrade_sim.py`，`simulation=True`），正式環境絕不下單、只看報價**（2026-12-25 使用者同意）。log 裡的身分證字號要遮蔽：`sed -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'`。
 - 爬資料的限制：
   - 不爬付費牆內容。
   - 不要自動爬 TradingView。

@@ -54,70 +54,149 @@ class T(unittest.TestCase):
         for i in range(n):
             self.e.step(t + timedelta(seconds=i * dt))
 
-    def add(self, *codes, strat="g85", px=100.):
+    def add(self, *codes, strat="blackbody", px=100.):
         for c in codes:
             self.b.set(c, px, ref=px)
             self.sig.append((strat, c, {"name": "測", "stop": px * 1.075}))
 
     def test_name_cap_and_close(self):
         self.add("2330", px=300.)
-        self.go((9, 1), 5)
+        self.go((9, 5), 5)
         self.assertEqual([x["qty"] for x in self.b.L], [3])       # 3 張 90 萬，4 張會超過
         self.go((13, 20), 5)
-        self.assertEqual(self.e.qty("G2330"), (3, 3, 0, 0))
+        self.assertEqual(self.e.qty("B2330"), (3, 3, 0, 0))
         self.assertEqual(self.b.L[-1]["price"], 330.)
         r = self.e.report("d")["rows"][0]
         self.assertAlmostEqual(r["ret"], -.23, places=2)
 
     def test_expensive_skipped(self):
         self.add("6669", px=1625.)
-        self.go((9, 1), 2)
+        self.go((9, 5), 2)
         self.assertEqual(self.b.sent, 0)
-        self.assertIn("單檔上限", self.e.pos["G6669"]["skip"])
+        self.assertIn("單檔上限", self.e.pos["B6669"]["skip"])
+
+    def tot(self, k=""):
+        return sum(x["qty"] * x["price"] * 1000 for x in self.b.L if x["tag"].startswith(k))
+
+    def sigs(self, reserve):
+        f = lambda now: self.sig  # noqa: E731
+        f.reserve = reserve
+        self.e.signals = f
 
     def test_day_cap(self):
         self.add(*[str(1000 + i) for i in range(25)])
-        self.go((9, 1), 3)
-        tot = lambda: sum(x["qty"] * x["price"] * 1000 for x in self.b.L)  # noqa: E731
-        self.assertEqual(tot(), 1.6e7)      # 留 4 檔給 09:20 的空族群弱勢
-        self.assertEqual(sum("總額" in p.get("skip", "") for p in self.e.pos.values()), 9)
-        self.add(*[str(2000 + i) for i in range(6)], strat="gWeak")
+        self.go((9, 5), 3)
+        self.assertEqual(self.tot(), 2e7)
+        self.assertEqual(sum("總額" in p.get("skip", "") for p in self.e.pos.values()), 5)
+
+    def test_exhaust_leaves_room_for_gweak(self):
+        self.add(*[str(1000 + i) for i in range(10)])
+        self.go((9, 5), 3)
+        w = [str(2000 + i) for i in range(8)]
+        self.sigs({**{c: 100. for c in w}, "6669": 1625.})      # 一張就超過單檔上限的不留
+        self.add(*[str(3000 + i) for i in range(4)], strat="exhaust")
+        self.go((9, 10), 3)
+        self.assertEqual(self.tot("C"), 2e6)
+        self.add(*w, strat="gWeak")
         self.go((9, 20), 3)
-        self.assertEqual(tot(), 2e7)
+        self.assertEqual((self.tot("W"), self.tot()), (8e6, 2e7))
+
+    def test_exhaust_uses_what_gweak_released(self):
+        self.sigs({str(2000 + i): 100. for i in range(2)})
+        self.add(*[str(1000 + i) for i in range(10)])
+        self.add(*[str(3000 + i) for i in range(12)], strat="exhaust")
+        self.go((9, 25), 3)
+        self.assertEqual(self.tot("C"), 1.2e7)
+
+    def test_exhaust_deadline_and_floor(self):
+        self.add("2330", strat="exhaust")
+        self.sig[0][2].update(until=(9, 17), floor=99.)
+        self.b.set("2330", 98.)
+        self.go((9, 15), 3)
+        self.assertEqual(self.b.sent, 0)
+        self.b.set("2330", 99.5)
+        self.go((9, 16), 2)
+        self.assertEqual(self.e.qty("C2330")[0], 10)
+        self.add("2317", strat="exhaust")
+        self.sig[1][2].update(until=(9, 17), floor=99.)
+        self.b.set("2317", 98.)
+        self.go((9, 17), 2)
+        self.go((9, 18), 2)
+        self.assertIn("不追", self.e.pos["C2317"]["skip"])
+
+    def test_signals_from_live_modules(self):
+        """名單檔 → 三個策略的訊號：用現有盤中程式的判斷，假行情"""
+        import json
+        import tempfile
+        from types import SimpleNamespace as N
+        d, day = Path(tempfile.mkdtemp()), "2026-12-28"
+        (d / "data" / "strategy").mkdir(parents=True)
+        (d / "public" / "data").mkdir(parents=True)
+        x = lambda c, **k: {"code": c, "name": "測", "close": 100., "stop": 107.5, **k}  # noqa: E731
+        w = lambda p, o: (d / p).write_text(json.dumps(o), encoding="utf-8")  # noqa: E731
+        w("data/strategy/blackk2_today.json", {"date": day, "blackbody": [x("1111")], "weakpop": [x("9999")]})
+        w("data/strategy/dt_morning.json", {"date": day, "g85": [x("8888")], "gWeak": [x("2222", gapMin=0, gapMax=3), x("2223", gapMin=2, gapMax=3)]})
+        w("public/data/exhaust.json", {"next": day, "cand": [x("3333", stopCap=107.5)]})
+        snap = lambda cs: [N(code=c.code, open=101., close=101., high=101.5, buy_price=101., sell_price=101.) for c in cs]  # noqa: E731
+        br = N(api=N(Contracts=N(Stocks={c: N(code=c) for c in ("1111", "2222", "2223", "3333")}), snapshots=snap))
+        br.ticks = lambda cs, feed: setattr(br, "feed", feed)
+        root, data = A.ROOT, A.DATA
+        A.ROOT, A.DATA = d, d / "data"
+        t = lambda h, m, s=5: datetime(2026, 12, 28, h, m, s, tzinfo=A.TPE)  # noqa: E731
+        try:
+            f = A.make_signals(day, br, self.msg.append, now=t(8, 30))
+            late = []
+            A.make_signals(day, br, late.append, now=t(9, 1))
+        finally:
+            A.ROOT, A.DATA = root, data
+        self.assertTrue(any("09:00 後" in m for m in late))
+        got = lambda now: sorted((k, c) for k, c, _ in f(now))  # noqa: E731
+        self.assertEqual(got(t(9, 1)), [])
+        self.assertEqual(set(f.reserve), {"2222", "2223"})
+        self.assertEqual(got(t(9, 5)), [("blackbody", "1111")])
+        for m, p in ((0, 100.), (2, 102.), (4, 102.), (5, 102.5), (8, 104.), (9, 103.5), (10, 103.), (14, 101.)):
+            br.feed("3333", datetime(2026, 12, 28, 9, m, 30), p)
+        self.assertEqual(len(got(t(9, 15, 1))), 1)       # 差 2 秒才算收完
+        s = {c: v for _, c, v in f(t(9, 15, 3))}["3333"]
+        self.assertEqual((s["until"], s["floor"], s["stop"]), ((9, 17), 100., 107.5))
+        self.assertEqual(got(t(9, 20)), [("blackbody", "1111"), ("exhaust", "3333"), ("gWeak", "2222")])
+        self.assertEqual(set(f.reserve), {"2222"})
+        self.assertEqual(self.msg, [])
 
     def test_same_stock_two_strategies_separate(self):
         self.add("2330")
-        self.add("2330", strat="luLock")
-        self.go((9, 1), 3)
+        self.add("2330", strat="gWeak")
+        self.go((9, 5), 3)
+        self.go((9, 20), 3)
         self.go((13, 20), 3)
-        self.assertEqual((self.e.qty("G2330"), self.e.qty("L2330")), ((10, 10, 0, 0),) * 2)
+        self.assertEqual((self.e.qty("B2330"), self.e.qty("W2330")), ((10, 10, 0, 0),) * 2)
 
     def test_stop(self):
         self.add("2330")
-        self.go((9, 1), 2)
+        self.go((9, 5), 2)
         self.b.set("2330", 107.5)
         self.go((9, 30), 4)
-        self.assertEqual(self.e.qty("G2330"), (10, 10, 0, 0))
-        self.assertEqual(self.e.pos["G2330"]["exit"], "停損")
+        self.assertEqual(self.e.qty("B2330"), (10, 10, 0, 0))
+        self.assertEqual(self.e.pos["B2330"]["exit"], "停損")
         self.go((13, 20), 3)
         self.assertEqual(self.b.sent, 2)      # 不會再補一次變成多單
 
     def test_stop_spike_between_polls(self):
         self.add("2330")
-        self.go((9, 1), 2)
+        self.go((9, 5), 2)
         self.b.set("2330", 101., high=108.)
         self.go((9, 30), 2)
-        self.assertEqual(self.e.qty("G2330")[1], 10)
+        self.assertEqual(self.e.qty("B2330")[1], 10)
 
     def test_no_entry_after_touching_stop(self):
         self.add("2330")
         self.b.set("2330", 101., high=108.)
-        self.go((9, 1), 2)
+        self.go((9, 5), 2)
         self.assertEqual(self.b.sent, 0)
 
     def test_locked_limit_up(self):
         self.add("2330")
-        self.go((9, 1), 2)
+        self.go((9, 5), 2)
         self.b.set("2330", 110.)
         self.b.fill = 0
         self.go((9, 30), 40)
@@ -128,46 +207,46 @@ class T(unittest.TestCase):
     def test_reprice_three_times_then_stop(self):
         self.add("2330")
         self.b.fill = 0
-        self.go((9, 1), 60)
+        self.go((9, 5), 60)
         self.assertEqual(self.b.sent, 3)
-        self.assertEqual(self.e.qty("G2330"), (0, 0, 0, 0))
+        self.assertEqual(self.e.qty("B2330"), (0, 0, 0, 0))
         self.assertEqual(self.e.used(), 0)
 
     def test_partial_fill_never_exceeds_cap(self):
         self.add("2330")
         self.b.fill = 4
-        self.go((9, 1), 60)
-        s = self.e.qty("G2330")[0]
-        self.assertLessEqual(self.e.used("G2330"), 1e6)
+        self.go((9, 5), 60)
+        s = self.e.qty("B2330")[0]
+        self.assertLessEqual(self.e.used("B2330"), 1e6)
         self.b.fill = True
         self.go((13, 20), 5)
-        self.assertEqual(self.e.qty("G2330")[1], s)
+        self.assertEqual(self.e.qty("B2330")[1], s)
 
     def test_unknown_but_arrived(self):
         self.add("2330")
         self.b.mode = "arrived"
-        self.go((9, 1), 30)
-        self.assertEqual((self.b.sent, self.e.qty("G2330")[0]), (1, 10))
+        self.go((9, 5), 30)
+        self.assertEqual((self.b.sent, self.e.qty("B2330")[0]), (1, 10))
 
     def test_unknown_and_lost_entry_not_resent(self):
         self.add("2330")
         self.b.mode = "lost"
-        self.go((9, 1), 30)
+        self.go((9, 5), 30)
         self.assertEqual(self.b.sent, 1)
 
     def test_unknown_and_lost_cover_retried(self):
         self.add("2330")
-        self.go((9, 1), 2)
+        self.go((9, 5), 2)
         self.b.mode = "lost"
         self.b.set("2330", 108.)
         self.go((9, 30), 5)
         self.b.mode = None
         self.go((9, 31), 5)
-        self.assertEqual(self.e.qty("G2330"), (10, 10, 0, 0))
+        self.assertEqual(self.e.qty("B2330"), (10, 10, 0, 0))
 
     def test_rejected_cover_retried_slowly(self):
         self.add("2330")
-        self.go((9, 1), 2)
+        self.go((9, 5), 2)
         send = self.b.send
         def rej(*a):
             send(*a)
@@ -178,29 +257,29 @@ class T(unittest.TestCase):
         self.assertLessEqual(self.b.sent, 7)
         self.b.send = send
         self.go((9, 32), 3)
-        self.assertEqual(self.e.qty("G2330"), (10, 10, 0, 0))
+        self.assertEqual(self.e.qty("B2330"), (10, 10, 0, 0))
 
     def test_restart_keeps_position_and_does_not_reenter(self):
         self.add("2330")
-        self.go((9, 1), 2)
+        self.go((9, 5), 2)
         self.e = A.Engine(self.b, 1e6, 2e7, lambda now: self.sig, self.msg.append)
-        self.go((9, 2), 5)
+        self.go((9, 6), 5)
         self.assertEqual(self.b.sent, 1)
         self.b.set("2330", 107.5)
         self.go((9, 30), 3)
-        self.assertEqual(self.e.qty("G2330"), (10, 10, 0, 0))
+        self.assertEqual(self.e.qty("B2330"), (10, 10, 0, 0))
 
     def test_no_sync_no_order(self):
         self.add("2330")
         self.b.down = True
-        self.go((9, 1), 30)
+        self.go((9, 5), 30)
         self.assertEqual(self.b.sent, 0)
         self.assertTrue(self.msg)
 
     def test_late_notshortable_halt(self):
         self.add("2330")
         self.go((9, 8), 2)
-        self.assertIn("最晚", self.e.pos["G2330"]["skip"])
+        self.assertIn("最晚", self.e.pos["B2330"]["skip"])
         self.add("2317", strat="gWeak")
         self.go((9, 19), 1)
         self.assertNotIn("skip", self.e.pos["W2317"])

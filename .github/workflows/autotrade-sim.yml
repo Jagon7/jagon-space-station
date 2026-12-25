@@ -44,6 +44,10 @@ jobs:
           python-version: '3.11'
       - if: steps.cfg.outputs.ok
         run: pip install shioaji==1.7.9 requests numpy && python3 scripts/test_autotrade_sim.py
+      - name: Exhaustion-reversal candidates (turnover → exhaust.json)
+        if: steps.cfg.outputs.ok
+        run: TZ=Asia/Taipei python3 -c "import sys; sys.path.insert(0, 'scripts'); from pathlib import Path; import build_turnover, build_exhaust; p = Path('public/data'); p.mkdir(parents=True, exist_ok=True); build_turnover.build(Path('data'), p); build_exhaust.build(Path('data'), p)"
+        continue-on-error: true
       - name: Run (simulation only)
         if: steps.cfg.outputs.ok
         # 永豐登入訊息會印出身分證字號格式的識別碼，公開的 log 一律遮掉
