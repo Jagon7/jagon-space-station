@@ -299,7 +299,23 @@ def dtfade15():
     sig, since = S.sig_dtfade(S.params())
     a = open_trades(sig, since)
     hist = {y: len(json.loads((S.DATA / "research" / "dt_hist" / f"{y}.json").read_text(encoding="utf-8"))) for y in ("2014", "2015", "2016", "2017")}
-    return {"當沖資料天數": hist, **{y: brief([x for x in a if x["in"][:4] == y]) for y in ("2014", "2015", "2016", "2017")},
+    # 為什麼 2015-16 幾乎沒交易：看有當沖資料、成交 ≥ 1 億的股票，當沖比多高
+    dt = {}
+    for y in hist:
+        for d, v in json.loads((S.DATA / "research" / "dt_hist" / f"{y}.json").read_text(encoding="utf-8")).items():
+            dt[d] = {**(v.get("tw") or {}), **(v.get("tp") or {})}
+    diag = defaultdict(list)
+    for t, xs in S.by_day().items():
+        for c, i in xs if t in dt else []:
+            r = S.px()[c][i]
+            if c in dt[t] and r[4] * r[5] >= 1e8:
+                diag[t[:4] if t[:4] != "2014" else t[:4] + ("上" if t[5:7] < "07" else "下")].append((dt[t][c] / r[5] * 100, t, c, dt[t][c], r[5]))
+    dg = {}
+    for y, xs in sorted(diag.items()):
+        xs.sort()
+        dg[y] = {"檔日": len(xs), "當沖比中位": xs[len(xs) // 2][0], "p95": xs[int(len(xs) * .95)][0], "≥ 70%": sum(x[0] >= 70 for x in xs), "> 100%（單位有問題）": sum(x[0] > 100 for x in xs),
+                 "最高 3 筆": [str(x[1:]) for x in xs[-3:]]}
+    return {"當沖比分布": dg, "當沖資料天數": hist, **{y: brief([x for x in a if x["in"][:4] == y]) for y in ("2014", "2015", "2016", "2017")},
             "2015-16": brief([x for x in a if x["in"][:4] in ("2015", "2016")]), "全期": brief(a), "全期扣掉 2015-16": brief([x for x in a if x["in"][:4] not in ("2015", "2016")])}
 
 
