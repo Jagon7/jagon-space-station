@@ -2,6 +2,7 @@ name: Group Rebound Paper
 
 # 大盤大跌後的類股反彈（sw_grouprb V3）每日紙上追蹤：只記錄 data/strategy/grouprb_paper.json，不推播、不下單（使用者 2026-12-23 選「開始紙上追蹤」）。
 # 規則照 scripts/research_rebound_group.py；個股日線每次抓近 3 年 Yahoo 還原日線（不進 git）。
+# 同一個 job 另跑兩個波段策略紙上追蹤 research_swing2_live.py → data/strategy/swing2_paper.json（2026-12-28 起）。
 # 由 Cloudflare 排程平日 21:10 觸發（收盤資料、Yahoo 日線到齊後）；已記過的日期不會重記。
 on:
   workflow_dispatch:
@@ -42,12 +43,16 @@ jobs:
         continue-on-error: true
       - name: Paper tracking
         run: TZ=Asia/Taipei GRB_START="${{ inputs.test_start }}" python3 -u scripts/grouprb_paper.py ${{ (inputs.check || inputs.test_start != '') && '--check --dry-run' || '' }}
+      - name: Swing paper tracking (sw_month_start / sw_slow_climb, record only)
+        # 兩個波段策略紙上追蹤（使用者 2026-12-25 選「兩個都紙上追蹤」，規格 docs/research/swing2_live.md）：用上面抓好的日線，不另外抓；失敗不影響類股反彈紀錄
+        continue-on-error: true
+        run: TZ=Asia/Taipei python3 -u scripts/research_swing2_live.py ${{ inputs.check && 'check' || 'run' }} ${{ inputs.test_start != '' && format('--dry-run --start {0}', inputs.test_start) || '' }}
       - name: Save state
         if: ${{ !inputs.check && inputs.test_start == '' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          [ -e data/strategy/grouprb_paper.json ] && git add data/strategy/grouprb_paper.json
+          for f in grouprb_paper.json swing2_paper.json; do [ -e data/strategy/$f ] && git add data/strategy/$f || true; done
           git diff --staged --quiet && exit 0
           git commit -m "strategy: group rebound paper tracking"
           for i in 1 2 3 4 5; do
