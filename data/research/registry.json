@@ -2063,6 +2063,102 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sx_rev_cash": {
+   "name": "營收加速＋賺現金＋近一年高",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-25",
+   "sharpe": 1.0911419569740763,
+   "ann": 21.46268920333285,
+   "mdd": -36.85326725100231,
+   "n": 597,
+   "oosSharpe": 1.2667910823892006,
+   "script": "scripts/research_swing51_final.py full sx_rev_cash",
+   "doc": "docs/research/sx_rev_cash.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "sx_newhigh_value": {
+   "name": "帶量創半年新高＋不貴",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-25",
+   "sharpe": 0.9903901595754242,
+   "ann": 23.866619964793777,
+   "mdd": -34.49032107996697,
+   "n": 525,
+   "oosSharpe": 0.988439269637981,
+   "script": "scripts/research_swing51_final.py full sx_newhigh_value",
+   "doc": "docs/research/sx_newhigh_value.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "sx_low_accrual": {
+   "name": "低應計＋營收加速",
+   "kind": "swing",
+   "verdict": "小量試行",
+   "date": "2026-12-25",
+   "sharpe": 0.8570744809747634,
+   "ann": 17.707457637299594,
+   "mdd": -31.769589683017983,
+   "n": 441,
+   "oosSharpe": 0.9068899972718775,
+   "script": "scripts/research_swing51_final.py full sx_low_accrual",
+   "doc": "docs/research/sx_low_accrual.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "sx_early_rev": {
+   "name": "公布前先漲＋好營收＋不貴",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-25",
+   "sharpe": 1.2841675002455633,
+   "ann": 27.562221940924235,
+   "mdd": -24.81094527134352,
+   "n": 1013,
+   "oosSharpe": 1.406705262199879,
+   "script": "scripts/research_swing51_final.py full sx_early_rev",
+   "doc": "docs/research/sx_early_rev.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
