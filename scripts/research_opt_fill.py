@@ -315,7 +315,20 @@ def dtfade15():
         xs.sort()
         dg[y] = {"檔日": len(xs), "當沖比中位": xs[len(xs) // 2][0], "p95": xs[int(len(xs) * .95)][0], "≥ 70%": sum(x[0] >= 70 for x in xs), "> 100%（單位有問題）": sum(x[0] > 100 for x in xs),
                  "最高 3 筆": [str(x[1:]) for x in xs[-3:]]}
-    return {"當沖比分布": dg, "當沖資料天數": hist, **{y: brief([x for x in a if x["in"][:4] == y]) for y in ("2014", "2015", "2016", "2017")},
+    # 2014 上半年櫃買的當沖欄位存成「金額」不是股數（比值 > 100%），看扣掉後的數字
+    dt_all = {}
+    for f in sorted((S.DATA / "research" / "dt_hist").glob("20*.json")):
+        for d, v in json.loads(f.read_text(encoding="utf-8")).items():
+            dt_all[d] = {**(v.get("tw") or {}), **(v.get("tp") or {})}
+    for x in a:
+        x["r"] = dt_all[x["sig"]].get(x["code"], 0) / S.px()[x["code"]][x["i"]][5] * 100
+    over = defaultdict(int)
+    for x in a:
+        if x["r"] > 100:
+            over[x["in"][:4] + ("：100～150%" if x["r"] <= 150 else "：> 150%")] += 1
+    fix = {"當沖比 > 100% 的筆數": dict(sorted(over.items())), "扣掉 > 100% 的": segs([x for x in a if x["r"] <= 100], "2020-07"),
+           "扣掉 > 150% 的": segs([x for x in a if x["r"] <= 150], "2020-07"), "只看 > 100% 的": brief([x for x in a if x["r"] > 100])}
+    return {"單位錯誤": fix, "當沖比分布": dg, "當沖資料天數": hist, **{y: brief([x for x in a if x["in"][:4] == y]) for y in ("2014", "2015", "2016", "2017")},
             "2015-16": brief([x for x in a if x["in"][:4] in ("2015", "2016")]), "全期": brief(a), "全期扣掉 2015-16": brief([x for x in a if x["in"][:4] not in ("2015", "2016")])}
 
 
