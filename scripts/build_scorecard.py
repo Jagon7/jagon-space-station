@@ -17,7 +17,7 @@ from pathlib import Path
 
 from build_strategy import TPE, _load
 
-ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "climb", "volsurge", "blackbody", "weakpop", "dtFade", "txMomo", "txRebound", "bottom"]
+ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "climb", "volsurge", "dtFade", "blackbody", "weakpop", "txMomo", "txRebound", "bottom"]
 DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria", "blackbody", "weakpop"}
 # 營運 2026-12-19 改的當沖放空時間（PR 449，依研究 docs/research/dt_besttime.md）；strategy_notes 的「怎麼應用」是研究寫的，可能還沒跟上
 ENTRY = {
@@ -29,8 +29,8 @@ ENTRY = {
     "theme": "21:00 推播後，隔天 13:25～13:30 收盤集合競價買前 60 天漲最多的 3 檔（隔天收盤漲停的那檔不買）；抱滿 120 個交易日，第 121 天 09:00 開盤賣。不設停損、部位減半不變。下面的回測數字是舊的買賣時點",
     "exhaust": "2026-12-20 起只做散戶擁擠（藍燈：週轉前 50、當沖比 ≥ 60%），高週轉（白燈）拿掉；時間不變，盤中 09:05～09:25 偵測到訊號即時空。只做散戶擁擠的 1 分 K 回測：1,144 筆、每筆 +0.75%、勝率 62.7%、夏普 2.37、DD −13.0%（docs/research/exhaust_ab.md）。下面的回測數字仍是舊的散戶擁擠＋高週轉合併",
 }
-ENTRY["blackbody"] = "前一晚推播 Z 由大到小的名單；09:00 扣掉開盤已到停損價（昨收 +7.5%）的再取 10 檔，09:05 放空、收盤回補。研究 09:05 版（2020-06 起）：夏普 2.55、每筆 +0.35%、DD −22.4%；每筆多付 0.2% 滑價夏普掉到 1.09"
-ENTRY["weakpop"] = "不建議（使用者決定試行，只記錄）。隔天開盤在 −3%～+7% 才 09:05 放空、收盤回補，停損昨收 +7.5%，最多 10 檔。研究 09:05 版：夏普 0.98、每筆 +0.12%；每筆多付 0.2% 滑價就變虧損"
+ENTRY["blackbody"] = "小量試行，只記錄、不下單。前一晚推播 Z 由大到小的名單；09:00 扣掉開盤已到停損價（昨收 +7.5%）的再取 10 檔，09:05 放空、收盤回補。研究 09:05 版（2020-06 起）：夏普 2.54、每筆 +0.35%、DD −22.4%；每筆多付 0.2% 滑價夏普掉到 1.09"
+ENTRY["weakpop"] = "不建議（只記錄、不下單）。隔天開盤在 −3%～+7% 才 09:05 放空、收盤回補，停損昨收 +7.5%，最多 10 檔。研究 09:05 版：夏普 0.98、每筆 +0.12%；每筆多付 0.2% 滑價就變虧損"
 ENTRY_SINCE = "2026-12-19"
 ENTRY_SINCE_K = {"exhaust": "2026-12-20", "newHigh": "2026-12-23", "theme": "2026-12-23", "blackbody": "2026-12-25", "weakpop": "2026-12-25"}
 for _k in ("g85", "luLock", "gWeak"):
