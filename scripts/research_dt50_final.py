@@ -327,7 +327,11 @@ def debate(k, x, z):
          ("存活者偏差與還原價", "沒有下市股、還原價錯誤", SURV + "。還原價可疑的日子整天跳過；1 分 K 開盤對齊日線開盤"),
          ("市場狀態", "只是空頭或大跌日賺錢？", "當天加權 " + "、".join(f"{a}（{v[0]} 天）平均 {v[1]:+.2f}%" for a, v in e.items() if v[1] is not None) + f"；和加權漲跌相關 {q['和加權當天漲跌相關']:.2f}。扣掉同日同類股票後樣本外超額 {z['ex']:+.2f}%（t {z['ex_t']:.1f}）、嚴格對照 {z['ex_strict']:+.2f}%（t {z['ex_strict_t']:.1f}）"),
          ("執行紀律", "撐得住嗎？做得來嗎？", f"最長回撤 {b['mddDays']} 個交易日、最大回撤 {b['mdd']:.0f}%；賺錢月 {q['賺錢月 %']:.0f}%。每天最多 10 檔、09:05 一次下完，停損要用觸價單，不能手動")]
-    v = T[k].get("verdict10", [""] * 10)
+    s2, s3, hi = x["滑價 0.2%"], x["滑價 0.3%"], x["停損 成交在那分鐘最高價"]
+    v = [f"要修：滑價 0.2% 每筆剩 {s2['avg']:+.2f}%、0.3% 剩 {s3['avg']:+.2f}%，成交價決定成敗", f"可接受，但單檔不要超過 {max(10, round(p25 * .05, -1)):.0f} 萬左右；再大要分批",
+         f"風險在：最差成交時夏普剩 {hi['sharpe']:.2f}，不做已接近漲停的股票", "可接受；但要準時，晚 5 分鐘夏普就變 " + f"{x['進場 09:10']['sharpe']:.2f}",
+         "有風險：成本加倍就" + ("虧損" if x["成本加倍"]["avg"] < 0 else "只剩一點點") + "，2027 年底當沖稅減半到期前要重算", "可接受：已算進報酬", "可接受：每檔上限 1/10，不要集中到 3 檔",
+         "影響多大不知道", "樣本外仍有選股能力" if z["ex_t"] >= 2 else "樣本外沒有顯著選股能力，賺的是「高波動股收紅後回吐」這一大類", "可接受，前提是全自動停損" if b["mddDays"] < 400 else "難熬：回撤期太長，不適合單獨做"]
     return "\n".join(["## 9. 十輪實務攻防", "", "| 輪 | 題目 | 攻 | 守（實測） | 結論 |", "|---|---|---|---|---|"] + [f"| {i} | {a} | {c} | {d} | {w} |" for i, ((a, c, d), w) in enumerate(zip(R, v), 1)])
 
 
@@ -462,6 +466,7 @@ def sop(only):
     X1, Z = (json.loads((OUTD / f).read_text(encoding="utf-8")) for f in ("m1.json", "oos_scan.json"))
     tr = json.loads(gzip.decompress((OUTD / "m1_trades.json.gz").read_bytes()))
     names = report._names()
+    figs()
     for k in only:
         x, z = X1[k], Z[k]["oos"]
         out = run_pipeline(spec(k), lambda p, cost_mult=1.0, seed=None, k=k: run(k, p, cost_mult, seed), n_random=5, walk_forward=True)
