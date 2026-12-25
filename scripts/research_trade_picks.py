@@ -28,6 +28,7 @@ import trade_picks as TP  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "research" / "trade_picks"
 K, COST, N5 = "ABLGWF", 0.0023, 5
+USE = "".join(TP.RANK)      # 進排序的策略：弱勢股急漲研究判定不建議 → 只當標籤，不單獨進前 5（營運提醒後改；第一版六個都放，夏普 2.12，結果在 opt 5）
 
 
 def dump(name, o):
@@ -94,7 +95,7 @@ def dt_stats(T, shrink=TP.SHRINK):
     return out
 
 
-def dt_score(P, metrics=TP.METRICS, shrink=TP.SHRINK, years=range(2023, 2027), use=K, usevol=True, tie="mean"):
+def dt_score(P, metrics=TP.METRICS, shrink=TP.SHRINK, years=range(2023, 2027), use=USE, usevol=True, tie="mean"):
     """滾動：每年只用之前的資料算分數 → 加 s1（分數）、s2（同分用）、b（用哪一格）"""
     S = []
     for y in years:
@@ -164,8 +165,9 @@ def dt():
     for s in (0, 100, 1000):
         add(f"3 小樣本拉回：等效 {s} 筆", top(dt_score(P, shrink=s)))
     add("4 不分波動", top(dt_score(P, usevol=False)))
-    for k in K:
-        add(f"5 拿掉{TP.DT[k]}", top(dt_score(P, use=K.replace(k, ""))))
+    add("5 加回弱勢股急漲", top(dt_score(P, use=K)))
+    for k in USE:
+        add(f"5 拿掉{TP.DT[k]}", top(dt_score(P, use=USE.replace(k, ""))))
     for z, l in (("rnd", "隨機"), ("vol", "波動大的先"), ("val", "成交金額大的先"), ("rT", "前一天漲多的先"), ("m20", "20 日漲多的先")):
         add(f"6 同分：{l}", top(Q, tie=z))
     for c in (1, 2, 3):
@@ -378,7 +380,12 @@ def groups():
     out["gate"] = {n: {l: {"all": ev({t: v for t, v in s.items() if w[t]})} | evs({t: v for t, v in s.items() if w[t]}) for l, w in gates.items()} for n, s in ref.items()}
     # 上線版：族群相對強度離一年高前 5 名，每族群拿離一年高最近的 1 檔
     LG, LS = "相對強度離一年高", "離一年高（封頂，同分看60日漲幅）"
-    L = SEL[LG, LS, 5, 1]
+    keep = pool.copy()          # 20 日已漲超過 30% 的不追：樣本內就比較好（t 4.4 → 5.0、夏普 1.19 → 1.37），樣本外也是（1.41 → 1.58）→ 2026-12-25 採用
+    with np.errstate(invalid="ignore"):
+        cool = np.nan_to_num(F["r20"], nan=9) < .3
+    pool[:] = keep & cool
+    L = sel(LG, LS, 5, 1)
+    pool[:] = keep
     out["live"] = {"key": f"{LG}|{LS}|5|1", "all": ev(L), **evs(L)}
     # 每天一組、本金 1/20、重疊持有 → 每日損益（佔本金）
     pnl, use = np.zeros(T), np.zeros(T)
@@ -411,24 +418,22 @@ def groups():
     for h in (5, 10, 40, 60):
         var(f"1 持有 {h} 天", h=h)
     var("2 隔天開盤買", entry="open"), var("2 第 20 天收盤賣", exit_="close")
-    for a_, b_ in ((3, 1), (10, 1)):
-        var(f"3 前 {a_} 個族群各 1 檔", sel(LG, LS, a_, b_))
-    var("3 前 1 個族群 5 檔", SEL[LG, LS, 1, 5])
-    var("4 選成交金額最大的龍頭", SEL[LG, "成交金額最大（龍頭）", 5, 1]), var("4 選 60 日漲最多的", SEL[LG, "個股60日漲幅", 5, 1])
-    var("5 族群改用 60 日漲幅", SEL["族群60日漲幅", LS, 5, 1]), var("5 族群改用綜合分數", SEL["綜合（60日漲幅＋離高＋量比＋站上50日線）", LS, 5, 1])
-    var("6 不看族群、全市場離一年高前 5", SEL["不看族群", LS, 5, 1])
-    val20, keep = F["val20"], pool.copy()
-    for x_, n in ((2e8, "2 億"), (1e9, "10 億")):
-        pool[:] = keep & (val20 >= x_)
-        q_ = sel(LG, LS, 5, 1)
+    val20 = F["val20"]
+
+    def sub(n, m_=True, gn=LG, sn=LS, a_=5, b_=1):       # 其他條件同主版，只改一項
+        pool[:] = keep & cool & m_
+        q_ = sel(gn, sn, a_, b_)
         pool[:] = keep
-        var(f"7 日均成交 ≥ {n}", q_)
-    with np.errstate(invalid="ignore"):
-        for n, m_ in (("8 當天漲停的不買", C < F["lu"] - 1e-9), ("8 20 日漲超過 30% 的不買", F["r20"] < .3)):
-            pool[:] = keep & m_
-            q_ = sel(LG, LS, 5, 1)
-            pool[:] = keep
-            var(n, q_)
+        var(n, q_)
+    for a_, b_ in ((3, 1), (10, 1), (1, 5)):
+        sub(f"3 前 {a_} 個族群各 {b_} 檔", a_=a_, b_=b_)
+    sub("4 選成交金額最大的龍頭", sn="成交金額最大（龍頭）"), sub("4 選 60 日漲最多的", sn="個股60日漲幅")
+    sub("5 族群改用 60 日漲幅", gn="族群60日漲幅"), sub("5 族群改用綜合分數", gn="綜合（60日漲幅＋離高＋量比＋站上50日線）")
+    sub("6 不看族群、全市場離一年高前 5", gn=None)
+    for x_, n in ((2e8, "2 億"), (1e9, "10 億")):
+        sub(f"7 日均成交 ≥ {n}", val20 >= x_)
+    var("8 不排除 20 日漲超過 30% 的（第一版）", SEL[LG, LS, 5, 1])
+    sub("8 當天漲停的也不買", C < F["lu"] - 1e-9)
     for l, w in gates.items():
         v[f"9 {l}才做"] = evs({t: x for t, x in L.items() if w[t]}) | {"all": ev({t: x for t, x in L.items() if w[t]})}
     var("10 成本加倍", cost=.00942), var("10 多付 0.3% 滑價", cost=.00771)

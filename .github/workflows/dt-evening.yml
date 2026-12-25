@@ -65,6 +65,10 @@ jobs:
         env:   # 當沖字卡（85g、高當沖比）直接發 Telegram；族群點火排入批次、最後一次推 LINE
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Home page trade picks (首頁交易推薦；只算、不推播、不下單)
+        if: ${{ !inputs.preview }}
+        continue-on-error: true
+        run: TZ=Asia/Taipei python3 scripts/trade_picks.py
       - name: Flush notifications (one LINE push)
         if: always()
         run: TZ=Asia/Taipei python3 scripts/notify.py --flush
@@ -85,6 +89,7 @@ jobs:
           for f in blackk2_live.json blackk2_today.json dt_trial.json; do [ -e data/strategy/$f ] && git add data/strategy/$f || true; done
           [ -e data/strategy/daytrade_pub.json ] && git add data/strategy/daytrade_pub.json
           [ -e data/strategy/theme_ignite_pos.json ] && git add data/strategy/theme_ignite_pos.json
+          [ -e data/strategy/trade_picks.json ] && git add data/strategy/trade_picks.json || true
           git diff --staged --quiet && exit 0
           git commit -m "notify: day-trade evening preview sent"
           for i in 1 2 3 4 5; do

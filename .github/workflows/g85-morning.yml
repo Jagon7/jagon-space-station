@@ -63,6 +63,10 @@ jobs:
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Home page trade picks (首頁交易推薦；只算、不推播、不下單)
+        if: ${{ !inputs.preview }}
+        continue-on-error: true
+        run: TZ=Asia/Taipei python3 scripts/trade_picks.py
       # 這次執行裡所有通知合併成一次推送（LINE 一次推送最多 5 張卡片只算 1 則）
       - name: Flush notifications (one LINE push)
         if: always()
@@ -81,6 +85,7 @@ jobs:
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           [ -e data/strategy/dt_morning.json ] && git add data/strategy/dt_morning.json
           git add data/notify/ data/strategy/size_signal.json data/strategy/size_journal.json data/strategy/limitup_lock.json data/strategy/daytrade_journal.json data/research/limitup_brokers
+          [ -e data/strategy/trade_picks.json ] && git add data/strategy/trade_picks.json || true
           git diff --staged --quiet && exit 0
           git commit -m "notify: morning day-trade picks sent"
           for i in 1 2 3 4 5; do
