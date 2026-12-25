@@ -20,6 +20,7 @@ OUT_DIR = ROOT / "public" / "data" / "etf"
 ACTIVE_EVENTS = 20
 FLOW_DAYS = 5
 MATRIX_DAYS = 20
+HIST_DIFFS = 60   # 個股近 N 日 ETF 異動（2026-12-25 使用者要求）：每檔 ETF 最近 60 份比較
 
 
 def read_json(path: Path, default):
@@ -194,6 +195,29 @@ def build():
             rows.append([code, nm, h[2] if h else 0, h[3] if h else None, cells])
         write_json(f"matrix/{d['code']}.json", {"code": d["code"], "name": d["name"], "kind": d["kind"],
                                                "dates": [c["date"] for _, c in pairs], "prev": [p["date"] for p, _ in pairs], "rows": rows})
+
+    # ── 個股近 N 日的 ETF 異動：依代號前 2 碼合併成檔（Cloudflare 一次最多 20,000 檔）──
+    hdir = OUT_DIR / "stockhist"
+    hdir.mkdir(parents=True, exist_ok=True)
+    for f in hdir.glob("*.json"):
+        f.unlink()
+    hist: dict[str, list] = {}
+    hdates = set()
+    for idx, d in enumerate(docs):
+        snaps = d["snapshots"]
+        for prev, curr in list(zip(snaps, snaps[1:]))[-HIST_DIFFS:]:
+            hdates.add(curr["date"])
+            for code, name, ps, cs, pw, cw in diff_rows(prev, curr):
+                names.setdefault(code, stock_name(code, name))
+                close = prices.close(code, curr["date"]) if is_tw(code) else None
+                hist.setdefault(code, []).append([idx, prev["date"], curr["date"], ps, cs, pw, cw,
+                                                  round_or_none((cs - ps) * close / 1e8 if close else None, 4)])
+    shards: dict[str, dict] = {}
+    for code, rows in hist.items():
+        shards.setdefault(code[:2], {})[code] = sorted(rows, key=lambda r: r[2], reverse=True)
+    for g, m in shards.items():
+        write_json(f"stockhist/{g}.json", m)
+    write_json("stockhist/_dates.json", sorted(hdates, reverse=True))
 
     close_map = {c: prices.close(c) for c in names if is_tw(c)}
     write_json("core.json", {
