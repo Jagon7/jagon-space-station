@@ -23,7 +23,8 @@ WIDE = {"bo 主版本": Q.BO, "bo 原文": Q.LIT["bo"], "bo 鄰近": {**Q.BO, "r
         "bo 近10天高": {**Q.BO, "line": "top10"}, "bo 全拿掉": {**Q.BO, "hl": False, "contr": False, "trend": False},
         "ep 主版本": Q.EP, "ep 原文": Q.LIT["ep"], "ep 原文不看財報": {**Q.LIT["ep"], "rev": None, "eps": None}, "ep 鄰近": {**Q.EP, "gap": .04, "rev": 0.0},
         "ep 不看營收": {**Q.EP, "rev": None}, "ps 主版本": Q.PS, "ps 原文": Q.LIT["ps"], "ps 鄰近": {**Q.PS, "up": .4}, "ps 不管券": {**Q.PS, "short": False}}
-FETCH = ["bo 主版本", "bo 原文", "bo 鄰近", "bo 不看型態", "bo 近10天高", "ep 主版本", "ep 原文不看財報", "ep 鄰近", "ep 不看營收", "ps 主版本", "ps 原文", "ps 鄰近"]
+# 抓的優先順序：永豐每天有流量上限，主版本先抓齊；同一級裡日子隨機排，抓到一半也不會偏向某段行情
+FETCH = ["bo 主版本", "ep 主版本", "ps 主版本", "bo 原文", "ep 原文不看財報", "ps 原文", "bo 不看型態", "bo 全拿掉", "bo 近10天高", "bo 鄰近", "ep 不看營收", "ep 鄰近", "ps 鄰近"]
 
 
 def dump(nm, x):
@@ -46,9 +47,11 @@ def need():
         E = Q.events_close(p)
         res[nm] = {"要": len(ks), "缺": len(miss), "收盤版事件": len(E["t"]), "收盤版 2020 前": sum(G["days"][t] < "2020" for t in E["t"])}
         if nm in FETCH:
-            tot.update({k: 1 for k in miss})
+            miss = {k for k in miss if k not in tot}
+            tot.update({k: (FETCH.index(nm), h) for k, h in zip(sorted(miss), np.random.default_rng(1).random(len(miss)))})
         print(nm, res[nm], flush=True)
-    rows = sorted(([G["days"][t], G["codes"][j], round(float(pc[t, j]), 4)] for t, j in tot), reverse=True)
+    rows = [[G["days"][t], G["codes"][j], round(float(pc[t, j]), 4)] for t, j in sorted(tot, key=tot.get)]
+    res["各級要抓"] = {nm: sum(v[0] == i for v in tot.values()) for i, nm in enumerate(FETCH)}
     res["合計要抓"] = len(rows)
     res["日線"] = {"起": G["days"][0], "迄": G["days"][-1], "檔數": len(G["codes"]), "整天刪掉": G["dropped"], "燈號天數（紅黃綠）": np.bincount(F["light"], minlength=3).tolist()}
     dump("need", res)
