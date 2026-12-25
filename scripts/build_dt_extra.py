@@ -326,7 +326,10 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
     live = _load(data_dir / "strategy" / "dt_trial.json", None) or {}
     root = data_dir.parent
     img_out = out / "research_img"
-    doc = {"asof": live.get("asof"), "updatedAt": live.get("updatedAt"), "ready": bool(live), "strats": {}}
+    bk = _load(data_dir / "strategy" / "blackk2_live.json", None) or {}
+    doc = {"asof": live.get("asof"), "updatedAt": live.get("updatedAt"), "ready": bool(live), "strats": {},
+           "list": {"ready": bool(bk), "asof": bk.get("asof"), "next": bk.get("next"), "updatedAt": bk.get("updatedAt"), "dtReady": bk.get("dtReady"),
+                    "top": bk.get("top"), "note": bk.get("note")}}
     for key, rid in (("blackbody", "dt_blackbody"), ("weakpop", "dt_weakpop")):
         r = reg.get(rid) or {}
         md = root / "docs" / "research" / f"{rid}.md"
@@ -367,7 +370,8 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
         doc["strats"][key] = {"id": rid, "name": r.get("name"), "verdict": r.get("verdict"), "live": r.get("live"), "date": r.get("date"),
                               "full": {"sharpe": _r(r.get("sharpe")), "ann": _r(r.get("ann"), 1), "mdd": _r(r.get("mdd"), 1), "n": r.get("n"), "oosSharpe": _r(r.get("oosSharpe"))},
                               "concl": concl, "period": period, "t0905": t0905, "idea": idea, "apply": apply_, "cases": cases, "imgs": imgs,
-                              "btRecent": bt_recent, "trades": st.get("trades") or [], "summary": st.get("summary")}
+                              "btRecent": bt_recent, "trades": st.get("trades") or [], "summary": st.get("summary"),
+                              "cand": ((bk.get("cand") or {}).get(key) or {}).get("list") or [], "candN": ((bk.get("cand") or {}).get(key) or {}).get("n")}
     _dump(out / "dt_trial.json", doc)
     print(f"股性黑K／弱勢股急漲：紙上紀錄{'有' if live else '還沒有（營運未產生 dt_trial.json）'} → public/data/dt_trial.json")
 
