@@ -101,7 +101,8 @@ def ex_run(params: dict, cost_mult: float = 1.0, seed: int | None = None) -> Res
     k = params["last"]
     if k not in _EX:
         SC.EX_LAST = k
-        _EX[k] = (SC.exhaust_trades(), dict(SC.EX_POOL), list(SC.EX_TIMES))
+        rows = SC.exhaust_trades()
+        _EX[k] = (rows, next(iter(_EX.values()))[1] if _EX else dict(SC.EX_POOL), list(SC.EX_TIMES))   # 候選池跟 last 無關，共用一份
     rows, pool, times = _EX[k]
     if seed is not None:
         rows = SC.exhaust_random(pool, times, random.Random(seed))

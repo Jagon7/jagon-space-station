@@ -234,7 +234,7 @@ def exhaust_trades():
     EX_POOL.clear()
     EX_TIMES.clear()
     out = []
-    for d, stocks in ri.load_bars().items():
+    for d, stocks in ri.load_bars(cand).items():   # 只載候選，不然隨機對照會吃光記憶體
         for c, s in stocks.items():
             if (d, c) not in cand:
                 continue

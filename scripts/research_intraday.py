@@ -41,12 +41,15 @@ END = 265          # 13:25
 PARTS = (("2024", "2024", "2025"), ("2025+", "2025", "2100"))
 
 
-def load_bars():
+def load_bars(keep=None):
+    """keep：只載入這些 (日期, 代號)，省記憶體；None＝全部"""
     out = {}
     for f in sorted(glob.glob(str(DATA / "research" / "intraday_1m" / "*.json.gz"))):
         for k, v in json.loads(gzip.decompress(Path(f).read_bytes())).items():
             if v:
                 d, c = k.split("|")
+                if keep is not None and (d, c) not in keep:
+                    continue
                 out.setdefault(d, {})[c] = {"pc": v[0], "m": {b[0]: b[1:] for b in v[1]}}
     return out
 
