@@ -583,7 +583,7 @@ def _peer():
     """T 日報酬 − 走勢最像的 10 檔平均（用到 T−1 為止 120 日扣大盤報酬的相關，每 20 個交易日重算）"""
     if "PEER" not in X:
         r = X["r1"] - np.nanmean(np.where(X["pool"], X["r1"], np.nan), axis=1, keepdims=True)
-        out = np.full(r.shape, np.nan)
+        out, avg = np.full(r.shape, np.nan), np.full(r.shape, np.nan)
         for s in range(140, X["T"], 20):
             js = np.flatnonzero(X["pool"][s - 1] & (np.isfinite(r[s - 120:s]).sum(0) >= 110))
             if len(js) < 100:
@@ -594,7 +594,8 @@ def _peer():
             for t in range(s, min(s + 20, X["T"])):
                 x = r[t, js]
                 out[t, js] = x - np.nanmean(x[top], axis=1)
-        X["PEER"] = X["zs"](out)
+                avg[t, js] = np.nanmean(X["r1"][t, js][top], axis=1)
+        X["PAVG"], X["PEER"] = avg, X["zs"](out)
     return X["PEER"]
 
 
@@ -846,6 +847,146 @@ def _s12():
     t = X["insti"]()[1]
     z = X["zs"](rm(np.nan_to_num(t), 20) / X["F"]["v20"])
     return lag(cond(z > 2, X["F"]["r20"] >= 0.2, X["red"]), z)
+
+
+# ------------------------------------------------------------------ 第三批（2026-12-25 前 10 個看過樣本外之後登記；規則只用樣本內挑、門檻不調，過關標準不變）
+Z_ = "十、第三批（前 10 個看過樣本外之後才想的，內建開平高、排除漲停）"
+
+
+@idea("T1", -1, Z_, "大跌日逆勢上漲的股票", "T 日加權跌 ≥ 1%、個股漲 ≥ 2% 收紅K；分數＝T 日漲幅", reb=True,
+      econ="大跌日錢擠到少數還在漲的股票避風頭；隔天恐慌緩和，錢流回跌深的股票，避風港沒有人接。失效：連續大跌")
+@E
+def _t1():
+    return lag(cond((X["mkt"] <= -0.01)[:, None], X["r1"] >= TH(0.02), X["red"]), X["r1"])
+
+
+@idea("T2", -1, Z_, "同類股大漲、自己沒漲，隔天補漲開高", "走勢最像的 10 檔 T 日平均漲 ≥ 3%、自己漲 < 1%、T+1 開高 ≥ 1%；分數＝開高幅度", reb=True, ctl="gap",
+      econ="散戶買不到領頭羊就買「還沒漲的」；沒跟上通常有原因，補漲買盤集中在開盤，盤中沒有後續。失效：類股全面重估")
+@E
+def _t2():
+    _peer()
+    return cond(X["prev"](X["PAVG"]) >= 0.03, X["prev"](X["r1"]) < 0.01, X["on"] >= 0.01), X["on"]
+
+
+@idea("T3", -1, Z_, "貼息股的反彈", "除權息後第 2～10 天、還原後收盤比除權息前低 ≥ 2%、T 日收紅K；分數＝T 日漲幅", reb=True,
+      econ="為了領息進場的人套牢在除息前的價格，一反彈就解套；填息行情沒來，新的買盤也不進場。失效：遲到的填息")
+@E
+def _t3():
+    G = X["G"]
+    ex = X["b"](np.abs(G["K"] / X["prev"](G["K"]) - 1) > 0.0005)
+    m = np.zeros(ex.shape, bool)
+    for t, j in zip(*np.nonzero(ex)):
+        if t < 1:
+            continue
+        for q in range(t + 1, min(t + 10, X["T"])):
+            m[q, j] = G["A"][q, j] / G["A"][t - 1, j] - 1 <= -0.02
+    return lag(cond(m, X["red"]), X["r1"])
+
+
+@idea("T4", -1, Z_, "小型股大漲", "市值 < 30 億、T 日漲 ≥ 4% 收紅K；分數＝T 日漲幅", reb=True,
+      econ="小型股一點錢就能推高，跟進的是看漲幅排行的散戶；推升的人要靠隔天早上的買盤出貨。失效：主力連拉")
+@E
+def _t4():
+    cap = _shares() * X["G"]["C"]
+    return lag(cond(cap < 3e9, X["r1"] >= 0.04, X["red"]), X["r1"])
+
+
+@idea("T5", -1, Z_, "外資幾乎沒有持股的散戶股大漲", "上月底外資持股 < 2%、T 日漲 ≥ 3% 收紅K；分數＝T 日漲幅", reb=True,
+      econ="沒有法人定價的股票，漲跌是散戶互相搶；沒有長線買盤承接，隔天回吐。失效：法人開始建倉")
+@E
+def _t5():
+    if "FH" not in X:
+        z, M = X["side_file"]("qfii.json.gz"), np.full(X["intr"].shape, np.nan)
+        for d, v in z.items():
+            t = X["G"]["di"].get(d)
+            if t is not None:
+                for c, r in v.items():
+                    j = X["ci"].get(c)
+                    if j is not None and r[1] is not None:
+                        M[t, j] = r[1]
+        X["FH"] = X["prev"](pd.DataFrame(M).ffill(limit=70).to_numpy())
+    return lag(cond(X["FH"] < 2, X["r1"] >= 0.03, X["red"]), X["r1"])
+
+
+@idea("T6", -1, Z_, "盤中深跌後拉到大漲", "T 日最低比昨收低 ≥ 3%、收盤漲 ≥ 2%；分數＝收盤 − 最低的幅度", reb=True,
+      econ="盤中反轉有一大段是當沖空單被迫回補，回補完買盤就沒了；隔天看到長紅K追進去的人接手。失效：真的有大買盤")
+@E
+def _t6():
+    G = X["G"]
+    return lag(cond(G["L"] / G["REF"] - 1 <= -0.03, X["r1"] >= 0.02, X["red"]), X["r1"] - (G["L"] / G["REF"] - 1))
+
+
+@idea("T7", -1, Z_, "週末前大漲、週一早盤", "T 是當週最後一個交易日（隔 3～4 天才開盤）、T 日漲幅 Z > 1 收紅K；分數＝Z", reb=True,
+      econ="散戶週末才有空看盤後資料選股，週一早上集中下單；買單在開盤用完。失效：週末有真正的利多")
+@E
+def _t7():
+    d = [date.fromisoformat(x) for x in X["G"]["days"]]
+    g = np.array([(b - a).days for a, b in zip(d, d[1:])] + [0])
+    z = X["zs"](X["r1"])
+    return lag(cond(((g >= 3) & (g <= 4))[:, None], z > 1, X["red"]), z)
+
+
+@idea("T8", -1, Z_, "剛站上整數關卡", "T 日收盤第一次站上 50、100、500、1000 元（前一天在下面）、收紅K；分數＝T 日漲幅", reb=True,
+      econ="站上整數關會上新聞、觸發追突破的買單；停利單也掛在整數上方，隔天開高正好出貨。失效：突破後軋空")
+@E
+def _t8():
+    c, r = X["G"]["C"], X["G"]["REF"]
+    m = np.zeros(c.shape, bool)
+    for k in (50, 100, 500, 1000):
+        m |= X["b"]((r < k) & (c >= k))
+    return lag(cond(m, X["red"]), X["r1"])
+
+
+@idea("T9", -1, Z_, "量縮創 60 日新高", "還原收盤創 60 日新高、T 日量 < 前 20 日均量 0.7 倍、收紅K；分數＝T 日漲幅", reb=True,
+      econ="創高沒有量＝沒有新資金認同，只是沒人賣；隔天早上突破買盤用完就回落。失效：籌碼鎖定的主升段")
+@E
+def _t9():
+    A = X["G"]["A"]
+    return lag(cond(A > X["P"].rmax(A, 60), X["vr20"] < 0.7, X["red"]), X["r1"])
+
+
+@idea("T10", -1, Z_, "全市場漲停很多時的強勢股", "T 日股池漲停家數占比是近 250 天最高的 20%、個股漲 ≥ 4% 收紅K；分數＝T 日漲幅", reb=True,
+      econ="漲停一多散戶情緒最熱，隔天早上買不到漲停股的人去追次強的；情緒高點隔天最容易退。失效：多頭第一波")
+@E
+def _t10():
+    q = pd.Series(np.nansum(X["islu"] & X["pool"], axis=1) / np.maximum(X["pool"].sum(1), 1))
+    hot = (q.rolling(250, min_periods=200).rank(pct=True) >= 0.8).to_numpy()
+    return lag(cond(hot[:, None], X["r1"] >= 0.04, X["red"]), X["r1"])
+
+
+@idea("T11", -1, Z_, "開高走低但還是上漲", "T 日開高 ≥ 3%、收黑K、收盤仍上漲；分數＝開盤到收盤的跌幅", reb=True,
+      econ="早盤追進的人當天就套牢，但漲跌幅看起來還是紅的，隔天又有新的人追；套牢的人趁開高賣。失效：洗盤")
+@E
+def _t11():
+    return lag(cond(X["on"] >= 0.03, X["black"], X["r1"] > 0), -X["intr"])
+
+
+@idea("T12", -1, Z_, "注意股退燒後的第一根紅K", "T 日前 2～10 天內被公布過注意、最近 2 天沒有，T 日漲 ≥ 2% 收紅K；分數＝T 日漲幅", reb=True,
+      econ="熱度過了、短線客都還套在裡面；反彈一根紅K，套牢的人隔天開高就賣。失效：第二波")
+@E
+def _t12():
+    n = X["notice"]().astype(float)
+    old = X["b"](X["prev"](X["prev"](rm(n, 9, 9))) > 0)
+    new = X["b"](X["P"].rmean(n, 2, 2) > 0)
+    return lag(cond(old, ~new, X["r1"] >= 0.02, X["red"]), X["r1"])
+
+
+@idea("T13", -1, Z_, "一年低點附近的急彈", "還原收盤離一年最低 ≤ 10%、T 日漲幅 Z > 1 收紅K；分數＝Z", reb=True,
+      econ="空頭回補和搶反彈推出來的一天行情，基本面沒變；套牢一整年的人逢高就賣。失效：真正落底")
+@E
+def _t13():
+    A = X["G"]["A"]
+    lo = np.fmin(-X["P"].rmax(-A, 250), A)
+    z = X["zs"](X["r1"])
+    return lag(cond(A / lo - 1 <= 0.10, z > 1, X["red"]), z)
+
+
+@idea("T14", -1, Z_, "第二根長紅量縮", "T−1、T 日都漲 ≥ 3%、T 日量 < T−1 日 0.8 倍、收紅K；分數＝兩天漲幅", reb=True,
+      econ="第二天漲靠的是前一天的人惜售，追的人變少；第三天早上沒有新買盤。失效：鎖碼")
+@E
+def _t14():
+    v, r = X["G"]["V"], X["r1"]
+    return lag(cond(X["prev"](r) >= 0.03, r >= 0.03, v < 0.8 * X["prev"](v), X["red"]), r + X["prev"](r))
 
 
 # ------------------------------------------------------------------ 七、盤中（research_dt50_m1.py 算；樣本內 2020-06～2023-12、樣本外 2024 起）
