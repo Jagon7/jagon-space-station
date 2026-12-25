@@ -95,7 +95,7 @@ def resid():
 def is_(k, n):
     """法人 n 日買賣超 ÷ n 日成交量"""
     M = L.insti()
-    return div(rs(M[k], n, "sum", n), rs(M["vol"], n))
+    return div(rs(M[k], n, "sum", n if n < 10 else n - 2), rs(M["vol"], n))   # 長窗容許缺 2 天（少數日子抓不到）
 
 
 @memo
@@ -296,7 +296,7 @@ def s16():
 def s17():
     t = L.insti()["t"]
     q = is_("t", 1)
-    return Sig((q >= .02) & (sh(rs(np.abs(t), 20, "sum", 20)) == 0), q, 20, 1)
+    return Sig((q >= .02) & (sh(rs(np.abs(t), 20, "sum", 18)) == 0), q, 20, 1)
 
 
 @idea("S18", "投信連續大買", "法人", "投信 5 天吃掉 10% 以上成交量，跟著抱 10 天。",
