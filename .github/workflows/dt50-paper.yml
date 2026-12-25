@@ -24,10 +24,12 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      DT50_START: '2026-12-21'
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: claude/project-thread-av6664
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
