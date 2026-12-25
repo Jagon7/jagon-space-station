@@ -28,6 +28,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 平常 3～5 分鐘；12-26 00:33 曾卡在 checkout 28 分鐘，擋住後面所有部署
     outputs:
       skip: ${{ steps.check.outputs.skip }}
       cf: ${{ env.CF }}
@@ -102,6 +103,7 @@ jobs:
     needs: build
     if: needs.build.outputs.skip != 'true' && needs.build.outputs.cf != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
