@@ -208,6 +208,10 @@ def sig_gweak(P, lead=None):
 EX_SEEN: dict = {}   # 每週復盤診斷用：{(交易日, 代號): 有沒有 1 分 K}（exhaust_trades 跑過才有）
 
 
+EX_POOL: dict = {}   # 隨機對照用：{日期: [(代號, 1 分 K)]}＝當天有 1 分 K、開高 < 3% 的全部候選
+EX_TIMES: list = []  # 每筆真實進場的 (日期, 代號, 分鐘)
+
+
 def exhaust_trades():
     """早盤力竭反轉（research_intraday2 ①，不看量、停損昨收 +7.5%、開高 ≥ 3% 不做）；樣本＝intraday_1m 有的股票（熱門股為主，有偏差）"""
     import research_crowd_short as cs
@@ -227,6 +231,8 @@ def exhaust_trades():
                 cand.add((r["n"], r["code"]))
     EX_SEEN.clear()
     EX_SEEN.update({k: False for k in cand})
+    EX_POOL.clear()
+    EX_TIMES.clear()
     out = []
     for d, stocks in ri.load_bars().items():
         for c, s in stocks.items():
@@ -236,12 +242,31 @@ def exhaust_trades():
             m = s["m"]
             if not m or m[min(m)][0] >= 300:
                 continue
+            EX_POOL.setdefault(d, []).append((c, m))
             x = r2.exhaust(m, s["pc"], "none")
             if not x or x[0] >= EX_LAST:
                 continue
             r = r2.short_from(m, x[0], stop_bp=750)
             if r is not None:
                 out.append((d, c, r[0], r[1]))
+                EX_TIMES.append((d, c, x[0]))
+    return out
+
+
+def exhaust_random(pool, times, rnd, same_stock=False):
+    """早盤力竭的隨機對照：同一天、同樣筆數，進場分鐘從真實進場分鐘裡隨機抽（同一套停損、收盤補、成本）
+    same_stock=False：股票從當天全部候選隨機抽（檢查「力竭型態」有沒有用）；True：股票不變、只有時間隨機"""
+    import research_intraday2 as r2
+    ts = [t for *_, t in times]
+    out = []
+    for d, c, _ in times:
+        xs = pool[d]
+        for _k in range(20):   # 抽到已經漲過停損價（+7.5%）的分鐘就重抽
+            c1, m = next(x for x in xs if x[0] == c) if same_stock else rnd.choice(xs)
+            r = r2.short_from(m, rnd.choice(ts), stop_bp=750)
+            if r is not None:
+                out.append((d, c1, r[0], r[1]))
+                break
     return out
 
 

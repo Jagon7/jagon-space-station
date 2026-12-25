@@ -10,6 +10,7 @@
   dtFade15 高當沖比 2015、2016 年（當沖資料已補齊）單獨看
   exdiv   除息黑K：用現行規則（前一天加權跌 ≥ 1% 不做）重跑持有天數、殖利率、停損、個股期、季線、檔數上限、旺季；除權（配股）另外測
   newHigh 創新高動能 13:15 上線版：停損、檔數上限、排除生技、成交值、漲停買不到的處理、和動能輪動合併
+  exhaustRnd 早盤力竭隨機對照 300 次
 輸出 data/research/round7/opt_fill.json。用法（Actions study，要 yahoo_adj）：python scripts/research_opt_fill.py <上面任一個>
 """
 from __future__ import annotations
@@ -537,6 +538,28 @@ def newhigh():
     return out
 
 
+def exhaust_rnd():
+    """早盤力竭隨機對照（bt 門檻只跑 5 次，這裡跑 300 次看分布）"""
+    rows = S.exhaust_trades()
+    pool, times = dict(S.EX_POOL), list(S.EX_TIMES)
+    tr = lambda xs: [{"in": d, "out": d, "ret": r / 100, "hold": 0, "code": c, "stopped": h} for d, c, r, h in xs]  # noqa: E731
+    base = tr(rows)
+    parts = {"全期": lambda d: True, "樣本內": lambda d: d < "2024", "樣本外": lambda d: d >= "2024"}
+    out = {"現行": segs(base, "2024"), "每天候選檔數平均": st.mean(len(v) for v in pool.values()),
+           "有訊號那天的候選檔數平均": st.mean(len(pool[d]) for d in {t[0] for t in times})}
+    for lab, same in (("隨機候選股＋隨機時間", False), ("同一檔股票、只有時間隨機", True)):
+        rs = [tr(S.exhaust_random(pool, times, random.Random(k), same)) for k in range(300)]
+        o = {}
+        for p, f in parts.items():
+            avg = sorted(st.mean(x["ret"] for x in r if f(x["in"])) * 100 for r in rs)
+            real = st.mean(x["ret"] for x in base if f(x["in"])) * 100
+            o[p] = {"真實每筆": real, "隨機平均": st.mean(avg), "p5": avg[15], "p95": avg[284], "最好": avg[-1], "輸給隨機的比例 %": sum(a >= real for a in avg) / 3}
+        sh = sorted(brief(r)["sharpe"] for r in rs[:60])
+        o["夏普（60 次）"] = {"隨機平均": st.mean(sh), "最好": sh[-1]}
+        out[lab] = o
+    return out
+
+
 def rnd4(o):
     if isinstance(o, dict):
         return {str(k): rnd4(v) for k, v in o.items()}
@@ -547,7 +570,7 @@ def rnd4(o):
 
 def main():
     fns = {"g85": g85, "dtFade": dtfade, "luLock": lulock, "exhaust": exhaust, "theme": theme, "bottom": bottom,
-           "dtFade15": dtfade15, "exdiv": exdiv, "newHigh": newhigh}
+           "dtFade15": dtfade15, "exhaustRnd": exhaust_rnd, "exdiv": exdiv, "newHigh": newhigh}
     for k in sys.argv[1:] or fns:
         r = rnd4(fns[k]())
         res = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
