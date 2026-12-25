@@ -433,8 +433,9 @@ def _fetch_mi_index_rows() -> list[list]:
     回傳 tables[0]：['指數','收盤指數','漲跌(+/-)','漲跌點數','漲跌百分比(%)','特殊處理註記']
     """
     data = None
+    # 2026-12-25：休市日晚上重跑時不帶日期會查「今天」→ 空的，大盤漲跌變 0、族群強弱不見；明確指定最近一個交易日
     for i in range(3):   # 證交所偶爾對 GitHub 的機器連線失敗，多試幾次
-        data = fetch("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALL")
+        data = fetch(f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALL&date={TODAY.strftime('%Y%m%d')}")
         if data and data.get("tables"):
             break
         time.sleep(10 * (i + 1))
@@ -487,6 +488,14 @@ def fetch_market_summary(limit_up_count: int, sector_count: int) -> dict:
     log("抓取大盤統計...")
     limit_up_total = limit_up_count
     taiex_change   = _fetch_taiex_change()
+    if not taiex_change:   # 0.0＝沒抓到：同一個交易日已經有值就保留，不要蓋成 0
+        try:
+            prev = json.loads((JSS_DATA_DIR / "market-summary.json").read_text(encoding="utf-8"))
+            if prev.get("date") == TODAY_AD and prev.get("taiexChange"):
+                log(f"加權漲跌沒抓到，保留先前的 {prev['taiexChange']}%")
+                taiex_change = prev["taiexChange"]
+        except (OSError, ValueError):
+            pass
     mood           = "中性"
 
     # 氣氛判斷用純股票漲停家數（與清單一致）
@@ -559,7 +568,9 @@ def _fetch_twse_notice() -> list[dict]:
 # ── 注意股：上櫃 (TPEx) ──────────────────────────────────────
 def _fetch_tpex_notice() -> list[dict]:
     # fields: ['編號','證券代號','證券名稱','累計','注意交易資訊','公告日期','收盤價','本益比','link']
-    data = fetch_post("https://www.tpex.org.tw/www/zh-tw/bulletin/attention")
+    # 不帶日期預設查「今天」，休市日或隔天凌晨重跑會少掉最近交易日的注意股；明確指定最近一個交易日
+    d = TODAY.strftime("%Y/%m/%d")
+    data = fetch_post("https://www.tpex.org.tw/www/zh-tw/bulletin/attention", {"startDate": d, "endDate": d, "response": "json"})
     if not data:
         return []
     rows = data.get("tables", [{}])[0].get("data", [])
