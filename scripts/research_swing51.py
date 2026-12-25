@@ -231,6 +231,108 @@ def layers(ids: list):
     p.write_text(json.dumps({**old, **out}, ensure_ascii=False), encoding="utf-8")
 
 
+def legs(o):
+    return [o.long, o.short] if isinstance(o, LS) else [o]
+
+
+def attack(ids: list):
+    """攻破第 2 步（只用樣本內）：晚一天、成本加倍、只做大型、抱長抱短、季線上下、拿掉最好 5%、同訊號隨機挑、隨機選股；再看彼此和第一輪留下的是不是同一件事 → attack.json"""
+    import research_swing50_ideas as X
+    import research_swing50_rebuild as B
+    from research_swing51_rebuild import RB
+    L.load(L.IS_END)
+    G = L.G
+    by = {i.id: (i.name, i.fn, i.start) for i in Y.ALL + RB}
+    for c in B.CANDS:
+        if c.id in ("sw_month_start", "sw_slow_climb"):
+            by[c.id] = (c.name, lambda c=c: c.fn(**{k: v for k, v in c.params.items() if k != "N"}), c.start)
+    up = np.nan_to_num(G["TW"] > X.tw_ma(60)).astype(bool)[:, None]
+    out, ser = {}, {}
+    for i in list(ids) + ["sw_month_start", "sw_slow_climb"]:
+        nm, fn, st = by[i]
+        o = fn()
+        r = daily(o, st)
+        ser[i] = np.where(r["act"], r["net"], np.nan)
+        x = {"原版": ev(o, st, raw=r), "成本加倍": ev(o, st, cost_mult=2.0)}
+        keep = [(s.S.copy(), s.H, s.lag) for s in legs(o)]
+
+        def back():
+            for s, (a, h, g_) in zip(legs(o), keep):
+                s.S, s.H, s.lag = a, h, g_
+        for s in legs(o):
+            s.S = L.shb(s.S, 1)
+        x["晚一天"] = ev(o, st)
+        for k, m in (("成交≥2億", G["val20"] >= 2e8), ("季線上", up), ("季線下", ~up)):
+            back()
+            for s in legs(o):
+                s.S = s.S & m
+            x[k] = ev(o, st)
+        for q in (.5, 1.5, 2):
+            back()
+            for s in legs(o):
+                s.H = max(3, int(s.H * q))
+            x[f"抱{q}倍"] = ev(o, st)
+        back()
+        base = run(o, st)
+        rs_ = np.sort([t["ret"] for t in base.trades])
+        k5 = max(1, len(rs_) // 20)
+        lk = [slot(o, st, rnd=q) for q in range(10)]
+
+        def perm(q):
+            return LS(L.permuted(o.long, q), L.permuted(o.short, q)) if isinstance(o, LS) else L.permuted(o, q)
+        pm = [slot(perm(q), st)["sharpe"] for q in range(5)]
+        x["格子"] = {"原版": slot(o, st), "拿掉最好5%每筆": float(rs_[:-k5].mean() * 100), "中位每筆": float(np.median(rs_) * 100), "同訊號隨機夏普中位": float(np.median([q["sharpe"] for q in lk])),
+                   "隨機DD中位": float(np.median([q["mdd"] for q in lk])), "隨機選股夏普": [round(q, 2) for q in pm]}
+        out[i] = x
+        g = lambda v: f"{f(v.get('net'), 1)}/{f(v.get('t'), 1)}"  # noqa: E731
+        print(i, nm, "｜".join(f"{k} {g(v)}" for k, v in x.items() if k != "格子"), flush=True)
+        q = x["格子"]
+        print("    格子 夏普", f(q["原版"]["sharpe"]), "隨機挑中位", f(q["同訊號隨機夏普中位"]), "隨機選股", q["隨機選股夏普"], "去最好5%每筆", f(q["拿掉最好5%每筆"]), "中位每筆", f(q["中位每筆"]), "隨機DD", f(q["隨機DD中位"], 0), flush=True)
+    ks = list(ser)
+    print("淨超額日相關\n" + " " * 15 + " ".join(f"{b[:6]:>6s}" for b in ks))
+    out["corr"] = {}
+    for a in ks:
+        out["corr"][a] = {}
+        for b in ks:
+            ok = np.isfinite(ser[a]) & np.isfinite(ser[b])
+            out["corr"][a][b] = float(np.corrcoef(ser[a][ok], ser[b][ok])[0, 1]) if ok.sum() > 100 else None
+        print(f"{a:15s}" + " ".join(f"{f(v):>6s}" for v in out["corr"][a].values()), flush=True)
+    (OUT / "attack.json").write_text(json.dumps(out, ensure_ascii=False, default=float), encoding="utf-8")
+
+
+def ablate():
+    """攻破第 3 步（只用樣本內）：每次拿掉一個條件，每日淨超額差多少（t 是差額的 t）→ 條件是核心還是裝飾"""
+    import research_swing51_rebuild as R
+    L.load(L.IS_END)
+    big = 9.0
+    T = {
+        "V01 低應計": (R.lowaccr, {"不看應計": {"q": 0}, "不看營收": {"s": -1}, "不看一年高": {"nh": 0}}),
+        "V02 現金牛": (R.cashrev, {"不看現金": {"q": 0}, "不看營收": {"s": -1}, "不看一年高": {"nh": 0}}),
+        "V04 高殖利率": (R.yieldrev, {"不看殖利率": {"y": -1}, "不看現金覆蓋": {"c": -big}, "不看營收": {"s": -1}, "不看一年高": {"nh": 0}}),
+        "V05 平靜": (R.calm, {"不看波動": {"v": 1}, "不看漲幅": {"r": -1}, "不看營收": {"s": -1}}),
+        "V06 產業": (R.indlead, {"不看產業": {"k": 99}, "不看營收": {"s": -1}, "不看一年高": {"nh": 0}, "不看現金": {"a": -1}}),
+        "V07 外資": (R.foreign, {"不看營收": {"s": -1}, "不看一年高": {"nh": 0}}),
+        "V08 先漲": (R.early, {"不看先漲": {"r": -1}, "不看營收": {"s": -1}, "不看現金": {"c": -1}, "不看本益比": {"e": -1}}),
+        "V09 突破": (R.box, {"不看窄幅": {"w": 1}, "不看營收": {"s": -1}, "不看本益比": {"e": -1}}),
+        "V10 沒人空": (R.noshort, {"不看投信": {"tq": -1}, "不看借券": {"m": 1}, "不看一年高": {"nh": 0}}),
+        "V11 回補": (R.agm, {"不看融券": {"q": 0}, "不看漲跌": {"r": -1}}),
+        "V12 假獲利": (R.junk, {"最差兩成": {"q": .2}, "只做5億以上": {"liq": 5e8}}),
+    }
+    out = {}
+    for nm, (fn, ctl) in T.items():
+        r = daily(fn(), "2014-05-01")
+        a = np.where(r["act"], r["net"], np.nan)
+        ds = np.array(L.G["days"]) >= "2014-05-01"
+        g = lambda v: f"{f(np.nanmean(v[ds]) * 24500, 1)}%/t{f(L.tstat(v[ds]), 1)}"  # noqa: E731
+        out[nm] = {"原版": g(a)}
+        for k, kw in ctl.items():
+            q = daily(fn(**kw), "2014-05-01")
+            b = np.where(q["act"], q["net"], np.nan)
+            out[nm][k] = f"{g(b)}（原版多 {g(a - b)}）"
+        print(nm, out[nm], flush=True)
+    (OUT / "ablate.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def M_X():
     import research_swing50_ideas as X
     return [X]
@@ -243,6 +345,10 @@ if __name__ == "__main__":
         screen([i for i in Y.ALL if not only or i.id in only], "is" if not only else "is_test")
     if cmd == "layers":
         layers(sys.argv[2:])
+    if cmd == "attack":
+        attack(sys.argv[2:])
+    if cmd == "ablate":
+        ablate()
     if cmd == "look":
         look()
     if cmd == "rb":
