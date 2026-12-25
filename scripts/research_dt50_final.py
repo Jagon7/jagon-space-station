@@ -5,6 +5,9 @@
                只算「那一天的訊號全部查過 1 分 K」的日子（既有 1 分 K 偏爆量股，缺漏的日子整天不算，才不會偏）
   oos 代號…    Actions：樣本外（2020 起）只看一次；代號要先在 gate.md 定案
   sop 代號…    Actions：八步驗證＋優化點＋十輪攻防 → docs/research/dt50_<代號>.md、registry
+  mkt 代號…    Actions：m1 看到的共同修正（T 日加權漲 ≥ 1% 不做等）拿回日線口徑的樣本內外各驗一次
+  combo        本機：彼此相關、和股性黑K的相關、合起來的效果 → combo.json
+  figs         畫 09:05 版的圖、逐筆 csv（sop 會先跑）
 成本：當沖來回 0.23%＋滑價 0.10%＝0.33%；停損昨收 +7.5%；每天前 10 檔、每檔 1/10 本金、不複利
 """
 from __future__ import annotations
@@ -338,6 +341,119 @@ def m1_table(x):
                       f"| 可用天數 | {q['可用天數／全部'][0]}／{q['可用天數／全部'][1]} 天（只算訊號全部有 1 分 K 的日子） |"])
 
 
+def mkt(only):
+    from bt import Result
+    from bt.validate import metrics
+    Q.setup()
+    tw, G, out = I.X["mkt"], Q.G, {}
+    val = Q.N.prev(G["VAL"])
+    F = {"原版": lambda t, j: True, "T 日加權漲 < 1%": lambda t, j: tw[t - 1] < .01, "T 日加權收跌": lambda t, j: tw[t - 1] < 0, "成交 ≥ 3 億": lambda t, j: val[t, j] >= 3e8}
+    for k in only:
+        r = run(k)
+        for lab, f in F.items():
+            p, tr = dict.fromkeys(r.pnl, 0.0), []
+            for x in r.trades:
+                if f(*x["_"]):
+                    p[x["in"]] += x["ret"] / TOP
+                    tr.append(x)
+            q = Result(pnl=p, capital=1.0, trades=tr)
+            for nm, a, z in (("樣本內", None, Q.IS_END), ("樣本外", "2020-01-01", None)):
+                m = metrics(q, a, z)
+                out.setdefault(k, {}).setdefault(lab, {})[nm] = [m["sharpe"], m["trades"]["avg"], m["perYearPct"], m["mdd"]]
+        print(k, {a: {b: [round(v, 2) for v in w] for b, w in x.items()} for a, x in out[k].items()}, flush=True)
+    (OUTD / "mkt.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+
+
+def combo(_=()):
+    import pandas as pd
+    B = sources()
+    res = json.loads((OUTD / "m1.json").read_text(encoding="utf-8"))
+    d = json.loads(gzip.decompress((OUTD / "m1_daily.json.gz").read_bytes()))
+    tr = json.loads(gzip.decompress((OUTD / "m1_trades.json.gz").read_bytes()))
+    s = [r for r in json.loads(gzip.decompress((B.OUTD / "signals.json.gz").read_bytes()))["A"] if r[0] >= "2020-06-01"]
+    s = [r[:9] + [None, None, r[9], None, r[11], r[12], ""] for r in s]
+    days = sorted(set().union(*d.values()))
+    R, use = load({"A": s}, days)
+    p = dict.fromkeys(use["A"], 0.0)
+    for z in trades(B, R["A"]):
+        p[z[0]] = p.get(z[0], 0) + z[1] / TOP
+    d["股性黑K"], tr["股性黑K"] = p, [[r[0], r[1]] for r in s]
+    df = pd.DataFrame(d).sort_index()
+    sh = lambda v: float(v.mean() / v.std(ddof=1) * 245 ** .5)  # noqa: E731
+    dd = lambda v: float((v.cumsum() - v.cumsum().cummax().clip(lower=0)).min() * 100)  # noqa: E731
+    c, z = df.corr(), df.fillna(0)
+    K = [k for k in d if k != "股性黑K" and res[k]["正式：09:05 空、收盤補"]["sharpe"] >= .8]
+    S = {k: {(a[0], a[1]) for a in tr[k]} for k in tr}
+    X = {"corr": c.round(3).to_dict(), "solo": {k: [sh(df[k].dropna()), dd(df[k].dropna())] for k in df}, "keep": K,
+         "加進股性黑K（各半）": {k: [sh(z[[k, "股性黑K"]].mean(axis=1)), dd(z[[k, "股性黑K"]].mean(axis=1))] for k in K},
+         "全部平均": [sh(z[K].mean(axis=1)), dd(z[K].mean(axis=1)), float(z[K].mean(axis=1).mean() * 24500)], "全部＋股性黑K平均": [sh(z[K + ["股性黑K"]].mean(axis=1)), dd(z[K + ["股性黑K"]].mean(axis=1))],
+         "同一檔重疊%": {a: {b: round(100 * len(S[a] & S[b]) / max(1, len(S[a])), 1) for b in S if b != a} for a in S}}
+    print(c.round(2).to_string(), "\n", json.dumps({a: b for a, b in X.items() if a not in ("corr", "同一檔重疊%")}, ensure_ascii=False, indent=0))
+    (OUTD / "combo.json").write_text(json.dumps(X, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+
+
+def figs(_=()):
+    import csv
+    import datetime as dt
+    from bt import report
+    res = json.loads((OUTD / "m1.json").read_text(encoding="utf-8"))
+    d, tr = (json.loads(gzip.decompress((OUTD / f).read_bytes())) for f in ("m1_daily.json.gz", "m1_trades.json.gz"))
+    names, rd = report._names(), ROOT / "data" / "research" / "reports"
+    for k, rows in tr.items():
+        with open(rd / f"{sid(k)}_0905_trades.csv", "w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["日期", "代號", "名稱", "方向", "昨收", "進場", "報酬%（扣 0.33%）", "出場"])
+            w.writerows([r[0], r[1], names.get(r[1], ""), "空", r[2], "09:05", r[3], "停損 昨收+7.5%" if r[4] else "收盤回補"] for r in rows)
+    plt = report.plt_setup()
+    if plt is None:
+        return
+    img, ink, blue, red = report.DOCS / "img", "#52514e", "#2a78d6", "#e34948"
+    cum = {k: ([dt.date.fromisoformat(q) for q in sorted(v)], np.cumsum([v[q] for q in sorted(v)]) * 100) for k, v in d.items()}
+    nm = lambda k: I.IDEAS[k]["name"].replace("（重建）", "")  # noqa: E731
+
+    def tidy(a):
+        a.grid(axis="y", color="#e1e0d9", lw=.8)
+        a.set_axisbelow(True)
+        for q in ("top", "right", "left"):
+            a.spines[q].set_visible(False)
+        a.tick_params(colors=ink, length=0)
+    for k, (x, c) in cum.items():
+        n = {}
+        for r in tr[k]:
+            n[r[0]] = n.get(r[0], 0) + 1
+        c2 = c - np.cumsum([n.get(q.isoformat(), 0) * .001 / TOP for q in x]) * 100
+        F, ax = plt.subplots(3, 1, figsize=(10, 9.5), gridspec_kw={"height_ratios": [3, 1.4, 1.6]})
+        ax[0].plot(x, c, color=blue, lw=2, label="已扣成本 0.23%＋滑價 0.10%")
+        ax[0].plot(x, c2, color=ink, lw=1.2, ls="--", label="每筆再多付 0.10% 滑價")
+        ax[0].legend(frameon=False, loc="upper left")
+        ax[0].set_title(f"{nm(k)}：09:05 放空、收盤回補，累積損益（佔本金 %，不複利）", loc="left")
+        ax[1].fill_between(x, c - np.maximum.accumulate(np.maximum(c, 0)), 0, color=red, alpha=.35, lw=0)
+        ax[1].set_title(f"回撤（最大 {res[k]['正式：09:05 空、收盤補']['mdd']:.0f}%）", loc="left")
+        y = res[k]["正式：09:05 空、收盤補"]["yearly"]
+        b = ax[2].bar(list(y), list(y.values()), width=.55, color=[blue if v >= 0 else red for v in y.values()])
+        ax[2].bar_label(b, [f"{v:+.0f}%" for v in y.values()], fontsize=9, color=ink, padding=2)
+        ax[2].axhline(0, color="#c3c2b7", lw=1)
+        ax[2].margins(y=.2)
+        ax[2].set_title(f"逐年損益（佔本金 %；2020 從 6 月起、2026 到 {x[-1]:%m-%d}）", loc="left")
+        for a in ax:
+            tidy(a)
+        F.tight_layout()
+        F.savefig(img / f"{sid(k)}_0905.png", dpi=110)
+        plt.close(F)
+    ks = sorted(cum, key=lambda k: -res[k]["正式：09:05 空、收盤補"]["sharpe"])
+    F, ax = plt.subplots(-(-len(ks) // 3), 3, figsize=(13, 2.9 * -(-len(ks) // 3)), sharey=True, sharex=True, squeeze=False)
+    for a, k in zip(ax.flat, ks):
+        b = res[k]["正式：09:05 空、收盤補"]
+        a.plot(*cum[k], color=blue, lw=1.6)
+        a.set_title(f"{nm(k)}\n夏普 {b['sharpe']:.2f}、每筆 {b['avg']:+.2f}%、回撤 {b['mdd']:.0f}%", loc="left", fontsize=10)
+        tidy(a)
+    for a in list(ax.flat)[len(ks):]:
+        a.set_visible(False)
+    F.suptitle("09:05 放空、收盤回補：累積損益（佔本金 %，不複利，已扣 0.33%），2020-06 起", x=.01, ha="left")
+    F.tight_layout()
+    F.savefig(img / "dt50_overview.png", dpi=110)
+
+
 def sop(only):
     global T
     from bt import report, run_pipeline
@@ -368,8 +484,8 @@ def sop(only):
 
 if __name__ == "__main__":
     c, *a = sys.argv[1:]
-    if c != "m1":
+    if c not in ("m1", "combo"):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import research_dt50 as Q
         import research_dt50_ideas as I
-    {"m1": m1, "oos": oos, "sop": sop}[c](a)
+    {"m1": m1, "oos": oos, "sop": sop, "mkt": mkt, "combo": combo, "figs": figs}[c](a)
