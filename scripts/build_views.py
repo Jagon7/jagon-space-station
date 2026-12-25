@@ -325,6 +325,81 @@ def build_flow_validation():
     (ROOT / "public" / "data" / "flow-validation.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+def _md_table(lines, start_pred):
+    """md 檔裡第一個符合 start_pred(表頭) 的表格 → (表頭, 列[])"""
+    rows, head = [], None
+    for ln in lines:
+        if head is None:
+            if ln.startswith("|") and start_pred(ln):
+                head = [c.strip() for c in ln.strip().strip("|").split("|")]
+            continue
+        if not ln.startswith("|"):
+            break
+        c = [x.strip() for x in ln.strip().strip("|").split("|")]
+        if set("".join(c)) <= set("-: "):
+            continue
+        rows.append(c)
+    return head, rows
+
+
+def build_research_projects():
+    """專題研究（大規模發想）→ public/data/research_projects.json，給「每日研究」頁用和每日研究同一種表格顯示。
+    數字、判定照抄研究報告（docs/research/dt50.md、swing50.md、sw_ovndip.md），不重算；2026-12-25 使用者要求「把發想的策略都按照每日研究的格式放上去」"""
+    import re as _re
+    rd = ROOT / "docs" / "research"
+    link = _re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
+    plain = lambda t: _re.sub(r"\*\*|`", "", link.sub(lambda m: m.group(1), t)).strip()  # noqa: E731
+    def concl(lines):
+        for ln in lines:
+            if ln.startswith("**") and len(ln) > 20:
+                return plain(ln)
+        return ""
+    out = []
+    f = rd / "dt50.md"
+    if f.exists():
+        L = f.read_text(encoding="utf-8").splitlines()
+        _, rows = _md_table(L, lambda h: "策略" in h and "建議" in h)
+        items = []
+        for c in rows:
+            if len(c) < 7:
+                continue
+            m = link.search(c[0])
+            sh = _re.sub(r"（([^／]+)／([^）]+)）", r"（2023 前 \1／2024 起 \2）", c[2])
+            items.append({"kind": "當沖（放空）", "idea": plain(c[0]), "verdict": plain(c[1]),
+                          "summary": f"09:05 放空、收盤回補（2020-06 起）：夏普 {sh}・每筆／勝率 {c[3]}・回撤 {c[4]}・每年 {c[5]}・平均每天 {c[6]}",
+                          "doc": f"docs/research/{m.group(2)}" if m else "docs/research/dt50.md"})
+        out.append({"date": "2026-12-25", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/dt50.md", "concl": concl(L), "status": "沒有追蹤", "items": items})
+    f = rd / "swing50.md"
+    if f.exists():
+        L = f.read_text(encoding="utf-8").splitlines()
+        head, rows = _md_table(L, lambda h: h.startswith("| 項目"))
+        R = {r[0]: r for r in rows}
+        items = []
+        for j, name in enumerate(head[1:] if head else [], start=1):
+            g = lambda k: (R.get(k) or [""] * (j + 1))[j] if len(R.get(k) or []) > j else "—"  # noqa: E731
+            m = link.search(g("完整報告（SOP、10 個以上優化點、十輪攻防、圖、明細）"))
+            items.append({"kind": "波段", "idea": name, "verdict": g("判定"),
+                          "summary": f"夏普 {g('夏普（全期）')}（樣本內／外 {g('夏普：樣本內／樣本外')}）・每筆 {g('平均損益率（每筆，扣成本）')}・勝率 {g('勝率')}・回撤 {g('DD（全期）')}・年化 {g('年化報酬')}・平均抱 {g('預計持倉天數（平均）')}・停損：{g('停損機制')}",
+                          "doc": f"docs/research/{m.group(2)}" if m else "docs/research/swing50.md"})
+        out.append({"date": "2026-12-25", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/swing50.md", "concl": concl(L), "status": "沒有追蹤", "items": items})
+    f = rd / "sw_ovndip.md"
+    if f.exists():
+        L = f.read_text(encoding="utf-8").splitlines()
+        _, rows = _md_table(L, lambda h: h.startswith("| 項目"))
+        R = {r[0]: r[1] for r in rows if len(r) >= 2}
+        human = next((plain(x).split("：", 1)[1].split("。")[0] for x in L if x.startswith("**人工判定")), "")
+        mech = next((plain(x) for x in L if x.startswith("**判定")), "")
+        items = [{"kind": "隔日沖", "idea": plain(L[0].lstrip("# ")), "verdict": f"{human}（機械門檻{mech.replace('判定：', '')}）" if human else mech,
+                  "summary": f"夏普 {R.get('夏普（年化 √245）', '—')}・每筆／勝率 {R.get('平均損益率（每筆，扣成本）／勝率', '—')}・回撤 {R.get('最大回撤／最長回撤', '—')}・年化 {R.get('年化報酬', '—')}・逐年 {R.get('逐年報酬', '—')}",
+                  "doc": "docs/research/sw_ovndip.md"}]
+        out.append({"date": "2026-12-25", "title": "隔日沖＋恐慌當沖：" + plain(L[0].lstrip("# ")), "doc": "docs/research/sw_ovndip.md",
+                    # 使用者 2026-12-25 決定紙上追蹤（研究 PR 648）：12-28 起只記錄，不推播、不下單
+                    "status": "紙上追蹤（2026-12-28 起只記錄，不推播、不下單）",
+                    "concl": "".join(plain(x.lstrip("- ")) for x in L if x.startswith("- 能賺") or x.startswith("- 當沖那一半")), "items": items})
+    (ROOT / "public" / "data" / "research_projects.json").write_text(json.dumps({"projects": out}, ensure_ascii=False), encoding="utf-8")
+    print(f"專題研究：{len(out)} 份、{sum(len(x['items']) for x in out)} 個策略 → public/data/research_projects.json")
+
+
 def build_ideas_index():
     """每日研究（研究每天凌晨的想法與現象掃描）：先跑研究的 research_ideas_index.py 重建 data/research/ideas/index.json，
     再原樣複製到 public/data/ideas_index.json（判定字串照研究寫的顯示，不重算；2026-12-19 使用者要求上網頁）。跑失敗就用既有的 index.json"""
@@ -394,5 +469,6 @@ if __name__ == "__main__":
     build_broker_hist.build(DATA_DIR, ROOT / "public" / "data")
     build_preopen_journal()
     build_ideas_index()
+    build_research_projects()
     build_dual_momentum.build(DATA_DIR, ROOT / "public" / "data")
     build_home.build(DATA_DIR, ROOT / "public" / "data")

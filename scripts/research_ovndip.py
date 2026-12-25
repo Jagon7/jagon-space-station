@@ -325,7 +325,7 @@ def premium(gwin=20):
         return {k: np.nan if v is None else v for k, v in json.loads(f.read_text(encoding="utf-8")).items()}
     A = load_all()
     d, T = A["t"], len(A["days"])
-    ov = nxt(A) - 1
+    ov = A["no"] - 1                                  # 只用開盤價；nxt() 開盤跌停時會用到當天收盤，盤中還不知道
     h = ~A["disp"] & (A["p_pct20"] >= 0.8) & (A["c"] < A["lu"]) & np.isfinite(ov)
     n = np.bincount(d[h], minlength=T)
     v = pd.Series(np.where(n > 0, np.bincount(d[h], ov[h], T) / np.maximum(n, 1), np.nan))
