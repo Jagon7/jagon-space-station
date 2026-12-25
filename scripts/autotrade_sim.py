@@ -68,6 +68,8 @@ class SimBroker:
         import shioaji as sj
         self.sj = sj
         self.api = sj.Shioaji(simulation=True)   # 只准 True
+        self._feeds: dict[str, list] = {}
+        self._tk: dict[str, tuple] = {}
         self.api.login(api_key=key, secret_key=sec)
         for _ in range(120):   # 等商品檔下載
             try:
@@ -93,7 +95,7 @@ class SimBroker:
         """{code: {last, open, high, bid, ask}}"""
         cons = [self.api.Contracts.Stocks[c] for c in codes]
         return {s.code: {"last": float(s.close or 0), "open": float(s.open or 0), "high": float(s.high or 0), "bid": float(s.buy_price or 0), "ask": float(s.sell_price or 0)}
-                for s in (self.api.snapshots([c for c in cons if c is not None]) if codes else [])}
+                for s in (self.api.snapshots([c for c in cons if c is not None]) if codes else []) if s.close}   # 流量用完會回空值，不是報錯
 
     def send(self, action, code, price, qty, tag):
         sj = self.sj
@@ -105,16 +107,41 @@ class SimBroker:
         except (sj.OrderOutcomeUnknownError, sj.ShioajiTimeoutError, sj.ShioajiConnectionError, TimeoutError) as e:
             raise Unknown(type(e).__name__) from e
 
-    def ticks(self, codes, feed):
-        """訂閱逐筆成交 → feed(代號, 時間, 成交價)；試撮、零股不算"""
+    def ticks(self, codes, feed=None):
+        """訂閱逐筆成交（不算行情流量）；記現價和訂閱後最高價給停損用，有 feed 就再轉給 feed(代號, 時間, 成交價)；試撮、零股不算"""
         sj = self.sj
-
-        def cb(_exchange, t):
-            if not getattr(t, "simtrade", False) and not getattr(t, "intraday_odd", False):
-                feed(t.code, t.datetime, float(t.close or 0))
-        self.api.set_on_tick_stk_v1_callback(cb)
+        if not self._feeds:
+            self.api.set_on_tick_stk_v1_callback(self._on_tick)
         for c in codes:
-            self.api.subscribe(self.api.Contracts.Stocks[c], quote_type=sj.QuoteType.Tick, version=sj.QuoteVersion.v1)
+            new = c not in self._feeds
+            L = self._feeds.setdefault(c, [])
+            if feed:
+                L.append(feed)
+            if new:
+                try:
+                    self.api.subscribe(self.api.Contracts.Stocks[c], quote_type=sj.QuoteType.Tick, version=sj.QuoteVersion.v1)
+                except Exception:
+                    del self._feeds[c]
+                    raise
+
+    def _on_tick(self, _exchange, t):
+        px = float(t.close or 0)
+        if not px or getattr(t, "simtrade", False) or getattr(t, "intraday_odd", False):
+            return
+        self._tk[t.code] = (px, max(px, self._tk.get(t.code, (0, 0))[1]))
+        for f in self._feeds.get(t.code, ()):
+            f(t.code, t.datetime, px)
+
+    def tick(self, code):
+        """(逐筆現價, 訂閱後最高價)；還沒有成交 → None"""
+        return self._tk.get(code)
+
+    def left_mb(self):
+        """今天剩下的行情流量 MB；查不到 → None"""
+        try:
+            return self.api.usage().remaining_bytes / 1e6
+        except Exception:  # noqa: BLE001
+            return None
 
     def _trades(self):
         return self.api.list_trades()
@@ -142,7 +169,8 @@ class Engine:
         self.o: list[dict] = []
         self.alerted: set = set()
         self.synced: datetime | None = None
-        self.q_ok: datetime | None = None
+        self.q_ok: dict[str, datetime] = {}      # 代號 → 最後一次拿到快照
+        self.watched: set = set()                # 已訂閱逐筆的代號
 
     # ---------------- 由委託回報推算
     def legs(self, key, side):
@@ -223,16 +251,38 @@ class Engine:
                 key = STRATS[strat][0] + code
                 self.pos.setdefault(key, {"name": x.get("name", ""), "stop": x["stop"], "try": 0, "until": x.get("until"), "floor": x.get("floor", 0)})
         live = [k for k in self.pos if self._needs_quote(k, hm)]
+        for c in {k[1:] for k in live} - self.watched:   # 停損同時用逐筆盯：快照拿不到時還有一份
+            try:
+                self.b.ticks([c])
+                self.watched.add(c)
+            except Exception as e:  # noqa: BLE001  下一輪再訂閱
+                log(f"{c} 逐筆訂閱失敗 {type(e).__name__}")
         try:
             q = self.b.quotes(sorted({k[1:] for k in live})) if live else {}
-            self.q_ok = now
         except Exception as e:  # noqa: BLE001
+            log(f"快照失敗 {type(e).__name__}")
             q = {}
-            if self.q_ok is None or (now - self.q_ok).total_seconds() > 60:
-                self.once(("quote", hm), f"超過 1 分鐘拿不到行情（{type(e).__name__}），停損沒有在盯")
+        self._quote_alert(now, live, q)
         order = list(STRATS)
         for key in sorted(self.pos, key=lambda k: order.index(BY_LETTER[k[0]])):
             self._one(now, hm, key, q.get(key[1:]))
+
+    def _quote_alert(self, now, live, q):
+        """快照報錯或回空值（流量用完）滿 1 分鐘 → 發警告；同樣的情況每小時最多一次"""
+        for k in live:
+            if k[1:] in q:
+                self.q_ok[k[1:]] = now
+            else:
+                self.q_ok.setdefault(k[1:], now)
+        bad = {k[1:] for k in live if (now - self.q_ok[k[1:]]).total_seconds() >= 60}
+        held = {k[1:] for k in live if self.qty(k)[0] > self.qty(k)[1]} & bad
+        blind = sorted(c for c in held if not self.b.tick(c))
+        if blind:
+            self.once(("blind", tuple(blind), now.hour), f"超過 1 分鐘拿不到快照、逐筆也沒有成交，停損沒有在盯：{'、'.join(blind)}；請自己看價格")
+        if held - set(blind):
+            self.once(("quote", now.hour), f"超過 1 分鐘拿不到快照（可能行情流量用完），{len(held) - len(blind)} 檔停損改用逐筆成交價盯")
+        if bad - held:
+            self.once(("noentry", now.hour), "超過 1 分鐘拿不到快照，還沒進場的不進場")
 
     def _until(self, key):
         return self.pos[key].get("until") or STRATS[BY_LETTER[key[0]]][3]
@@ -253,8 +303,10 @@ class Engine:
     def _one(self, now, hm, key, q):
         p, code = self.pos[key], key[1:]
         short, cov, e_live, x_live = self.qty(key)
-        if q and short > cov and not p.get("exit") and p.get("stop") and (q["last"] >= p["stop"] - 1e-6 or (q["high"] >= p["stop"] - 1e-6 and q["high"] > p.get("high0", 0))):
-            p["exit"] = "停損"
+        if short > cov and not p.get("exit") and p.get("stop"):
+            tk, line = self.b.tick(code), p["stop"] - 1e-6
+            if (tk and tk[1] >= line) or (q and (q["last"] >= line or (q["high"] >= line and q["high"] > p.get("high0", 0)))):
+                p["exit"] = "停損"
         if hm >= EXIT_AT and short > cov and not p.get("exit"):
             p["exit"] = "13:20 回補"
         if p.get("busy"):
@@ -290,8 +342,9 @@ class Engine:
             p["skip"] = "不能先賣後買（永豐商品檔）"
             return
         if not q or not q["bid"]:
+            p["wait_why"] = "拿不到買價，不進場"
             return    # 還沒有買價，下一輪再看
-        if max(q["last"], q["high"]) >= p["stop"] - 1e-6:
+        if max(q["last"], q["high"], (self.b.tick(code) or (0, 0))[1]) >= p["stop"] - 1e-6:
             p["skip"] = "進場前已碰停損價" if not short else "碰停損價，剩下的不追"
             return
         px = max(q["bid"], i[3])
@@ -368,12 +421,16 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
             alert(f"散戶擁擠力竭訂閱逐筆失敗（{type(e).__name__}），今天不跑")
             ex = None
     seen: dict = {}
+    noopen: list = []
 
     def f(now):
         naive, hm = now.replace(tzinfo=None), (now.hour, now.minute)
         if (8, 50) <= hm <= (9, 25):
             for z in (b, w):
                 z.check(naive)
+                if z.pushed and z.codes() and not z.open and z not in noopen:
+                    noopen.append(z)
+                    alert(f"{'、'.join(z.c)}：判斷時拿不到開盤價（快照沒資料，可能行情流量用完），今天不進場".replace("blackbody", "股性黑K").replace("gWeak", "空族群弱勢"))
                 for (k, c), g in z.go.items():
                     seen[(k, c)] = {"name": z.c[k][c]["name"], "stop": g["stop"]}
         f.reserve = {c: g["open"] for (_, c), g in w.go.items()} if w.pushed else {c: x["close"] for c, x in w.c["gWeak"].items() if not x.get("block")}
@@ -430,11 +487,15 @@ def main():
         return
     b = SimBroker()
     log("模擬環境登入成功、商品檔已載入")
+    mb = b.left_mb()
+    log("剩餘行情流量", "不知道" if mb is None else f"{mb:.0f} MB")
     if cmd == "check":
         log("委託回報可讀，今天模擬委託", len(b.orders()), "筆；沒有送單")
-        b.ticks(["2330"], lambda *x: None)
+        b.ticks(["2330"])
         log("逐筆訂閱、快照可用：2330 可先賣後買", b.info("2330")[0], "快照", len(b.quotes(["2330"])), "檔")
         return
+    if mb is not None and mb < 100:
+        telegram(f"行情流量只剩 {mb:.0f} MB，盤中快照可能會斷")
     eng = Engine(b, n, d, make_signals(today, b, telegram), telegram, halt=os.environ.get("AUTOTRADE_HALT", "") == "1")
     while (now := datetime.now(TPE)).hour * 60 + now.minute < END_AT[0] * 60 + END_AT[1]:
         if (now.hour, now.minute) >= (8, 50):
@@ -447,6 +508,7 @@ def main():
         eng.o = b.orders()
     except Exception as e:  # noqa: BLE001
         log(f"收盤對帳失敗 {type(e).__name__}，用最後一次回報")
+    log("收盤剩餘行情流量 MB", b.left_mb())
     rep = eng.report(today)
     try:
         doc = json.loads(OUT.read_text(encoding="utf-8"))
