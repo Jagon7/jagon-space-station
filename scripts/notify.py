@@ -1596,6 +1596,13 @@ def _dt_preview_write(last: str, today: str, now, pv: dict | None, stage: str = 
                            "ev＝研究的預期每筆報酬 %（扣成本，data/research/strat_ev.json）；stage＝draft 初版（還沒剔除暫停先賣後買、沒有高當沖比與散戶擁擠）／final 定案；"
                            "明早 08:30 正式版會依美股與最新公告更新",
                    "strats": {k: pv["strats"][k] for k in _by_order(pv["strats"])}}
+        try:   # 試行：股性黑K、弱勢股急漲（scripts/blackk2_live.py；網站讀 strats.blackbody／weakpop）
+            bk = json.loads((ROOT / "data" / "strategy" / "blackk2_live.json").read_text(encoding="utf-8"))
+            if bk.get("next") == today:
+                for k in ("blackbody", "weakpop"):
+                    doc["strats"][k] = (bk.get("cand") or {}).get(k, {}).get("list") or []
+        except (OSError, ValueError):
+            pass
         path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"明日預覽資料：{path}（{doc.get('stage')}；{', '.join(f'{k} {len(v)}' for k, v in doc['strats'].items())}）")
     except Exception as e:  # noqa: BLE001

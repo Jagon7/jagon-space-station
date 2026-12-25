@@ -24,6 +24,17 @@ def sign_tone(v: float | None) -> str:
     return FLAT if not v else UP if v > 0 else DOWN
 
 
+def _px(p: str) -> str:
+    """價格欄前面加「限價」；本身已寫市價／限價的不重複加（2026-12-25：「限價 市價」看不懂）"""
+    p = str(p)
+    return p if p.startswith(("市價", "限價", "收盤", "開盤")) else f"限價 {p}"
+
+
+def _pxh(p: str, e) -> str:
+    p = str(p)
+    return f"<b>{e(p)}</b>" if p.startswith(("市價", "限價", "收盤", "開盤")) else f"限價 <b>{e(p)}</b>"
+
+
 class Msg:
     def __init__(self, title: str, subtitle: str = "", accent: str = "#4f8cff", url: str | None = None, button: str = "開啟網站"):
         self.title, self.subtitle, self.accent, self.url, self.button = title, subtitle, accent, url, button
@@ -87,8 +98,8 @@ class Msg:
             elif k == "plan":
                 _, name, code, side, et, ep, xt, xp, sp, score, why, _, star = it
                 out.append(f"{'⭐' if star else '・'}{name} {code}｜{side}" + (f"｜{score}" if score else ""))
-                out.append(f"   進場 {et}｜限價 {ep}")
-                out.append(f"   出場 {xt}｜限價 {xp}")
+                out.append(f"   進場 {et}｜{_px(ep)}")
+                out.append(f"   出場 {xt}｜{_px(xp)}")
                 out.append(f"   停損 {sp}")
                 if why:
                     out.append(f"   {why}")
@@ -137,8 +148,8 @@ class Msg:
                 dot = "⭐" if star else self.DOT.get(color, "▫️")
                 side_t = f"🔻{side}" if side.startswith("空") else f"🔺{side}" if side.startswith("多") else side
                 head = f"{dot} <b>{e(name)}</b> <code>{e(code)}</code>・<b>{e(side_t)}</b>" + (f"・{e(score)}" if score else "")
-                head += f"\n　進場 {e(et)}　限價 <b>{e(ep)}</b>"
-                head += f"\n　出場 {e(xt)}　限價 <b>{e(xp)}</b>"
+                head += f"\n　進場 {e(et)}　{_pxh(ep, e)}"
+                head += f"\n　出場 {e(xt)}　{_pxh(xp, e)}"
                 head += f"\n　停損 <b>{e(sp)}</b>"
                 if why:
                     head += f"\n　<i>{e(why)}</i>"
@@ -228,7 +239,7 @@ class Msg:
                         {"type": "span", "text": f"  {code}", "size": "xs", "color": MUTED}]
                 row = [{"type": "text", "contents": left, "size": "sm", "flex": 5, "wrap": True},
                        {"type": "text", "text": side + (f"・{score}" if score else ""), "size": "sm", "color": color, "weight": "bold", "align": "end", "flex": 4}]
-                lines = [f"進場 {et}｜限價 {ep}", f"出場 {xt}｜限價 {xp}", f"停損 {sp}"] + ([why] if why else [])
+                lines = [f"進場 {et}｜{_px(ep)}", f"出場 {xt}｜{_px(xp)}", f"停損 {sp}"] + ([why] if why else [])
                 body.append({"type": "box", "layout": "vertical", "margin": "md", "contents": [
                     {"type": "box", "layout": "horizontal", "contents": row},
                     *[{"type": "text", "text": x, "size": "xs", "color": MUTED, "wrap": True, "margin": "xs"} for x in lines]]})

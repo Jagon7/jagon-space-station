@@ -278,6 +278,15 @@ def main():
         log(f"當沖開盤推播：盯 {len(dto.codes())} 檔")
     except Exception as e:  # noqa: BLE001
         log(f"當沖開盤推播沒啟動：{e}")
+    bko = None
+    try:   # 試行（紙上）：股性黑K、弱勢股急漲 09:05 推今日標的＋停損，進場價記 data/strategy/blackk2_fills.json（2026-12-25 使用者要試行）
+        import dt_open_live
+        bko = dt_open_live.OpenWatch.load(DATA / "strategy" / "blackk2_today.json", today.isoformat(), send=send, log=log,
+                                          strats=dt_open_live.TRIAL, record=DATA / "strategy" / "blackk2_fills.json")
+        bko.path = None   # 前一晚就有名單，不用重抓
+        log(f"股性黑K／弱勢股急漲試行：盯 {len(bko.codes())} 檔")
+    except Exception as e:  # noqa: BLE001
+        log(f"股性黑K／弱勢股急漲試行沒啟動：{e}")
     mc = None
     try:   # 連跌開低（開盤前掛單版）昨晚名單：開盤前試撮檢查要訂閱
         mc = json.loads((DATA / "strategy" / "margincall_pre.json").read_text(encoding="utf-8"))
@@ -293,7 +302,7 @@ def main():
         log(f"大型低當沖比新高停損監控：{len(nh.codes())} 檔" if nh else "大型低當沖比新高：沒有持倉或今天要買的")
     except Exception as e:  # noqa: BLE001
         log(f"大型低當沖比新高停損監控沒啟動：{e}")
-    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []) + (dto.codes() if dto else []) + mc_codes + (nh.codes() if nh else []))
+    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []) + (dto.codes() if dto else []) + (bko.codes() if bko else []) + mc_codes + (nh.codes() if nh else []))
     log(f"訂閱成交金額前 {len(codes)} 名，約占全市場成交 {cover * 100:.0f}%")
     flow = Flow(names, sectors)
     flow.ex = ex
@@ -314,6 +323,8 @@ def main():
     api.set_on_tick_stk_v1_callback(flow.on_tick)
     if dto is not None:
         dto.api = api
+    if bko is not None:
+        bko.api = api
     for _ in range(120):  # 等登入後背景下載的商品檔
         try:
             if api.Contracts.Stocks["2330"] is not None:
@@ -404,6 +415,11 @@ def main():
                 dto.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"當沖開盤推播檢查失敗：{e}")
+        if bko is not None:
+            try:
+                bko.check(now)
+            except Exception as e:  # noqa: BLE001
+                log(f"試行開盤推播檢查失敗：{e}")
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
         publish(doc, not a.no_push)
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")

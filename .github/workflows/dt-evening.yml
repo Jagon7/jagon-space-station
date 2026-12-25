@@ -50,6 +50,16 @@ jobs:
       - name: Margin-call rebound pre-open list (tomorrow's limit-buy list)
         run: TZ=Asia/Taipei python3 -u scripts/margincall_pre.py build
         continue-on-error: true
+      - name: Trial (股性黑K／弱勢股急漲，紙上) — fill today's paper trades, build tomorrow's list, evening push once
+        run: |
+          TZ=Asia/Taipei python3 -u scripts/blackk2_live.py fill ${{ inputs.preview && '--dry-run' || '--push' }}
+          TZ=Asia/Taipei python3 -u scripts/blackk2_live.py build
+          TZ=Asia/Taipei python3 -u scripts/blackk2_live.py alert ${{ inputs.preview && '--dry-run' || '' }}
+        continue-on-error: true
+        env:
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Day-trade lists for tomorrow
         run: TZ=Asia/Taipei python3 scripts/notify.py --dt-eve ${{ inputs.preview && '--preview' || '' }}
         env:   # 當沖字卡（85g、高當沖比）直接發 Telegram；族群點火排入批次、最後一次推 LINE
@@ -72,6 +82,7 @@ jobs:
           git add data/notify/ data/strategy/limitup_lock.json data/strategy/margincall_pre.json data/strategy/daytrade_journal.json data/research/limitup_brokers
           [ -e data/strategy/dt_preview.json ] && git add data/strategy/dt_preview.json
           git add data/strategy/daytrade.json
+          for f in blackk2_live.json blackk2_today.json dt_trial.json; do [ -e data/strategy/$f ] && git add data/strategy/$f || true; done
           [ -e data/strategy/daytrade_pub.json ] && git add data/strategy/daytrade_pub.json
           [ -e data/strategy/theme_ignite_pos.json ] && git add data/strategy/theme_ignite_pos.json
           git diff --staged --quiet && exit 0

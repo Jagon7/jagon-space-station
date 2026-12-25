@@ -25,22 +25,42 @@ STRATS = {
     "gWeak": {"title": "🟣 空族群弱勢", "at": (9, 19), "entry": "09:20 市價放空", "color": "#7C3AED"},
 }
 END = (13, 25)
+# 2026-12-25 使用者開始試行（紙上、不下單）：股性黑K、弱勢股急漲（規格 docs/research/blackk2_live.md；前一晚名單 data/strategy/blackk2_today.json）
+#   09:01 照 Z 往下扣掉不能先賣後買／開盤漲跌停／開盤 ≥ 停損價（弱勢股另要開盤位階 −3%～+7%）取前 10 檔推定案（不遞補）；
+#   09:05 記進場（最晚 09:07）：09:05 前已碰停損或現價 ≥ 停損 → 不做；碰停損即時推
+TRIAL = {
+    "blackbody": {"title": "🧪【試行・紙上】股性黑K", "at": (9, 1), "entry_at": (9, 5), "late": (9, 7), "top": 10,
+                  "entry": "09:05 放空・最晚 09:07", "color": "#334155",
+                  "cond": "✅ 進場條件：昨晚名單照 Z 往下，扣掉不能先賣後買、開盤漲跌停、開盤 ≥ 停損價（昨收 +7.5%）的取前 10 檔（不遞補）；"
+                          "09:05 限價掛當下成交價放空，09:05 前已碰停損不做；沒停損收盤回補。紙上試行，只查行情、不會下單"},
+    "weakpop": {"title": "🧪【不建議・只記錄】弱勢股急漲", "at": (9, 1), "entry_at": (9, 5), "late": (9, 7), "top": 10,
+                "entry": "09:05 放空・最晚 09:07", "color": "#0F766E", "gapOpen": True,
+                "cond": "✅ 進場條件：昨晚名單照 Z 往下，扣掉不能先賣後買、開盤漲跌停、開盤 ≥ 停損價、開盤位階不在 −3%～+7% 的取前 10 檔（不遞補）；"
+                        "09:05 限價掛當下成交價放空；沒停損收盤回補。回測不建議，只記錄、不會下單"},
+}
 
 
 class OpenWatch:
-    def __init__(self, doc: dict | None, send=None, log=print, path: Path | None = None, today: str = ""):
+    def __init__(self, doc: dict | None, send=None, log=print, path: Path | None = None, today: str = "", strats: dict | None = None,
+                 record: Path | None = None):
+        self.S = strats or STRATS
+        self.record = record   # 試行：09:05 進場價、停損記到這個檔（盤後 blackk2_live.py fill 算損益）
         self.doc = doc
-        self.c = {k: {x["code"]: x for x in (doc or {}).get(k) or []} for k in STRATS}
+        self.c = {k: {x["code"]: x for x in (doc or {}).get(k) or []} for k in self.S}
         self.send, self.log, self.path, self.today = send, log, path, today
         self.api = None
         self.last_try = None
         self.none_sent = False
         self.lock = threading.Lock()
         self.open: dict[str, float] = {}
+        self.high: dict[str, float] = {}
+        self.ba: dict[str, tuple] = {}
         self.last: dict[str, float] = {}
         self.pushed: set = set()
         self.go: dict[tuple, dict] = {}
         self.stopped: set = set()
+        self.pending: dict[tuple, dict] = {}   # 試行：09:01 定案、等 09:05 進場
+        self.entered: set = set()
 
     @classmethod
     def load(cls, path: Path, today: str, **kw):
@@ -73,6 +93,7 @@ class OpenWatch:
             cons = [self.api.Contracts.Stocks[c] for c in codes]
             for s in self.api.snapshots([k for k in cons if k is not None]):
                 out[s.code] = (float(s.open or 0), float(s.close or 0), float(s.high or 0))
+                self.ba[s.code] = (float(getattr(s, "buy_price", 0) or 0), float(getattr(s, "sell_price", 0) or 0))
         except Exception as e:  # noqa: BLE001
             self.log(f"當沖開盤推播快照失敗：{e}")
         return out
@@ -96,22 +117,28 @@ class OpenWatch:
             if doc is not None:
                 self.doc = doc
                 with self.lock:
-                    self.c = {k: {x["code"]: x for x in doc.get(k) or []} for k in STRATS}
+                    self.c = {k: {x["code"]: x for x in doc.get(k) or []} for k in self.S}
                 self.log(f"當沖開盤推播：{now:%H:%M} 重抓到今天的名單 {len(self.codes())} 檔")
         if self.doc is None:
             if hm >= (9, 1) and not self.none_sent:
                 self.none_sent = True
-                self._push_none(now)
+                if self.S is STRATS:
+                    self._push_none(now)
+                else:
+                    self.log("試行名單：今天沒有（前一晚沒產生），不推")
             return
-        snap = self._snap(self.codes()) if (any(k not in self.pushed and hm >= c["at"] for k, c in STRATS.items())
-                                             or (self.go and hm < END)) else {}
+        need_entry = any(cfg.get("entry_at") and k not in self.entered and k in self.pushed and hm >= cfg["entry_at"] for k, cfg in self.S.items())
+        snap = self._snap(self.codes()) if (any(k not in self.pushed and hm >= c["at"] for k, c in self.S.items())
+                                             or (self.go and hm < END) or need_entry or (self.pending and hm < END)) else {}
         with self.lock:
             for c, (o, last, hi) in snap.items():
                 if o:
                     self.open[c] = o
+                if hi:
+                    self.high[c] = max(hi, self.high.get(c, 0))
                 if last:
                     self.last[c] = max(last, hi or 0) if any(k[1] == c for k in self.go) else last
-            for k, cfg in STRATS.items():
+            for k, cfg in self.S.items():
                 if k in self.pushed or hm < cfg["at"]:
                     continue
                 self.pushed.add(k)
@@ -126,6 +153,10 @@ class OpenWatch:
                         hits.append((key, g, px, now.strftime("%H:%M")))
         for k in todo:
             self._push_open(k, now)
+        for k, cfg in self.S.items():
+            if cfg.get("entry_at") and k in self.pushed and k not in self.entered and hm >= cfg["entry_at"]:
+                self.entered.add(k)
+                self._enter(k, now)
         if hits:
             self._push_stop(hits)
 
@@ -135,8 +166,18 @@ class OpenWatch:
             return None, "還沒成交"
         gap = round((o / x["close"] - 1) * 100, 2)
         stop = x["stop"]
+        if x.get("block"):
+            return gap, f"不能先賣後買（{x['block']}）"
+        if x.get("lu") and o >= x["lu"] - 1e-6:
+            return gap, "開盤漲停"
+        if x.get("ld") and o <= x["ld"] + 1e-6:
+            return gap, "開盤跌停"
         if o >= stop - 1e-6:
             return gap, "開盤已過停損價"
+        if self.S[k].get("entry_at"):   # 試行
+            if self.S[k].get("gapOpen") and not (x["gapMin"] < gap < x["gapMax"]):
+                return gap, f"開盤位階 {gap:+.1f}% 不在 {x['gapMin']:+g}%～{x['gapMax']:+g}%"
+            return gap, ""
         if k == "g85":
             if o < x["lo"] - 1e-6:
                 return gap, f"開太低（< {x['lo']:g}）"
@@ -153,16 +194,23 @@ class OpenWatch:
         return gap, ""
 
     def _push_open(self, k, now):
-        cfg = STRATS[k]
+        cfg = self.S[k]
         go, skip = [], []
         with self.lock:
             for code, x in self.c[k].items():
                 gap, why = self._judge(k, x)
+                if not why and cfg.get("top") and len(go) >= cfg["top"]:
+                    why = f"已滿 {cfg['top']} 檔（照分數排，後面的遞補用）"
                 if why:
                     skip.append((x, gap, why))
                 else:
-                    self.go[(k, code)] = {"open": self.open[code], "gap": gap, "stop": x["stop"]}
+                    g = {"open": self.open[code], "gap": gap, "stop": x["stop"]}
+                    if cfg.get("entry_at"):
+                        self.pending[(k, code)] = g
+                    else:
+                        self.go[(k, code)] = g
                     go.append((x, self.open[code], gap, self.last.get(code)))
+        self._record(k, now, go, skip)
         late = (now.hour * 60 + now.minute) - (cfg["at"][0] * 60 + cfg["at"][1]) > 5
         self.log(f"{cfg['title']} 今日標的：" + ("、".join(f"{x['name']} 開 {g:+.1f}%" for x, o, g, _ in go) or "沒有") +
                  "｜不做：" + "、".join(f"{x['name']}（{w}）" for x, g, w in skip))
@@ -176,18 +224,53 @@ class OpenWatch:
             if go:
                 m.section(f"放空（{cfg['entry']}）", f"{len(go)} 檔")
                 for x, o, gap, last in go:
+                    if cfg.get("entry_at"):
+                        m.plan(x["name"], x["code"], "空（當沖・紙上）", "09:05（最晚 09:07）", f"限價掛 09:05 當下成交價（開盤 {o:g}，{gap:+.1f}%）",
+                               "收盤", "收盤回補", f"{x['stop']:g}（昨收 {x['close']:g} +7.5%；09:05 前碰到就不做）",
+                               why=f"Z {x.get('z', 0):+.2f}・第 {x.get('rank', '?')} 名", color=cfg["color"])
+                        continue
                     m.plan(x["name"], x["code"], "空 1 單位（當沖）", cfg["entry"].split("（")[0], f"市價（開盤 {o:g}，{gap:+.1f}%" + (f"、現價 {last:g}" if last else "") + "）",
                            "13:25 前", "市價回補", f"{x['stop']:g}（昨收 {x['close']:g} +7.5%）", color=cfg["color"])
             else:
-                m.line(f"0 檔：08:30 名單 {len(self.c[k])} 檔都沒開在進場區間" if self.c[k] else "0 檔：08:30 正式版沒有名單", color="#64748B")
+                src = "昨晚" if cfg.get("entry_at") else "08:30"
+                m.line(f"0 檔：{src}名單 {len(self.c[k])} 檔都不符合開盤條件（原因見下）" if self.c[k] else f"0 檔：{src}沒有名單", color="#64748B")
             if skip:
-                m.section("不做", f"{len(skip)} 檔")
-                for x, gap, why in skip:
+                shown = [z for z in skip if not z[2].startswith("已滿")][:15]
+                m.section("不做", f"{len(skip)} 檔" + ("（只列前 15 檔）" if len(shown) < len(skip) else ""))
+                for x, gap, why in shown:
                     m.stock(x["name"], x["code"], "—" if gap is None else f"開 {gap:+.1f}%", why, color="#64748B")
-            m.note("✅ 進場條件：08:30 推的名單裡，開盤落在進場區間、還沒碰停損（昨收 +7.5%）的才做；停損會再即時推。只查行情，不會下單")
+            m.note(cfg.get("cond") or "✅ 進場條件：08:30 推的名單裡，開盤落在進場區間、還沒碰停損（昨收 +7.5%）的才做；停損會再即時推。只查行情，不會下單")
             self.send(m)
         except Exception as e:  # noqa: BLE001
             self.log(f"{cfg['title']} 推播失敗：{e}")
+
+    def _enter(self, k, now):
+        """試行 09:05 進場：記當下成交價、買一賣一；09:05 前已碰停損或現價 ≥ 停損 → 不做；09:07 以後才判斷 → 不做"""
+        cfg = self.S[k]
+        late = (now.hour, now.minute) > cfg["late"]
+        ent, out = {}, []
+        with self.lock:
+            for (kk, code), g in list(self.pending.items()):
+                if kk != k:
+                    continue
+                del self.pending[(kk, code)]
+                last, hi = self.last.get(code), self.high.get(code, 0)
+                bid, ask = self.ba.get(code, (0, 0))
+                if late:
+                    ent[code] = {"picked": False, "skip": f"⏰ {now:%H:%M} 才判斷，超過 09:07 不做"}
+                elif not last:
+                    ent[code] = {"picked": False, "skip": "09:05 沒有成交價"}
+                elif hi >= g["stop"] - 1e-6 or last >= g["stop"] - 1e-6:
+                    ent[code] = {"picked": False, "skip": "09:05 前已碰停損價，不做也不遞補"}
+                else:
+                    g["open"] = last
+                    self.go[(k, code)] = g
+                    ent[code] = {"entry": last, "entryAt": now.strftime("%H:%M:%S"), "bid": bid or None, "ask": ask or None,
+                                 "slipEst": round((last - bid) / last, 4) if bid else None}
+                    out.append(f"{self.c[k][code]['name']} {last:g}")
+        self._record(k, now, (), (), entries=ent)
+        self.log(f"{cfg['title']} 09:05 進場：" + ("、".join(out) or "沒有") + "｜不做：" +
+                 "、".join(f"{self.c[k][c]['name']}（{v['skip']}）" for c, v in ent.items() if v.get("skip")))
 
     def _push_none(self, now):
         self.log("當沖開盤推播：到 09:01 還沒有今天的 08:30 名單")
@@ -202,8 +285,41 @@ class OpenWatch:
         except Exception as e:  # noqa: BLE001
             self.log(f"當沖開盤推播失敗：{e}")
 
+    def _record(self, k, now, go, skip=(), stop=None, entries=None):
+        """試行紀錄：{date, strats: {k: {code: {name, close, stop, open, gap, entry, entryAt, skip, stopAt}}}}；盤後 blackk2_live.py fill 讀"""
+        if not self.record:
+            return
+        try:
+            try:
+                doc = json.loads(self.record.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                doc = {}
+            if doc.get("date") != self.today:
+                doc = {"date": self.today, "strats": {}}
+            st = doc["strats"].setdefault(k, {})
+            doc["asof"] = (self.doc or {}).get("asof")
+            for x, o, gap, last in go:
+                st[x["code"]] = {"name": x["name"], "z": x.get("z"), "rank": x.get("rank"), "close": x["close"], "stop": x["stop"], "open": o, "gap": gap,
+                                 "picked": True, "pushAt": now.strftime("%H:%M:%S")}
+            for x, gap, why in skip:
+                if why.startswith("已滿"):
+                    continue
+                st[x["code"]] = {"name": x["name"], "z": x.get("z"), "rank": x.get("rank"), "close": x["close"], "stop": x["stop"], "gap": gap,
+                                 "open": self.open.get(x["code"]), "picked": False, "skip": why}
+            for code, upd in (entries or {}).items():
+                st.setdefault(code, {}).update(upd)
+            if stop:
+                code, px, t = stop
+                if code in st:
+                    st[code].update({"stopAt": t, "stopPx": px})
+            self.record.write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding="utf-8")
+        except Exception as e:  # noqa: BLE001
+            self.log(f"試行紀錄寫入失敗：{e}")
+
     def _push_stop(self, hits):
-        self.log("當沖停損：" + "、".join(f"{STRATS[k]['title']} {self.c[k][c]['name']} {t} 碰 {g['stop']:g}" for (k, c), g, px, t in hits))
+        for (k, c), g, px, t in hits:
+            self._record(k, None, (), (), stop=(c, px, t))
+        self.log("當沖停損：" + "、".join(f"{self.S[k]['title']} {self.c[k][c]['name']} {t} 碰 {g['stop']:g}" for (k, c), g, px, t in hits))
         if not self.send:
             return
         try:
@@ -212,7 +328,7 @@ class OpenWatch:
             for (k, code), g, px, t in hits:
                 x = self.c[k][code]
                 loss = (g["stop"] / g["open"] - 1) * 100
-                m.stock(x["name"], code, f"空 {g['open']:g}", f"回補 {g['stop']:g}（−{loss:.1f}%）", color="#E5484D", sub=STRATS[k]["title"])
+                m.stock(x["name"], code, f"空 {g['open']:g}", f"回補 {g['stop']:g}（−{loss:.1f}%）", color="#E5484D", sub=self.S[k]["title"])
             self.send(m)
         except Exception as e:  # noqa: BLE001
             self.log(f"當沖停損推播失敗：{e}")
