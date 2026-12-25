@@ -1788,7 +1788,7 @@
    "oosSharpe": 2.130324961157863,
    "script": "scripts/research_dt50_final.py sop",
    "doc": "docs/research/dt50_h1.md",
-   "live": "未上線（研究）",
+   "live": "紙上追蹤（使用者 2026-12-25 決定，12-28 起；只記錄、不下單、不推播）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
@@ -1836,7 +1836,7 @@
    "oosSharpe": 1.3755666575890069,
    "script": "scripts/research_dt50_final.py sop",
    "doc": "docs/research/dt50_r2.md",
-   "live": "未上線（研究）",
+   "live": "紙上追蹤（使用者 2026-12-25 決定，12-28 起；只記錄、不下單、不推播）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
