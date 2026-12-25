@@ -376,6 +376,13 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
     print(f"股性黑K／弱勢股急漲：紙上紀錄{'有' if live else '還沒有（營運未產生 dt_trial.json）'} → public/data/dt_trial.json")
 
 
+def build_trade_picks(data_dir: Path, out: Path):
+    """首頁「交易推薦」：照抄 data/strategy/trade_picks.json（2026-12-25 使用者要求；計算在另一個 thread），沒有就寫 ready=false"""
+    doc = _load(data_dir / "strategy" / "trade_picks.json", None)
+    _dump(out / "trade_picks.json", {"ready": doc is not None, **(doc or {})})
+    print(f"交易推薦：{'有資料 ' + str(doc.get('for')) if doc else '還沒有 trade_picks.json'} → public/data/trade_picks.json")
+
+
 def build(data_dir: Path, out: Path):
     out.mkdir(parents=True, exist_ok=True)
     build_limitup(data_dir, out)
@@ -387,3 +394,4 @@ def build(data_dir: Path, out: Path):
     build_euphoria(data_dir, out)
     build_wap(data_dir, out)
     build_dt_trial(data_dir, out)
+    build_trade_picks(data_dir, out)
