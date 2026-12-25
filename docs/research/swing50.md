@@ -33,7 +33,7 @@
 | 樣本外扣掉 0050 連動後，年化多 | +26.0%（t 2.92） | +18.8%（t 1.89） | +14.8%（t 1.47） | +11.3%（t 0.97） |
 | 最好 5% 交易占總獲利 | 91% | 70% | 71% | 100% |
 | 本金上限（每格 ≤ 成交 1%） | 約 658 萬 | 約 972 萬 | 約 871 萬 | 約 1,041 萬 |
-| 完整報告（SOP、10 個以上優化點、十輪攻防、圖、明細） | [sw_month_start](sw_month_start.md) | [sw_slow_climb](sw_slow_climb.md) | [sw_profit_mom](sw_profit_mom.md) | [sw_resid_high](sw_resid_high.md) |
+| 完整報告（SOP、10 個以上優化點、十輪攻防、圖、明細；前兩個另有十題專屬攻防） | [sw_month_start](sw_month_start.md) | [sw_slow_climb](sw_slow_climb.md) | [sw_profit_mom](sw_profit_mom.md) | [sw_resid_high](sw_resid_high.md) |
 
 基準 0050 含息：2019 年以前夏普 0.84、年化 +10.9%；2020 年起 1.04、+24.5%、DD -34%。
 

@@ -2,6 +2,7 @@
 """
 兩個波段策略每日紙上追蹤：只記錄，不下單、不推播、不調參數；規格 docs/research/swing2_live.md
   sw_month_start 營收連三月驚喜、月初卡位；sw_slow_climb 慢漲＋營收好＋不貴（使用者 2026-12-25 選「兩個都紙上追蹤」）
+  sw_month_start_early 同一套選股，改在營收截止日後第 1 個交易日出名單（使用者 2026-12-25 選「兩種進場都記錄」；回測看過才找到的，不是樣本外證據）
   規則與參數直接用 research_swing50_rebuild.CANDS（和回測同一份程式）
   run    收盤後記當天訊號、更新兩版紙上部位 → data/strategy/swing2_paper.json；--dry-run 只印不存
   check  和回測逐筆明細比對：進場都要在訊號裡；只用近 3 年日線重算，訊號要和全期一樣（不存檔）
@@ -30,14 +31,20 @@ from research_swing50_rebuild import CANDS  # noqa: E402
 
 DATA = Path(os.environ.get("JSS_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 OUT = DATA / "strategy" / "swing2_paper.json"
-IDS, TARGET = ("sw_month_start", "sw_slow_climb"), 30
+IDS, EARLY, TARGET = ("sw_month_start", "sw_slow_climb"), "sw_month_start_early", 30
 START = "2026-12-28"
 BACKTEST = {"sw_month_start": {"sharpe": 1.16, "luckSharpe": 1.02, "avg": 3.79, "win": 47, "mdd": -40.6, "hold": 25},
+            EARLY: {"sharpe": 1.41, "luckSharpe": 1.23, "avg": 4.27, "win": 54, "mdd": -32.5, "hold": 26, "note": "看過全部資料才找到的進場日，不是樣本外證據"},
             "sw_slow_climb": {"sharpe": 1.09, "luckSharpe": 1.06, "avg": 7.96, "win": 51, "mdd": -50.7, "hold": 58}}
 
 
 def cands():
-    return {c.id: c for c in CANDS if c.id in IDS}
+    import research_swing50_ask as Q
+    from types import SimpleNamespace as NS
+    x = {c.id: c for c in CANDS if c.id in IDS}
+    m = x["sw_month_start"]
+    x[EARLY] = NS(id=EARLY, name="營收連三月驚喜、截止日後第 1 天買", params=dict(m.params), fn=lambda **k: Q.month(publish=True, H=k["H"]))
+    return x
 
 
 def sig_of(c):
@@ -55,7 +62,7 @@ def run(dry: bool) -> int:
     for k, c in cands().items():
         x = st["strategies"].setdefault(k, {"name": c.name, "params": c.params, "backtest": BACKTEST[k], "days": {}})
         s = sig_of(c)
-        ms = set(L.month_starts())
+        ms, ed = set(L.month_starts()), set(L.rev_days().values())
         for t in range(t0, len(days)):
             d = days[t]
             if d in x["days"]:
@@ -66,7 +73,7 @@ def run(dry: bool) -> int:
             js = np.flatnonzero(s.S[t])
             js = js[np.argsort(-s.score[t, js], kind="stable")]
             nxt = build_margin.add_trading_days(DATA, d, 1, days)
-            why = "" if len(js) else ("不是每月第一個交易日" if k == "sw_month_start" and t not in ms else "沒有股票符合全部條件")
+            why = "" if len(js) else ("不是每月第一個交易日" if k == "sw_month_start" and t not in ms else "不是營收截止日後第 1 個交易日" if k == EARLY and t not in ed else "沒有股票符合全部條件")
             x["days"][d] = {"recordedAt": now, "late": now[:16] >= f"{nxt}T09:00", "n": len(js), "why": why, "validN": int(valid[t]),
                             "rows": [{"code": codes[j], "name": names.get(codes[j], ""), "close": round(float(G["C"][t, j]), 2), "score": round(float(s.score[t, j]), 4),
                                       "limitUp": bool(G["C"][t, j] >= G["lu"][t, j])} for j in js]}
@@ -113,6 +120,9 @@ def check() -> int:
     full = {k: (sig_of(c).entries(), sig_of(c).S.copy()) for k, c in cands().items()}
     days, di, ci = list(G["days"]), dict(G["di"]), dict(G["ci"])
     a = int(np.searchsorted(days, "2025-07-01"))
+    ed = set(L.rev_days().values())
+    n = int(sum(full[EARLY][1][t].any() for t in range(a, len(days))))
+    print(f"{EARLY}：{days[a]} 起 {n} 天有名單，不在截止日後第 1 天的 {sum(t not in ed for t in np.flatnonzero(full[EARLY][1].any(1)))} 天", flush=True)
     for k in IDS:
         with open(DATA / "research" / "reports" / f"{k}_trades.csv", encoding="utf-8-sig") as f:
             tr = [(r["進場日"], r["代號"]) for r in csv.DictReader(f) if r["進場日"] >= "2014-06-01"]
