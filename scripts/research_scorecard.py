@@ -120,7 +120,8 @@ def sig_dtfade(P):
     for f in glob.glob(str(DATA / "research" / "dt_hist" / "20*.json")):
         for d, v in json.loads(Path(f).read_text(encoding="utf-8")).items():
             if v.get("tw") or v.get("tp"):
-                dt[d] = {**(v.get("tw") or {}), **(v.get("tp") or {})}
+                # 2014-06-27 以前櫃買的欄位是金額不是股數（比值會變成幾千 %，全部誤判成高當沖比），不用
+                dt[d] = {**(v.get("tw") or {}), **((v.get("tp") or {}) if d >= "2014-06-30" else {})}
     out = []
     for t, xs in by_day().items():
         x = dt.get(t)
