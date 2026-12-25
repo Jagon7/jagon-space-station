@@ -41,13 +41,33 @@ def main(ids):
     setup()
     os.environ["JSS_DATA_DIR"] = str(DST)
     sys.path.insert(0, str(HERE))
+    import research_swing50_ideas as X
     import research_swing50_lib as L
     import research_swing50_rebuild as B
     import research_swing51 as S
+    import research_swing51_rebuild as RB
     from research_swing51_rebuild import CANDS
-    L.load(END)
-    px = {d: r for d, _, _, r in S.Y.L._gz(S.OUT / "yh.json.gz")["0050.TW"]}     # 第一輪的 0050 檔從 2011-12 起，這裡用 Yahoo 2005 起的
     import numpy as np
+    L.P.START, L.P.CACHE = "2007-01-01", Path("/tmp/pre/px.npz")
+    L.load(END)
+    assert L.G["days"][0] < "2007-03"
+
+    # 2013 年以前沒有季報資料：益本比改用證交所／櫃買每月公布的本益比（虧損＝空白）；現金流類條件沒有資料 → 當作都符合（名稱標「無現金流條件」）
+    @X.memo
+    def ep():
+        x = np.full(L.G["C"].shape, np.nan)
+        ms = L.month_starts()
+        for d, v in L._gz(S.OUT / "pb.json.gz").items():
+            t = L.G["di"].get(d)
+            k = next((m for m in ms if t is not None and m > t), None)
+            for c, q in v.items() if k is not None else ():
+                j = L.G["ci"].get(c)
+                if j is not None and q[0]:
+                    x[k, j] = 1 / q[0]
+        return L.pd.DataFrame(x).ffill(limit=30).to_numpy()
+    B.ep = ep
+    RB.cash = lambda: np.where(L.G["U"], 1.0, np.nan)
+    px = {d: r for d, _, _, r in S.Y.L._gz(S.OUT / "yh.json.gz")["0050.TW"]}     # 第一輪的 0050 檔從 2011-12 起，這裡用 Yahoo 2005 起的
     v = np.array([px.get(d) or np.nan for d in L.G["days"]])
     v = L.pd.Series(v).ffill().bfill().to_numpy()
     r = np.r_[0, v[1:] / v[:-1] - 1]
@@ -55,6 +75,9 @@ def main(ids):
     print("交易日", L.G["days"][0], L.G["days"][-1], "股票", len(L.G["codes"]), "股池中位", int(np.median(L.G["U"].sum(1))), flush=True)
     todo = [(c.id, c.name, lambda c=c: c.fn(**{k: x for k, x in c.params.items() if k != "N"}), False) for c in CANDS]
     todo += [(c.id, c.name + "（第一輪）", lambda c=c: c.fn(**{k: x for k, x in c.params.items() if k != "N"}), True) for c in B.CANDS if c.id in ("sw_month_start", "sw_slow_climb")]
+    # 只有這些的條件在 2008～2011 有資料（或只少現金流條件）；其餘寫「沒辦法測」
+    can = {"sx_rev_cash": "（無現金流條件）", "sx_newhigh_value": "", "sx_early_rev": "（無現金流條件）", "sw_month_start": "", "sw_slow_climb": ""}
+    todo = [(i, nm + can[i], fn, old) for i, nm, fn, old in todo if i in can]
     out = {}
     for i, nm, fn, old in todo:
         if ids and i not in ids:
