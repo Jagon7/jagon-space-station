@@ -23,6 +23,11 @@ def idea(k, side, cat, name, rule, econ, **kw):
     return deco
 
 
+def TH(default, i=0):
+    """門檻；正式規則＝default。參數鄰近測試（research_dt50.py sop）才會用 X["th"]＝{第幾個門檻: 值} 換掉"""
+    return X.get("th", {}).get(i, default)
+
+
 def cond(*ms):
     m = ms[0]
     for q in ms[1:]:
@@ -55,8 +60,8 @@ H, V_, R_, F_, X_, C_, I_ = ("一、股性（近 60 日習慣，跨股票標準�
       "隔夜追價的散戶（開盤市價買）和白天出貨的大戶是兩群固定的人；拉鋸是習慣，散戶每天早上重複付溢價。失效：散戶不再集中開盤買")
 @E
 def _h1():
-    z = X["zs"](rm(X["on"], 60) - rm(X["intr"], 60))
-    return lag(cond(z > 1, X["red"]), z)
+    z = X["zs"](rm(X["on"], TH(60, 1)) - rm(X["intr"], TH(60, 1)))
+    return lag(cond(z > TH(1), X["red"]), z)
 
 
 @idea("H2", 1, H, "日內強、隔夜弱的股性", "近 60 日平均日內報酬 − 平均隔夜報酬的 Z > 1，T 日收黑K",
@@ -124,8 +129,8 @@ def _h7():
       "散戶喜歡買有機會暴漲的股票，出價過高；虧的是買樂透的人。放空受券源限制所以沒被套利完。失效：題材主升段")
 @E
 def _h8():
-    z = X["zs"](pd.DataFrame(X["r1"]).rolling(20, min_periods=15).max().to_numpy())
-    return lag(cond(z > 1, X["red"]), z)
+    z = X["zs"](pd.DataFrame(X["r1"]).rolling(TH(20, 1), min_periods=int(TH(20, 1) * 0.75)).max().to_numpy())
+    return lag(cond(z > TH(1), X["red"]), z)
 
 
 @idea("H9", -1, H, "漲完隔天就回吐的股性", "近 60 日 corr(當天漲跌, 隔天日內報酬) 的 Z < −1，T 日漲幅 Z > 0.5",
@@ -155,7 +160,7 @@ def _h10():
 @E
 def _h11():
     z = X["zs"](rm(X["rng"], 20))
-    return lag(cond(z > 1, np.abs(X["F"]["r20"]) < 0.05, X["red"]), z)
+    return lag(cond(z > TH(1), np.abs(X["F"]["r20"]) < TH(0.05, 1), X["red"]), z)
 
 
 # ------------------------------------------------------------------ 二、量能與參與者
@@ -165,7 +170,7 @@ def _h11():
 def _v1():
     d = X["PH"].dt_ratio()
     x = d - X["prev"](rm(d, 20, 10))
-    return lag(cond(x >= 0.15, X["red"]), x)
+    return lag(cond(x >= TH(0.15), X["red"]), x)
 
 
 @idea("V2", -1, V_, "量能是 60 日均量 4 倍以上的紅K", "T 日量 ≥ 前 60 日均量 4 倍、收紅K、沒收漲停",
@@ -181,7 +186,7 @@ def _v2():
 @E
 def _v3():
     q = X["P"].rmean(X["G"]["V"], 5, 5) / X["F"]["v20"]
-    return lag(cond(X["F"]["r5"] >= 0.05, q < 0.7, X["red"]), X["F"]["r5"])
+    return lag(cond(X["F"]["r5"] >= TH(0.05, 1), q < TH(0.7), X["red"]), X["F"]["r5"])
 
 
 @idea("V4", -1, V_, "低價股單日急漲", "收盤 < 20 元、T 日漲幅 Z > 1、收紅K",
@@ -376,7 +381,7 @@ def _dm():
 @E
 def _f1():
     q = _dm()
-    return lag(cond(q >= 0.08, X["r1"] >= 0.02, X["red"]), q)
+    return lag(cond(q >= TH(0.08), X["r1"] >= TH(0.02, 1), X["red"]), q)
 
 
 @idea("F2", 1, F_, "融資單日大減", "融資餘額單日減少 ÷ 成交量 ≥ 8%、當天跌 ≥ 2%、收黑K",
@@ -419,7 +424,7 @@ def _f3():
 @E
 def _f4():
     f = X["insti"]()[0] / X["G"]["V"]
-    return lag(cond(f <= -0.1, _dm() > 0, X["r1"] > 0), -f)
+    return lag(cond(f <= -TH(0.1), _dm() > 0, X["r1"] > 0), -f)
 
 
 @idea("F5", -1, F_, "權證避險買超大（自營商避險）", "自營商避險買超 ≥ 成交量 5%、收紅K（2014-12 起）",
@@ -427,7 +432,7 @@ def _f4():
 @E
 def _f5():
     h = X["insti"]()[2] / X["G"]["V"]
-    return lag(cond(h >= 0.05, X["red"]), h)
+    return lag(cond(h >= TH(0.05), X["red"]), h)
 
 
 @idea("F6", 1, F_, "權證避險賣超大（自營商避險）", "自營商避險賣超 ≥ 成交量 5%、收黑K",
@@ -469,7 +474,7 @@ def _f9():
 def _f10():
     f = X["insti"]()[0]
     pr = X["prev"](rm(f, 10))
-    return lag(cond(f / X["G"]["V"] >= 0.15, X["r1"] >= 0.04, ~X["islu"], pr <= 0), f / X["G"]["V"])
+    return lag(cond(f / X["G"]["V"] >= TH(0.15), X["r1"] >= TH(0.04, 1), ~X["islu"], pr <= 0), f / X["G"]["V"])
 
 
 @idea("F11", -1, F_, "自營商自行買超大", "自營商自行買超 ≥ 成交量 3%、收紅K",
@@ -477,7 +482,7 @@ def _f10():
 @E
 def _f11():
     q = X["insti"]()[3] / X["G"]["V"]
-    return lag(cond(q >= 0.03, X["red"]), q)
+    return lag(cond(q >= TH(0.03), X["red"]), q)
 
 
 # ------------------------------------------------------------------ 五、跨市場與開盤定價
@@ -598,7 +603,7 @@ def _peer():
 @E
 def _x7():
     z = _peer()
-    return lag(cond(z > 2, X["red"], ~X["islu"]), z)
+    return lag(cond(z > TH(2), X["red"], ~X["islu"]), z)
 
 
 @idea("X8", 1, X_, "比同類股多跌太多", "同上 Z < −2、收黑K、沒跌停", "X7 的鏡像：單獨被賣是資金流出。失效：公司自己的利空")
@@ -738,8 +743,8 @@ def _s1():
       econ="週轉率高＝看多看空意見分歧大，放空受限時價格由最樂觀的人決定（意見分歧理論）；樂觀的人隔天早上繼續付高價。失效：券源充足、分歧消失")
 @E
 def _s2():
-    z = X["zs"](np.log(np.maximum(rm(X["G"]["V"], 20, 15) / _shares(), 1e-6)))
-    return lag(cond(z > 1, X["red"]), z)
+    z = X["zs"](np.log(np.maximum(rm(X["G"]["V"], TH(20, 1), int(TH(20, 1) * 0.75)) / _shares(), 1e-6)))
+    return lag(cond(z > TH(1), X["red"]), z)
 
 
 @idea("S3", -1, W_, "超高當沖比收紅", "T 日當沖比 ≥ 60%、收紅K", reb=True,
@@ -747,7 +752,7 @@ def _s2():
 @E
 def _s3():
     d = X["PH"].dt_ratio()
-    return lag(cond(d >= 0.6, X["red"]), d)
+    return lag(cond(d >= TH(0.6), X["red"]), d)
 
 
 @idea("S4", -1, W_, "融資占股本比高又收紅", "融資餘額 ÷ 發行股數 Z > 1.5、T 日收紅K", reb=True,
@@ -755,7 +760,7 @@ def _s3():
 @E
 def _s4():
     z = X["zs"](X["PH"].margin_bal() * 1000 / _shares())
-    return lag(cond(z > 1.5, X["red"]), z)
+    return lag(cond(z > TH(1.5), X["red"]), z)
 
 
 @idea("S5", -1, W_, "離近 20 日平均成本太遠", "收盤 ÷ 近 20 日成交均價 − 1 的 Z > 2、T 日收紅K", reb=True,

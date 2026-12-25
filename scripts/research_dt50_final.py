@@ -3,6 +3,7 @@
 當沖 50 想法：過樣本內關卡後的驗證（研究用、只算不下單）。過關標準在 docs/research/dt50/gate.md，看樣本外之前寫死
   m1 [代號…]   本機：signals.json.gz 的訊號用 1 分 K，09:05 那根開盤成交 → data/research/dt50/m1.json
                只算「那一天的訊號全部查過 1 分 K」的日子（既有 1 分 K 偏爆量股，缺漏的日子整天不算，才不會偏）
+  oos 代號…    Actions：樣本外（2020 起）只看一次；代號要先在 gate.md 定案
 成本：當沖來回 0.23%＋滑價 0.10%＝0.33%；停損昨收 +7.5%；每天前 10 檔、每檔 1/10 本金、不複利
 """
 from __future__ import annotations
@@ -188,6 +189,80 @@ def m1(only=()):
     (OUTD / "m1_trades.json.gz").write_bytes(gzip.compress(json.dumps(tr).encode(), 9, mtime=0))
 
 
+# ------------------------------------------------------------------ 以下要日線（只有 Actions 有）
+TH_GRID = {"H1": [.75, 1, 1.25], "H8": [.75, 1, 1.5], "H11": [.75, 1, 1.25], "V1": [.1, .15, .2], "V3": [.6, .7, .8], "X7": [1.5, 2, 2.5], "F1": [.06, .08, .12], "S3": [.55, .6, .65],
+           "S2": [.75, 1, 1.5], "S4": [1, 1.5, 2], "F4": [.07, .1, .15], "F5": [.03, .05, .08], "F10": [.1, .15, .2], "F11": [.02, .03, .05]}
+
+
+def params(k):
+    g = TH_GRID.get(k.rstrip("+"))
+    return {**({"th": g[1]} if g else {}), "top": TOP, "minval": 5e7, "gap": .05}
+
+
+def run(k, p=None, cost_mult=1.0, seed=None):
+    """T+1 開盤放空（只當參考，能不能用看 1 分 K 09:05）；成本＋滑價 0.10%"""
+    from bt import Result
+    p = {**params(k), **(p or {})}
+    I.X["th"] = {0: p["th"]} if "th" in p else {}
+    v, R, G = I.IDEAS[k], Q.gross()[0], Q.G
+    el = Q.base_mask() & np.isfinite(R)
+    with np.errstate(invalid="ignore"):
+        el = el & (Q.N.prev(G["VAL"]) >= p["minval"]) & (I.X["on"] <= p["gap"])
+        if v.get("reb"):
+            el = el & (I.X["on"] >= 0) & ~Q.N.prev(I.X["islu"])
+    m, sc = v["fn"]()
+    I.X["th"] = {}
+    m, cst = m & el & np.isfinite(sc), Q.B.costs.cost("stock_daytrade", cost_mult) + SLIP
+    rng = np.random.default_rng(seed) if seed is not None else None
+    t0 = int(np.flatnonzero(m.any(1))[0]) if m.any() else 0
+    pnl, tr, days = {}, [], G["days"]
+    for t in range(t0, len(days) - 1):
+        js = np.flatnonzero(m[t])
+        if len(js) > p["top"]:
+            js = js[np.argsort(-sc[t, js], kind="stable")[:p["top"]]]
+        if rng is not None and len(js):
+            q = np.flatnonzero(el[t])
+            js = rng.choice(q, size=min(len(js), len(q)), replace=False)
+        r = R[t, js] - cst
+        pnl[days[t]] = float(r.sum() / p["top"])
+        stp = G["H"][t, js] >= G["REF"][t, js] * (1 + STOP)
+        tr += [{"in": days[t], "out": days[t], "ret": float(x), "hold": 0, "code": G["codes"][j], "side": "空", "why": "停損" if z else "收盤", "_": (t, int(j))} for x, j, z in zip(r, js, stp)]
+    return Result(pnl=pnl, capital=1.0, trades=tr)
+
+
+def oos(only):
+    from bt.validate import metrics
+    Q.setup()
+    live, out, daily = Q.live_sets(), {}, {}
+    st = lambda m: {**{a: (m or {}).get(a) for a in ("sharpe", "perYearPct", "mdd", "mddDays", "yearly")}, **{a: ((m or {}).get("trades") or {}).get(a) for a in ("n", "avg", "med", "win")}}  # noqa: E731
+    for k in only:
+        r = run(k)
+        a, z = st(metrics(r, None, Q.IS_END)), st(metrics(r, "2020-01-01"))
+        R, new = Q.gross()[0], [t["_"] for t in r.trades if t["in"] > Q.IS_END]
+        for nm, how in (("ex", I.IDEAS[k].get("ctl", "r1")), ("ex_strict", "strict")):
+            C2, by = Q.control(-1, how), {}
+            for t, j in new:
+                if np.isfinite(C2[t, j]):
+                    by.setdefault(t, []).append(R[t, j] - C2[t, j])
+            v = [float(np.mean(x)) for x in by.values()]
+            z[nm], z[nm + "_t"] = float(np.mean(v)) * 100, Q.tstat(v)
+        z["重疊%"] = {n: round(100 * len(set(new) & s) / max(1, len(new)), 1) for n, s in live.items()}
+        z["過關（日線口徑）"] = bool(z["avg"] > 0 and z["sharpe"] >= .5 and z["ex"] > 0)
+        out[k], daily[k] = {"is": a, "oos": z}, {d: round(x, 6) for d, x in r.pnl.items()}
+        g = lambda x: {q: round(y, 3) if isinstance(y, float) else y for q, y in x.items()}  # noqa: E731
+        print(k, I.IDEAS[k]["name"], "\n   內", g(a), "\n   外", g(z), flush=True)
+    import pandas as pd
+    print(pd.DataFrame(daily).fillna(0)[lambda x: x.index > Q.IS_END].corr().round(2).to_string(), flush=True)
+    fp = OUTD / "oos_scan.json"
+    old = json.loads(fp.read_text(encoding="utf-8")) if fp.exists() else {}
+    fp.write_text(json.dumps({**old, **out}, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+    (OUTD / "oos_daily.json.gz").write_bytes(gzip.compress(json.dumps(daily).encode(), 9, mtime=0))
+
+
 if __name__ == "__main__":
     c, *a = sys.argv[1:]
-    {"m1": m1}[c](a)
+    if c != "m1":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import research_dt50 as Q
+        import research_dt50_ideas as I
+    {"m1": m1, "oos": oos}[c](a)
