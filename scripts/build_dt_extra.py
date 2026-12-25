@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 
@@ -301,6 +302,76 @@ def build_wap(data_dir: Path, out: Path, days: int = 20):
     print(f"疑似投信連續賣：{'紀錄 ' + str(len(hist)) + ' 天' if w is not None else '營運還沒產生 data/flow/wap_list.json'} → public/data/wap_list.json")
 
 
+def _md_sections(text: str) -> dict:
+    """研究報告 md → {標題: [行...]}（## 與 ### 都切）"""
+    sec, cur = {}, None
+    for line in text.splitlines():
+        if line.startswith("## ") or line.startswith("### "):
+            cur = line.lstrip("#").strip()
+            sec[cur] = []
+        elif cur:
+            sec[cur].append(line)
+    return sec
+
+
+def _plain(s: str) -> str:
+    return re.sub(r"\*\*|`", "", s).strip()
+
+
+def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
+    """股性黑K（dt_blackbody）、弱勢股急漲（dt_weakpop）試行頁：研究報告的 09:05 版數字（照抄表格，不重算）、registry、
+    營運紙上紀錄 data/strategy/dt_trial.json（還沒產生就空）、回測最近幾筆。候選讀 dt_preview.json（網站端）。"""
+    import csv, shutil
+    reg = (_load(data_dir / "research" / "registry.json", {}) or {}).get("items") or {}
+    live = _load(data_dir / "strategy" / "dt_trial.json", None) or {}
+    root = data_dir.parent
+    img_out = out / "research_img"
+    doc = {"asof": live.get("asof"), "updatedAt": live.get("updatedAt"), "ready": bool(live), "strats": {}}
+    for key, rid in (("blackbody", "dt_blackbody"), ("weakpop", "dt_weakpop")):
+        r = reg.get(rid) or {}
+        md = root / "docs" / "research" / f"{rid}.md"
+        sec = _md_sections(md.read_text(encoding="utf-8")) if md.exists() else {}
+        def pick(prefix):
+            return next((v for k, v in sec.items() if k.startswith(prefix)), [])
+        concl = [_plain(x) for x in pick("1. 結論") if x.strip()]
+        t0905, period = [], None
+        for x in pick("09:05 放空版"):
+            c = [y.strip() for y in x.strip().strip("|").split("|")]
+            if len(c) == 2 and not set(c[0]) <= set("-: "):
+                if c[0].startswith("項目"):
+                    period = c[0].replace("項目", "").strip("（）() ")
+                else:
+                    t0905.append([c[0], c[1]])
+        idea = [_plain(x.lstrip("- ")) for x in pick("3. 交易想法") if x.strip().startswith("-")]
+        # 報告寫於上線前（「現在不上線。使用者同意才做紙上試行。」），2026-12-25 使用者已決定試行 → 拿掉這兩句免得誤會
+        apply_ = [re.sub(r"現在不上線。\s*|使用者同意才做紙上試行。\s*", "", _plain(x)).strip() for x in pick("7. 怎麼應用")
+                  if x.strip() and not x.strip().startswith("-") and not x.startswith("上線狀態")]
+        apply_ = [x for x in apply_ if x]
+        cases = [_plain(x.lstrip("- ")) for x in pick("7. 怎麼應用") if x.strip().startswith("-")]
+        imgs = []
+        for x in pick("09:05 放空版") + pick("視覺化與持股明細"):
+            m = re.search(r"!\[([^\]]*)\]\((img/[^)]+)\)", x)
+            if m and (root / "docs" / "research" / m.group(2)).exists():
+                img_out.mkdir(parents=True, exist_ok=True)
+                name = Path(m.group(2)).name
+                shutil.copyfile(root / "docs" / "research" / m.group(2), img_out / name)
+                imgs.append({"alt": m.group(1), "src": f"research_img/{name}"})
+        bt_recent = []
+        f = data_dir / "research" / "reports" / f"{rid}_0905_trades.csv"
+        if f.exists():
+            rows = list(csv.reader(f.open(encoding="utf-8-sig")))
+            for row in rows[1:][-recent:][::-1]:
+                if len(row) >= 7:
+                    bt_recent.append({"date": row[0], "code": row[1], "name": row[2], "ret": _r(float(row[5]) if row[5] else None), "exit": row[6]})
+        st = (live.get("strats") or {}).get(key) or {}
+        doc["strats"][key] = {"id": rid, "name": r.get("name"), "verdict": r.get("verdict"), "live": r.get("live"), "date": r.get("date"),
+                              "full": {"sharpe": _r(r.get("sharpe")), "ann": _r(r.get("ann"), 1), "mdd": _r(r.get("mdd"), 1), "n": r.get("n"), "oosSharpe": _r(r.get("oosSharpe"))},
+                              "concl": concl, "period": period, "t0905": t0905, "idea": idea, "apply": apply_, "cases": cases, "imgs": imgs,
+                              "btRecent": bt_recent, "trades": st.get("trades") or [], "summary": st.get("summary")}
+    _dump(out / "dt_trial.json", doc)
+    print(f"股性黑K／弱勢股急漲：紙上紀錄{'有' if live else '還沒有（營運未產生 dt_trial.json）'} → public/data/dt_trial.json")
+
+
 def build(data_dir: Path, out: Path):
     out.mkdir(parents=True, exist_ok=True)
     build_limitup(data_dir, out)
@@ -311,3 +382,4 @@ def build(data_dir: Path, out: Path):
     build_preview(data_dir, out)
     build_euphoria(data_dir, out)
     build_wap(data_dir, out)
+    build_dt_trial(data_dir, out)
