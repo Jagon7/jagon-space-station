@@ -56,8 +56,128 @@ def need():
     print(res["合計要抓"], res["日線"])
 
 
+CUT = {"close": "2019-12-31", "min": "2023-12-31"}
+BASES = {"bo": Q.BO, "ep": Q.EP, "ps": Q.PS}
+_EV: dict = {}
+ENTRY = ("kind", "side", "rank", "adr", "run", "age", "base", "hl", "contr", "trend", "width", "orn", "line", "gap", "vol", "pace", "rev", "eps", "quiet",
+         "up", "small", "short", "above", "way", "stop")
+
+
+def events(p, mode, delay=1, seed=None):
+    k = (mode, delay, seed, *(repr(p.get(x)) for x in ENTRY))
+    if k not in _EV:
+        E = Q.events_close(p) if mode == "close" else Q.events_min(p, delay, seed)
+        _EV[k] = rand_like(E, p, seed) if mode == "close" and seed is not None else E
+    return _EV[k]
+
+
+def rand_like(E, p, seed):
+    """收盤版隨機對照：同一天、同樣檔數，從股池隨機挑（多單一樣要收紅、沒漲停、停損寬度不超過規定；空單一樣要有券）"""
+    F, rng = Q.feats(), np.random.default_rng(100 + seed)
+    A, C, O = G["A"], G["C"], G["O"]
+    T, J, X, S = [], [], [], []
+    for t in np.unique(E["t"]):
+        n = int((E["t"] == t).sum())
+        with np.errstate(invalid="ignore", divide="ignore"):
+            if E["side"] > 0:
+                w = A[t] / F["La"][t] - 1
+                ok = F["U"][t] & ~G["BAD"][t] & (C[t] > O[t]) & (C[t] < G["lu"][t]) & (w > 0) & (w <= (p["width"] or 9) * F["adr"][t])
+                px, st = A[t], F["La"][t]
+            else:
+                st = np.nanmax(F["Ha"][t - 5:t], 0)
+                px = F["Oa"][t]
+                ok = F["U"][t] & ~G["BAD"][t] & F["short"][t] & ~F["disp"][t] & (O[t] > G["ld"][t]) & (O[t] < G["lu"][t]) & (st > px)
+        js = np.flatnonzero(ok)
+        js = rng.choice(js, min(n, len(js)), replace=False)
+        T += [t] * len(js); J += list(js); X += list(px[js]); S += list(st[js])
+    return Q._ev(T, J, X, S, E["side"], [999 if E["side"] > 0 else -1] * len(T))
+
+
+def one(p, mode, size=Q.SIZE, mult=1.0, seed=None, delay=1, start=None, slip=None, rnd=None):
+    E = events(p, mode, delay, seed)
+    P = Q.paths(E, p, mult, slip)
+    return E, P, Q.book([(E, P, p)], start or (Q.START if mode == "close" else Q.M_START), size=size, rnd=rnd)
+
+
+def row(p, mode, luck=0, **k):
+    E, P, R = one(p, mode, **k)
+    c = CUT[mode]
+    st = k.get("start") or (Q.START if mode == "close" else Q.M_START)
+    m = np.array([G["days"][t] >= st for t in E["t"]], bool)
+    o = {"單筆": Q.split(E, P, p, c, mask=m), "帳戶": {"all": Q.acct(R), "IS": Q.acct(R, st, c), "OOS": Q.acct(R, Q.V._next_day(c))}, "資金不夠跳過": R.extra["skip"]}
+    if luck:
+        z = [Q.acct(Q.book([(E, P, p)], st, size=k.get("size", Q.SIZE), rnd=i)) for i in range(luck)]
+        o["抽籤中位"] = {x: float(np.median([q[x] for q in z])) for x in ("sharpe", "ann", "mdd")} | {"最差回撤": float(min(q["mdd"] for q in z))} if E["t"].size > 5 else {}
+    return o
+
+
+def brief(o):
+    f = lambda x, n=2: "—" if x is None else f"{x:+.{n}f}"  # noqa: E731
+    a = o["單筆"].get("all", {"n": 0})
+    s = f"n{a['n']} 每筆{f(a.get('avg'))} t{f(a.get('t'), 1)} 勝{f(a.get('win'), 0)} R{f(a.get('R'))} 去頭5%{f(a.get('ex5'))}"
+    for k in ("IS", "OOS"):
+        s += f" {k}{f((o['單筆'].get(k) or {}).get('avg'))}"
+    b = o["帳戶"]
+    return s + "｜" + " ".join(f"{k} 夏{f(b[k]['sharpe'])} 年{f(b[k]['ann'], 1)} DD{f(b[k]['mdd'], 0)}" for k in ("all", "IS", "OOS")) + (f"｜抽籤{f(o['抽籤中位'].get('sharpe'))}" if o.get("抽籤中位") else "")
+
+
+def scan(kind=None):
+    F = Q.feats()
+    kinds = [kind] if kind else ["bo", "ep", "ps"]
+    m = np.zeros(G["C"].shape, bool)
+    for nm, p in WIDE.items():
+        if nm in FETCH and nm[:2] in kinds:
+            m |= Q.need_mask(p)
+    res = {"1分K": Q.load_bars(m), "asOf": G["days"][-1]}
+    print(res)
+    for kd in kinds:
+        B = BASES[kd]
+        V = {"台股版": {}, "原文版": Q.LIT[kd]}
+        if kd != "ps":
+            V |= {"不看燈": {"gate": 0, "half": None}, "只在綠燈": {"gate": 2, "half": None}, "紅燈不做": {"gate": 1, "half": None}, "不先賣一半": {"part": 0}, "第3天賣一半": {"part_day": 3},
+                  "賣1/3": {"part": 0.33}, "停損不移成本": {"be": False}, "20日線出": {"ma": 20}, "5日線出": {"ma": 5}, "不停損": {"stop": False}, "隔天開盤賣": {"exit_at": "open"},
+                  "不限停損寬度": {"width": None}, "停損寬度減半": {"width": B["width"] / 2}, "20日線＋不賣一半": {"ma": 20, "part": 0}}
+        if kd == "bo":
+            V |= {f"排名前{100 - r * 100:.0f}%": {"rank": r} for r in (.8, .95, .98)} | {f"ADR≥{a:.0%}": {"adr": a} for a in (.03, .05)} | {f"起漲{a:.0%}": {"run": a} for a in (.2, .5)} \
+                | {f"橫盤≥{a}天": {"age": a} for a in (5, 15)} | {"不看低點墊高": {"hl": False}, "不看收斂": {"contr": False}, "不看均線": {"trend": False}, "都不看型態": {"hl": False, "contr": False},
+                                                          "上沿改近10天高": {"line": "top10"}}
+        if kd == "ep":
+            V |= {f"跳空≥{a:.0%}": {"gap": a} for a in (.04, .06, .07)} | {f"量≥{a}倍": {"vol": a, "pace": z} for a, z in ((0, 0), (2, .67), (4, 1.5), (6, 2))} \
+                | {"不看營收": {"rev": None}, "營收≥0": {"rev": 0.0}, "營收≥50%": {"rev": .5}, "營收≥100%": {"rev": 1.0}, "加季EPS≥25%": {"eps": .25}, "前半年漲≤20%": {"quiet": .2}, "前半年漲≤0": {"quiet": 0.0},
+                   "原文不看財報": {**Q.LIT["ep"], "rev": None, "eps": None}}
+        if kd == "ps":
+            V |= {f"拋物線≥{a:.0%}": {"up": a} for a in (.4, .6, .8)} | {f"連漲≥{a}天": {"run": a} for a in (2, 4, 5)} | {"只准平盤上空": {"above": True}, "不管券": {"short": False}, "當天回補": {"cover": "day"},
+                  "不停損": {"stop": False}, "抱5天": {"cover": "x", "maxd": 5}, "抱10天": {"cover": "x", "maxd": 10}, "停損寬度≤2ADR": {"width": 2.0}}
+        for mode in ("close", "min"):
+            W = dict(V)
+            if mode == "min":
+                W |= {"開盤1分鐘": {"orn": 1}, "開盤15分鐘": {"orn": 15}, "開盤60分鐘": {"orn": 60}}
+                if kd == "ps":
+                    W |= {f"進場法{i}": {"way": i} for i in "123"}
+            out = {}
+            for nm, ch in W.items():
+                out[nm] = row({**B, **ch}, mode, luck=20 if nm in ("台股版", "原文版") else 0)
+                print(kd, mode, nm, brief(out[nm]), flush=True)
+            for nm, k in {"成本加倍": {"mult": 2.0}, "等權10%不看停損": {"size": {"risk": None, "cap": .1}}, "等權20%": {"size": {"risk": None, "cap": .2}}, "風險0.5%": {"size": {"risk": .005, "cap": .2}},
+                          "風險0.25%": {"size": {"risk": .0025, "cap": .2}}, "小帳戶25%×4檔": {"size": {"risk": .01, "cap": .25, "n": 4}}, "風險2%": {"size": {"risk": .02, "cap": .3}},
+                          **{f"隨機{i}": {"seed": i} for i in range(5)}, **({"晚3分鐘": {"delay": 3}, "晚10分鐘": {"delay": 10}, "滑價0": {"slip": 0.0}, "滑價0.6%": {"slip": .006}} if mode == "min" else {"2020-03 起": {"start": Q.M_START}})}.items():
+                out[nm] = row(B, mode, **k)
+                print(kd, mode, nm, brief(out[nm]), flush=True)
+            # 分燈號
+            p = {**B, "gate": 0}
+            E = events(p, mode)
+            P = Q.paths(E, p)
+            lt = F["light"][E["t"]] if len(E["t"]) else np.array([])
+            out["燈號"] = {c: Q.split(E, P, p, CUT[mode], mask=lt == i) for i, c in enumerate("紅黃綠")}
+            yr = np.array([G["days"][t][:4] for t in E["t"]])
+            out["逐年單筆"] = {y: [int((yr == y).sum()), float(np.mean([h["ret"] for h, q in zip(P, yr == y) if q]) * 100)] for y in np.unique(yr)}
+            print(kd, mode, {c: (x.get("all", {}).get("n"), x.get("all", {}).get("avg")) for c, x in out["燈號"].items()}, out["逐年單筆"], flush=True)
+            res[f"{kd}_{mode}"] = out
+    dump("scan_" + "_".join(kinds), res)
+
+
 if __name__ == "__main__":
     a = time.time()
     Q.L.load()
-    {"need": need}[sys.argv[1]](*sys.argv[2:])
+    {"need": need, "scan": scan}[sys.argv[1]](*sys.argv[2:])
     print("秒", round(time.time() - a))
