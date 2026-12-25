@@ -198,6 +198,50 @@ def attack(ids: list):
     (OUT / "attack.json").write_text(json.dumps(out, ensure_ascii=False, default=float), encoding="utf-8")
 
 
+def ablate():
+    """第 3 輪攻擊（只用樣本內）：把每個候選最特別的那個條件拿掉，差額還是正的嗎？差額不顯著＝那個條件只是裝飾 → ablate.json"""
+    import research_swing50_rebuild as B
+    from research_swing50_lib import pct, ret, rs, sh
+    L.load(L.IS_END)
+    G = L.G
+
+    def plain_mom(H=20):
+        x = sh(ret(230), 20)
+        return L.Sig((pct(x) >= .9) & (B.near() >= .9) & (pct(B.surlv()) >= .5), x, H)
+
+    def fast(H=40):                                    # 同樣漲幅、但靠少數大漲
+        s = B.frog(H, up=0, sq=.5, eq=.5)
+        u = rs((G["r1"] > 0) * 1.0, 60, "mean")
+        t = pct(ret(60)) >= .8
+        s.S &= pct(u, t & G["U"]) <= 1 / 3
+        return s
+
+    def monthstart(H=20):                              # 月初買、只看最近一個月驚喜，不要求連續三個月
+        q = pct(B.surlv()) >= .9
+        return L.Sig(q & L.only_days(L.month_starts()) & (B.near() >= .85), B.surlv(), H)
+    T = {
+        "慢漲 R201": (lambda: B.frog(sq=.5, eq=.5), {"不看漲法": lambda: B.frog(up=0, sq=.5, eq=.5), "反過來：靠大漲": fast, "不看營收": lambda: B.frog(eq=.5), "不看本益比": lambda: B.frog(sq=.5)}),
+        "獲利動能 R208": (lambda: B.valmom(eq=.6, r120=.7, sq=.7), {"不看本益比": lambda: B.valmom(eq=0, r120=.7, sq=.7), "不看漲幅": lambda: B.valmom(eq=.6, r120=0, sq=.7), "不看營收": lambda: B.valmom(eq=.6, r120=.7, sq=0)}),
+        "驚喜不貴 R207": (lambda: B.surp(40, .8, r250=1 / 3, eq=2 / 3), {"不看本益比": lambda: B.surp(40, .8, r250=1 / 3), "不看驚喜": lambda: B.surp(40, 0, r250=1 / 3, eq=2 / 3), "不看漲跌": lambda: B.surp(40, .8, eq=2 / 3)}),
+        "融資沒追 R203": (lambda: B.surp(30, .8, r250=1 / 3, mq=1 / 3), {"不看融資": lambda: B.surp(30, .8, r250=1 / 3), "不看驚喜": lambda: B.surp(30, 0, r250=1 / 3, mq=1 / 3)}),
+        "殘差動能 R202": (lambda: B.resmom(sq=.5), {"換成一般動能": plain_mom, "不看營收": lambda: B.resmom(), "不看一年高": lambda: B.resmom(nh=0, sq=.5)}),
+        "連續驚喜 R109": (lambda: B.pre(20, nh=.85), {"只看最近一個月": monthstart, "不看一年高": lambda: B.pre(20)}),
+    }
+    out = {}
+    for nm, (base, ctl) in T.items():
+        r = L.calendar(base(), "2014-05-01")
+        a = np.where(r["act"], r["net"], np.nan)
+        ds = np.array(L.G["days"]) >= "2014-05-01"
+        g = lambda v: f"{f(np.nanmean(v[ds]) * 24500, 1)}%/t{f(L.tstat(v[ds]), 1)}"  # noqa: E731
+        out[nm] = {"原版": g(a)}
+        for k, fn in ctl.items():
+            q = L.calendar(fn(), "2014-05-01")
+            b = np.where(q["act"], q["net"], np.nan)
+            out[nm][k] = f"{g(b)}（原版多 {g(a - b)}）"
+        print(nm, out[nm], flush=True)
+    (OUT / "ablate.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "layers":
@@ -206,6 +250,8 @@ if __name__ == "__main__":
         from research_swing50_ideas import ALL
         only = set(sys.argv[2:])
         screen([i for i in ALL if not only or i.id in only], "is" if not only else "is_test")
+    if cmd == "ablate":
+        ablate()
     if cmd == "attack":
         attack(sys.argv[2:])
     if cmd == "rb":                                   # 重建版；和 is.json（沒有就用 is_test.json）全部想法一起做多重檢定
