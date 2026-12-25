@@ -283,7 +283,7 @@ def row(rows, cst):
     by = df.groupby("t")["g"]
     p = by.sum() / TOP - by.count() * cst / TOP
     ex = (df["g"] - df["c"]).groupby(df["t"]).mean().dropna()
-    return {"n": len(df), "net": round((df["g"].mean() - cst) * 100, 3), "t": round(tstat(p), 2), "ex": round(ex.mean() * 100, 3), "t_ex": round(tstat(ex), 2)}
+    return {"n": len(df), "net": round(float(df["g"].mean() - cst) * 100, 3), "t": round(tstat(p), 2), "ex": round(float(ex.mean()) * 100, 3), "t_ex": round(tstat(ex), 2)}
 
 
 def attack(only):
@@ -309,11 +309,10 @@ def attack(only):
              "拿掉現行 6 個放空策略選到的": f(C2, lambda t, j: (t, j) not in old),
              "和現行重疊%": {q: round(100 * len(sets[k] & s) / max(1, len(sets[k])), 1) for q, s in live.items()}}
         res[k] = o
-        print(k, v["name"], flush=True)
-        for q, x in o.items():
-            print("   ", q, x, flush=True)
+        g = lambda x: f"{x['net']:+.2f}({x['t']:+.1f})/{x['ex']:+.2f}({x['t_ex']:+.1f})n{x['n']}" if "net" in x else f"n{x.get('n')}"  # noqa: E731
+        print(k, v["name"], "淨(t)/超額(t)", " | ".join(f"{q[:8]} {g(x)}" for q, x in o.items() if q != "和現行重疊%"), o["和現行重疊%"], flush=True)
     ov = {a: {z: round(100 * len(sets[a] & sets[z]) / max(1, len(sets[a])), 0) for z in only if z != a} for a in only}
-    print("彼此重疊%（列選到的有幾 % 也在欄）", json.dumps(ov, ensure_ascii=False), flush=True)
+    print("彼此重疊 ≥ 25%：", {f"{a}→{z}": x for a, v in ov.items() for z, x in v.items() if x >= 25}, flush=True)
     # 現行策略與全股池同口徑每日損益（當去重複的迴歸因子）
     R, base = gross()[0], {}
     for nm, s in live.items():
