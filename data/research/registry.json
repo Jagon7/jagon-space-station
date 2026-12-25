@@ -1860,7 +1860,7 @@
    "oosSharpe": 0.7203723191445229,
    "script": "scripts/research_dt50_final.py sop",
    "doc": "docs/research/dt50_v1.md",
-   "live": "未上線（研究）",
+   "live": "等力竭版紙上追蹤（使用者 2026-12-25 決定，12-28 起；只記錄、不下單、不推播）；09:05 直接空的原版未上線",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
