@@ -2,9 +2,9 @@
 空族群弱勢（當沖）→ public/data/group_weak.json
 
 規則（scripts/research_dt_new.py 回測，2012 起三段都賺）：
-  族群：一檔只歸一個主要業務（config/main_business.json，scripts/theme_groups.py main_groups；2026-12-25 使用者決定改用，原本是 MoneyDJ 產業分類併寬、一檔多族群）；
-        換分類的回測：09:20 進場夏普 2.14 → 1.80、每筆 +0.38% → +0.32%；開盤空夏普 2.00 → 1.81、每筆 +0.43% → +0.38%（data/research/round7/main_groups.json）
-        沒有歸類的股票（undecided）不參加；分類檔讀不到時退回公開資訊觀測站產業別
+  族群：MoneyDJ 產業分類併寬、一檔可屬多個族群、排除本業不符成員（scripts/theme_groups.py weak_groups）；
+        2026-12-25 試換成一檔一個主要業務，09:20 進場夏普 1.98 → 1.80、每筆 +0.35% → +0.32%，使用者決定換回（data/research/round7/main_groups.json）
+        沒有 data/industry/moneydj.json 時退回公開資訊觀測站產業別
   今天：同族群有股票收漲停＝強勢股；
         同族群、前 60 天日報酬相關係數 ≥ 0.4（走勢相似；2026-12-13 使用者同意從 0.5 改）、今天漲 +2%～+9%（被帶上去、沒漲停）、成交 ≥ 5000 萬＝弱勢股
   明天：開盤 ≥ 今天收盤才放空（08:30～09:00 掛今天收盤價限價賣，開低不會成交），收盤回補；漲到今天收盤 +DT_STOP%（7.5%）停損
@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 
 from build_strategy import DT_STOP, TPE, _load, limit_up, next_trading_day, tick
-from theme_groups import main_groups
+from theme_groups import weak_groups
 
 MAX = 10
 CORR_MIN = 0.4   # 2026-12-13 使用者同意 0.5 → 0.4（第四輪驗證）
@@ -54,11 +54,7 @@ def build(data_dir: Path, public_dir: Path):
     last, q = days[-1]
     holidays = set((_load(data_dir / "calendar.json", {}) or {}).get("holidays", []))
     nxt = next_trading_day(last, holidays)
-    try:
-        tg = main_groups()   # 一檔一個主要業務（2026-12-25 使用者決定）
-    except (OSError, ValueError, KeyError) as e:
-        print(f"⚠ 主要業務分類讀不到（{type(e).__name__}），族群弱勢退回官方產業別")
-        tg = {}
+    tg = weak_groups(data_dir)
     if tg:
         mem_of: dict[str, list] = {}
         for g, cs in tg.items():

@@ -80,12 +80,12 @@ def _clean(out: dict, ind: dict, data_dir: Path) -> dict:
 
 
 def groups(data_dir: Path | None = None, clean: bool = False, filter_only: bool = False) -> dict:
-    """clean=False：原本的族群（2026-12-25 前上線策略用；現在族群最弱勢、族群點火改用 main_groups）
+    """clean=False：原本的族群（族群點火 2026-12-25 起改用 main_groups）
     clean=True（顯示用，例：美股族群熱度對應台股）：
       ① 合併的族群改用「成員最多的細產業」命名（名稱要涵蓋全部成員；原本取最短的名字會把 20 檔輔助醫材叫成「隱形眼鏡」）
       ② 原本的細產業（3～MAX_N 檔）也保留成獨立族群（名字沒被用掉的話）
       ③ 排除本業不在這個族群的成員（_clean）
-    filter_only=True：族群與名稱跟 clean=False 一樣，只做 ③（2026-12-14～12-25 的上線版本，留著比較用）"""
+    filter_only=True：族群與名稱跟 clean=False 一樣，只做 ③（族群弱勢用，見 weak_groups）"""
     data_dir = data_dir or DATA
     fp = data_dir / "industry" / "moneydj.json"
     if not fp.exists():
@@ -142,9 +142,15 @@ def groups(data_dir: Path | None = None, clean: bool = False, filter_only: bool 
     return _clean(out, ind, data_dir)
 
 
+def weak_groups(data_dir: Path | None = None) -> dict:
+    """族群弱勢用的族群：MoneyDJ 併寬、一檔可屬多個族群、排除本業不符成員。
+    2026-12-25 曾換成 main_groups，當晚使用者決定換回（09:20 進場口徑夏普 1.98 vs 1.80）。要換族群只改這裡，復盤、總表、1 分 K 清單會一起變"""
+    return groups(data_dir, filter_only=True)
+
+
 def main_groups() -> dict:
     """每檔只歸一個主要業務（config/main_business.json，2026-12-25 使用者要求檢查分類）→ {主要業務: [代號]}，只留 MIN_N 檔以上的。
-    族群弱勢、族群點火、首頁族群五檔都用這份（2026-12-25 使用者決定上線策略也換）"""
+    族群點火、首頁族群五檔用這份；族群弱勢用 weak_groups（2026-12-25 使用者決定）"""
     doc = json.loads((ROOT / "config" / "main_business.json").read_text(encoding="utf-8"))
     return {g: cs for g, cs in doc["groups"].items() if len(cs) >= MIN_N}
 
