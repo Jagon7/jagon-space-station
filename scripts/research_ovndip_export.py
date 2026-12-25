@@ -5,7 +5,8 @@
   價格欄位都是「相對當天參考價」；隔天欄位（n*）是「相對隔天參考價」，除權息、停牌都對得上
   留下的列：前一天為止 20 天漲幅前 20%、或前 10 天有漲停、或當天跌破前 20 天最低、或當天漲 ≥ 5%、或隨機 12%（對照用，w＝1/0.12）
   touch：2020-03 起「沒開漲停、盤中碰到漲停」的股票日全部（鎖住後打開低接用），另存缺 1 分 K 的清單 need_1m.json
-用法：python scripts/research_ovndip_export.py is｜oos｜touch
+  panic：恐慌開盤當沖（已上線試行的 dt_panic，參數不動）的每日損益與逐筆，給「隔日沖＋當沖」合併用
+用法：python scripts/research_ovndip_export.py is｜oos｜touch｜panic
 """
 from __future__ import annotations
 
@@ -90,5 +91,14 @@ def main(which: str):
     print({k: round(float(np.isnan(v).mean()), 3) for k, v in out.items() if v.dtype == np.float32})
 
 
+def panic():
+    import research_dt_panic as DP
+    r = DP.run(DP.SPEC.params)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "panic.json").write_text(json.dumps({"pnl": {k: v for k, v in r.pnl.items() if v}, "capital": r.capital, "days": [min(r.pnl), max(r.pnl)],
+                                                "trades": r.trades}, default=float), encoding="utf-8")
+    print("panic", len(r.trades), r.capital)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    panic() if sys.argv[1] == "panic" else main(sys.argv[1])
