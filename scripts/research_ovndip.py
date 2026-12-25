@@ -319,14 +319,19 @@ def u_trades(E, B, k=30, x=0.02, delay=1, stop=None, mult=1.0, slip=SLIP, keep=N
 
 
 def premium(gwin=20):
-    """{日期: 最近 gwin 晚強勢股平均隔夜毛報酬}（當天早上開盤後就知道，收盤前可用）"""
+    """{日期: 最近 gwin 晚強勢股平均隔夜毛報酬}（當天早上開盤後就知道，收盤前可用）；全市場事件表太大不進 repo，沒有時讀存好的每日值"""
+    f = D / "premium.json"
+    if not (D / "ev_oos.npz").exists():
+        return {k: np.nan if v is None else v for k, v in json.loads(f.read_text(encoding="utf-8")).items()}
     A = load_all()
     d, T = A["t"], len(A["days"])
     ov = nxt(A) - 1
     h = ~A["disp"] & (A["p_pct20"] >= 0.8) & (A["c"] < A["lu"]) & np.isfinite(ov)
     n = np.bincount(d[h], minlength=T)
     v = pd.Series(np.where(n > 0, np.bincount(d[h], ov[h], T) / np.maximum(n, 1), np.nan))
-    return dict(zip(A["days"], v.shift(1).rolling(gwin).mean()))
+    P = {str(k): float(x) for k, x in zip(A["days"], v.shift(1).rolling(gwin).mean())}
+    f.write_text(json.dumps({k: None if np.isnan(x) else round(x, 8) for k, x in P.items()}, separators=(",", ":")), encoding="utf-8")
+    return P
 
 
 if __name__ == "__main__":

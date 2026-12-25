@@ -2039,6 +2039,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_ovndip": {
+   "name": "鎖漲停打開低接隔日沖（隔夜溢價開關）",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-25",
+   "sharpe": 1.4912708541258461,
+   "ann": 22.016920648678806,
+   "mdd": -9.955861239227417,
+   "n": 1002,
+   "oosSharpe": 1.7224469142585686,
+   "script": "scripts/research_sw_ovndip.py",
+   "doc": "docs/research/sw_ovndip.md",
+   "live": "未上線（人工判定：先紙上追蹤，新資料驗證沒過）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
