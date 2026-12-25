@@ -2063,6 +2063,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt50b_a24": {
+   "name": "全市場人氣王收紅（隔日當沖空）",
+   "kind": "daytrade",
+   "verdict": "小量試行",
+   "date": "2026-12-25",
+   "sharpe": 1.3958076801923263,
+   "ann": 8.869979341547037,
+   "mdd": -14.675726348245831,
+   "n": 3489,
+   "oosSharpe": 1.0899564204092946,
+   "script": "scripts/research_dt50b_final.py sop",
+   "doc": "docs/research/dt50b_a24.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
