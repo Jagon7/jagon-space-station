@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import gzip
+import json
 import sys
 from pathlib import Path
 
@@ -222,6 +224,109 @@ def base(which="is"):
                 R = night(E, {**PARAMS, k: v})
                 R["_d"] = E["days"]
                 show(f"{k}={v}", R, a, z)
+
+
+# ------------------------------------------------------------------ 規則 U：鎖漲停打開低接
+LAST = 264                                            # 13:24 以後不進場
+
+
+def bars_of(E):
+    """碰到漲停的股票日 1 分 K，換成「相對當天參考價」：{事件列: (n,6) 分、開、高、低、收、量(張)}；收盤對不上 1.5% 的丟掉"""
+    want = {}
+    for i, (a, j) in enumerate(zip(E["d"], E["j"])):
+        want.setdefault(str(a)[:7], []).append((i, f"{a}|{E['codes'][j]}"))
+    out, bad = {}, 0
+    for m, ks in want.items():
+        f = D.parent / "intraday_1m" / f"{m}.json.gz"
+        doc = json.loads(gzip.decompress(f.read_bytes())) if f.exists() else {}
+        for i, k in ks:
+            v = doc.get(k)
+            if not v or not v[1]:
+                continue
+            b = np.array(v[1], float)
+            q = 1 + b[:, 1:5] / 1e4
+            if q[0, 0] <= 0:
+                continue
+            q = q * (E["o"][i] / q[0, 0])
+            if b[-1, 0] >= 265 and abs(q[-1, 3] / E["c"][i] - 1) > 0.015:
+                bad += 1
+                continue
+            out[i] = np.column_stack([b[:, 0], q, b[:, 5]])
+    return out, bad
+
+
+def unlock(b, lu, k=30, x=0.02, delay=1, last=LAST):
+    """鎖住累積 ≥ k 分鐘後第一次跌到漲停 −x → 之後第 delay 根開盤買；回傳 (列, 進場價) 或 None"""
+    lim = b[:, 2].max()
+    if lim < lu - 1e-6:
+        return None
+    lk = b[:, 3] >= lim * (1 - 1e-4)
+    cum = np.r_[0, np.cumsum(lk)[:-1]]
+    ix = np.flatnonzero((cum >= k) & (b[:, 3] <= lim * (1 - x)) & (b[:, 0] <= last))
+    if not len(ix) or ix[0] + delay >= len(b):
+        return None
+    i = ix[0] + delay
+    e = b[i, 1]
+    return None if e >= lim * (1 - 1e-4) else (i, e)
+
+
+def u_trades(E, B, k=30, x=0.02, delay=1, stop=None, mult=1.0, slip=SLIP, keep=None, seed=None, top=10, exit_="open"):
+    """逐筆：[事件列, 進場分鐘, 進場價, 淨報酬, 原因]；一天最多 top 檔、先觸發先買"""
+    n1 = nxt(E)
+    rng = np.random.default_rng(seed) if seed is not None else None
+    rows = []
+    for i, b in B.items():
+        if E["disp"][i]:
+            continue
+        z = unlock(b, E["lu"][i], k, x, delay)
+        if rng is not None:                           # 隨機對照：同樣第一次鎖住之後，隨機時間想買、等到買得到才成交
+            lim = b[:, 2].max()
+            f = np.flatnonzero(b[:, 3] >= lim * (1 - 1e-4))
+            if lim < E["lu"][i] - 1e-6 or not len(f):
+                continue
+            w = np.flatnonzero((np.arange(len(b)) > f[0]) & (b[:, 0] <= LAST))
+            if not len(w):
+                continue
+            ok = np.flatnonzero((np.arange(len(b)) >= rng.choice(w)) & (b[:, 0] <= LAST) & (b[:, 1] < lim * (1 - 1e-4)))
+            z = (int(ok[0]), b[ok[0], 1]) if len(ok) else None
+        if z is None:
+            continue
+        q, e = z
+        c, r, why = E["c"][i], None, "隔天開盤"
+        if stop:
+            h = np.flatnonzero(b[q:, 3] <= e * (1 - stop))
+            if len(h):
+                p = min(e * (1 - stop), b[q + h[0], 1]) if h[0] else e * (1 - stop)
+                r, why = p / e - 1 - CD * mult - slip, "停損"
+        if r is None and keep is not None and not keep(E, i, e) and c > E["ld"][i]:
+            r, why = c / e - 1 - CD * mult - slip, "收盤賣"
+        if r is None:
+            f = n1[i] if exit_ == "open" else E["nc"][i]
+            r = c / e * f - 1 - CS * mult - slip
+        if np.isfinite(r):
+            rows.append((i, int(b[q, 0]), e, r, why))
+    rows.sort(key=lambda v: (E["d"][v[0]], v[1], v[0]))
+    if rng is not None:
+        rows = [rows[a] for a in rng.permutation(len(rows))]
+        rows.sort(key=lambda v: E["d"][v[0]])
+    out, cnt = [], {}
+    for v in rows:
+        a = E["d"][v[0]]
+        cnt[a] = cnt.get(a, 0) + 1
+        if cnt[a] <= top:
+            out.append(v)
+    return out
+
+
+def premium(gwin=20):
+    """{日期: 最近 gwin 晚強勢股平均隔夜毛報酬}（當天早上開盤後就知道，收盤前可用）"""
+    A = load_all()
+    d, T = A["t"], len(A["days"])
+    ov = nxt(A) - 1
+    h = ~A["disp"] & (A["p_pct20"] >= 0.8) & (A["c"] < A["lu"]) & np.isfinite(ov)
+    n = np.bincount(d[h], minlength=T)
+    v = pd.Series(np.where(n > 0, np.bincount(d[h], ov[h], T) / np.maximum(n, 1), np.nan))
+    return dict(zip(A["days"], v.shift(1).rolling(gwin).mean()))
 
 
 if __name__ == "__main__":
