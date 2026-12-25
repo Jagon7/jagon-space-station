@@ -121,14 +121,15 @@ def brief(o):
     return s + "｜" + " ".join(f"{k} 夏{f(b[k]['sharpe'])} 年{f(b[k]['ann'], 1)} DD{f(b[k]['mdd'], 0)}" for k in ("all", "IS", "OOS")) + (f"｜抽籤{f(o['抽籤中位'].get('sharpe'))}" if o.get("抽籤中位") else "")
 
 
-def scan(kind=None):
+def scan(kind=None, only=None):
     F = Q.feats()
     kinds = [kind] if kind else ["bo", "ep", "ps"]
+    modes = [only] if only else ["close", "min"]
     m = np.zeros(G["C"].shape, bool)
     for nm, p in WIDE.items():
         if nm in FETCH and nm[:2] in kinds:
             m |= Q.need_mask(p)
-    res = {"1分K": Q.load_bars(m), "asOf": G["days"][-1]}
+    res = {"1分K": Q.load_bars(m) if "min" in modes else None, "asOf": G["days"][-1]}
     print(res)
     for kd in kinds:
         B = BASES[kd]
@@ -148,7 +149,7 @@ def scan(kind=None):
         if kd == "ps":
             V |= {f"拋物線≥{a:.0%}": {"up": a} for a in (.4, .6, .8)} | {f"連漲≥{a}天": {"run": a} for a in (2, 4, 5)} | {"只准平盤上空": {"above": True}, "不管券": {"short": False}, "當天回補": {"cover": "day"},
                   "不停損": {"stop": False}, "抱5天": {"cover": "x", "maxd": 5}, "抱10天": {"cover": "x", "maxd": 10}, "停損寬度≤2ADR": {"width": 2.0}}
-        for mode in ("close", "min"):
+        for mode in modes:
             W = dict(V)
             if mode == "min":
                 W |= {"開盤1分鐘": {"orn": 1}, "開盤15分鐘": {"orn": 15}, "開盤60分鐘": {"orn": 60}}
@@ -173,7 +174,7 @@ def scan(kind=None):
             out["逐年單筆"] = {y: [int((yr == y).sum()), float(np.mean([h["ret"] for h, q in zip(P, yr == y) if q]) * 100)] for y in np.unique(yr)}
             print(kd, mode, {c: (x.get("all", {}).get("n"), x.get("all", {}).get("avg")) for c, x in out["燈號"].items()}, out["逐年單筆"], flush=True)
             res[f"{kd}_{mode}"] = out
-    dump("scan_" + "_".join(kinds), res)
+    dump("scan_" + "_".join(kinds + modes), res)
 
 
 if __name__ == "__main__":
