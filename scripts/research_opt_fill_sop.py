@@ -225,6 +225,8 @@ def euphoria():
     def up915(d):   # 09:00 → 09:15 台指期（日盤第 0 分鐘＝08:45）
         b = tx.get(d) or {}
         return None if 15 not in b or 29 not in b else b[29][3] > b[15][0]
+    out["同樣這些有 1 分 K 的筆數：日線口徑"] = grp(have, lambda t: "有 1 分 K", sp.is_end)
+    out["沒有 1 分 K 的筆數（2020 起）：日線口徑"] = grp([t for t in base.trades if t["in"] >= "2020" and (t["in"], t["code"]) not in B], lambda t: "沒有 1 分 K", sp.is_end)
     out["1 分 K 口徑：抱到收盤"] = alt(lambda t, b: short_1m(t, b, 0))
     for lab, k in (("09:30", 30), ("10:00", 60), ("11:00", 120), ("12:00", 180)):
         out[f"1 分 K 口徑：{lab} 回補"] = alt(lambda t, b, k=k: short_1m(t, b, 0, k))
