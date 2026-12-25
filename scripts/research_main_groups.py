@@ -40,6 +40,7 @@ def compare(names):
         for lab, fn in (("現在的分類", lambda *a, **k: _orig(filter_only=True)), ("一檔一個主要業務", lambda *a, **k: tg.main_groups())):
             tg.groups = fn
             L._SIG.clear()
+            L._SW.clear()          # 不清會拿到前一種分類的交易（第一次跑族群點火兩邊一模一樣就是這樣）
             out = run_pipeline(spec, run, n_random=2, walk_forward=False)
             s = out["steps"]
             f = s["full"]
