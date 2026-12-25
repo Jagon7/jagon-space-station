@@ -69,10 +69,10 @@ def runner(kd, mode):
     return run
 
 
-def go(kd, X=None):
+def go(kd, X=None, only=None):
     BENCH.update(Q.L.bench_0050())
     res = {}
-    for mode in ("close", "min"):
+    for mode in ([only] if only else ["close", "min"]):
         sp = spec(kd, mode)
         out = run_pipeline(sp, runner(kd, mode), n_random=5, walk_forward=True, train_years=2 if mode == "min" else 5)
         r = runner(kd, mode)(sp.params)
@@ -86,7 +86,7 @@ def go(kd, X=None):
             T = X.TEXT[kd] if X else {}
             md = report.build(out, T.get("conclusion", "（草稿）"), T.get("opts", []), T.get("apply", ""), T.get("cases"), T.get("data", ""), T.get("bias", ""), T.get("live", ""))
             report.save(out, md + "\n" + T.get("extra", ""))
-    M.dump(f"final_{kd}", res)
+    M.dump(f"final_{kd}" + (f"_{only}" if only else ""), res)
 
 
 def combo():
@@ -143,10 +143,12 @@ if __name__ == "__main__":
     for nm, p in M.WIDE.items():
         if nm in M.FETCH and ("主版本" in nm if kd == "all" else nm[:2] == kd):
             m |= Q.need_mask(p)
-    print(Q.load_bars(m))
+    only = sys.argv[2] if len(sys.argv) > 2 else None        # close＝只跑收盤版，不需要 1 分 K
+    if only != "close":
+        print(Q.load_bars(m))
     try:
         import research_qulla_texts as X
     except ImportError:
         X = None
-    combo() if kd == "all" else go(kd, X)
+    combo() if kd == "all" else go(kd, X, only)
     print("秒", round(time.time() - a))
