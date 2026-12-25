@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""
+波段 50 想法（swing50）主程式。流程事先寫死：
+  is     樣本內（≤ 2019-12-31，資料實體截斷）跑全部想法 → data/research/swing50/is.json、docs/research/swing50/is.md
+  rb     樣本內的重建版（research_swing50_rebuild.py；只能用樣本內資料改）→ is_rb.json
+  oos    只對 frozen.json（樣本內過關、寫死的名單）跑一次 2020 年以後 → oos.json
+過關標準（看結果之前寫死）：
+  樣本內  主檢定＝日曆時間組合扣成本後的每日超額（對同日股池等權）單尾 Newey-West t；全部想法（含重建版）一起做 Benjamini-Hochberg，錯誤發現率 10%
+          另外要：前後兩半超額都 > 0、不重複的進場 ≥ 100 筆
+  樣本外  只看一次：扣成本超額 > 0，單尾 p 用 Holm 校正（只校正進到樣本外的檔數）；再跑 SOP 八步門檻、同樣訊號隨機挑 20 次、對 0050 含息的 alpha
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+import time
+import traceback
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import research_swing50_lib as L  # noqa: E402
+
+OUT = L.SW
+DOC = Path(__file__).resolve().parent.parent / "docs" / "research" / "swing50"
+Q = 0.10
+
+
+def pval(t):
+    return 1.0 if t is None or not math.isfinite(t) else 0.5 * math.erfc(t / math.sqrt(2))
+
+
+def bh(ps: dict, q=Q) -> set:
+    xs = sorted(ps.items(), key=lambda kv: kv[1])
+    k = max([i for i, (_, p) in enumerate(xs, 1) if p <= q * i / len(xs)], default=0)
+    return {n for n, _ in xs[:k]}
+
+
+def ev(sig, start, a=None, b=None) -> dict:
+    """日曆時間組合的統計；a～b 切期間"""
+    r = L.calendar(sig, start)
+    ds = np.array(L.G["days"])
+    m = r["act"].copy()
+    if a:
+        m &= ds >= a
+    if b:
+        m &= ds <= b
+    net, gro, n = r["net"][m], r["gross"][m], r["n"][m]
+    new = int(r["new"][(ds >= (a or "0")) & (ds <= (b or "9"))].sum())
+    if len(net) < 60:
+        return {"days": int(len(net)), "new": new, "t": None}
+    h = len(net) // 2
+    return {"days": int(len(net)), "new": new, "avgN": float(n.mean()), "net": float(net.mean() * 245 * 100), "gross": float(gro.mean() * 245 * 100),
+            "t": float(L.tstat(net)), "tg": float(L.tstat(gro)), "h1": float(net[:h].mean() * 24500), "h2": float(net[h:].mean() * 24500),
+            "per": float((net * n).sum() / max(new, 1) * 100), "perg": float((gro * n).sum() / max(new, 1) * 100)}
+
+
+def slot(sig, start, end=None, **k) -> dict:
+    from bt import validate as V
+    r = L.slots(sig, start=start, end=end, **k)
+    m = V.metrics(r) or {}
+    t = m.get("trades") or {}
+    return {"sharpe": m.get("sharpe"), "ann": m.get("cagr"), "mdd": m.get("mdd"), "n": t.get("n"), "avg": t.get("avg"), "win": t.get("win"),
+            "hold": t.get("holdAvg"), "expo": m.get("expo")}
+
+
+def f(x, n=2, s="+"):
+    return "—" if x is None or not math.isfinite(x) else f"{x:{s}.{n}f}"
+
+
+def screen(items, tag: str, prev: dict | None = None):
+    L.load(L.IS_END)
+    assert L.G["days"][-1] <= L.IS_END
+    print("天數", len(L.G["days"]), "檔數", len(L.G["codes"]), "整列拿掉", L.G["dropped"], flush=True)
+    res = {}
+    for it in items:
+        t0 = time.time()
+        try:
+            sig = it.fn()
+            x = ev(sig, it.start)
+            x["slot"] = slot(sig, it.start)
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            x = {"error": repr(e)[:200], "t": None}
+        x.update(name=it.name, group=it.group)
+        res[it.id] = x
+        s = x.get("slot") or {}
+        print(f"{it.id} {it.name[:16]:18s} 進場 {x.get('new')} 日均 {f(x.get('avgN'), 1, '')} 毛 {f(x.get('gross'), 1)}% 淨 {f(x.get('net'), 1)}% t {f(x.get('t'))} "
+              f"(毛 t {f(x.get('tg'))}) 半 {f(x.get('h1'), 1)}/{f(x.get('h2'), 1)} 每筆 {f(x.get('per'))} | 10 格 夏普 {f(s.get('sharpe'))} 年化 {f(s.get('ann'), 1)} "
+              f"DD {f(s.get('mdd'), 0)} 每筆 {f(s.get('avg'))} {time.time() - t0:.0f}s", flush=True)
+    allr = {**(prev or {}), **res}
+    ok = bh({k: pval(v.get("t")) for k, v in allr.items()})
+    for k, v in allr.items():
+        v["bh"] = k in ok
+        v["pass"] = bool(k in ok and (v.get("h1") or 0) > 0 and (v.get("h2") or 0) > 0 and (v.get("new") or 0) >= 100)
+    (OUT / f"{tag}.json").write_text(json.dumps(allr, ensure_ascii=False, indent=1), encoding="utf-8")
+    DOC.mkdir(parents=True, exist_ok=True)
+    md = [f"# 波段 50 想法：樣本內初篩（{tag}，共 {len(allr)} 個）", "",
+          "超額＝扣成本後對同日股池等權的年化超額；t 是 Newey-West 單尾；過關＝BH 10%＋前後半都正＋進場 ≥ 100 筆。全部 ≤ 2019-12-31。", "",
+          "| 代號 | 想法 | 進場筆數 | 毛超額 | 淨超額 | t | 前半／後半 | 每筆淨超額 | 10 格夏普／年化／DD | 過關 |", "|---|---|---|---|---|---|---|---|---|---|"]
+    for k, v in sorted(allr.items(), key=lambda kv: -(kv[1].get("t") or -99)):
+        s = v.get("slot") or {}
+        md.append(f"| {k} | {v['name']} | {v.get('new')} | {f(v.get('gross'), 1)}% | {f(v.get('net'), 1)}% | {f(v.get('t'))} | {f(v.get('h1'), 1)}／{f(v.get('h2'), 1)} | "
+                  f"{f(v.get('per'))}% | {f(s.get('sharpe'))}／{f(s.get('ann'), 1)}%／{f(s.get('mdd'), 0)}% | {'✅' if v['pass'] else ''} |")
+    (DOC / f"{tag}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    print("過關", [k for k, v in allr.items() if v["pass"]], flush=True)
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1]
+    if cmd == "is":
+        from research_swing50_ideas import ALL
+        only = set(sys.argv[2:])
+        screen([i for i in ALL if not only or i.id in only], "is" if not only else "is_test")
