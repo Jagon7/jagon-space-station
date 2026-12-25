@@ -60,8 +60,28 @@ def compare(names):
     assert SC
 
 
+def delay0920():
+    """上線口徑（09:20 進場，有 1 分 K 的用 1 分 K）新舊分類同一份資料比；without1m＝2020-03 起缺 1 分 K、退回開盤價的筆數"""
+    import research_scorecard as SC
+    fp = DATA / "research" / "round7" / "main_groups.json"
+    res = json.loads(fp.read_text(encoding="utf-8")) if fp.exists() else {}
+    r, P = {}, SC.params()
+    for lab, fn in (("現在的分類", lambda: tg.groups(filter_only=True)), ("一檔一個主要業務", _main)):
+        tg.main_groups = fn
+        x = SC.daytrade_report_delay(SC.sig_gweak(P), "空族群弱勢（09:20 空）", 20)
+        late = sum(1 for _, c, i, lo, hi in SC.sig_gweak(P) if i + 1 < len(SC.px()[c]) and SC.px()[c][i + 1][0] >= "2020-03" and SC.short(SC.px()[c], i, lo, hi) is not None)
+        r[lab] = {k: x[k] for k in ("sharpe", "perYearPct", "mdd", "mddDays", "stopRate", "entry", "yearly", "parts")} | {
+            "n": x["trades"]["n"], "avg": x["trades"]["avg"], "win": x["trades"]["win"], "since2020": late,
+            "without1m": late - x["entry"]["with1m"] - x["entry"]["skippedRan"]}
+        print("0920", lab, {k: v for k, v in r[lab].items() if k not in ("yearly", "parts")}, flush=True)
+    res["gWeak0920"] = r
+    fp.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+
+
 if __name__ == "__main__":
     a = sys.argv[1:] or ["preview", "gWeak", "theme"]
+    if "0920" in a:
+        delay0920()
     if "preview" in a:
         preview()
     compare([x for x in a if x in ("gWeak", "theme")])
