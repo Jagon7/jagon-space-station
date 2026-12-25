@@ -117,7 +117,7 @@ def bars_dir(p: Path) -> dict:
 
 
 def entries(M: dict, t: int, B: dict) -> tuple[list[dict], list[str], list[str]]:
-    """當天進場（先觸發先買、最多 10 檔）、缺 1 分 K 的代號、1 分 K 太少的代號"""
+    """當天所有觸發（先觸發在前，seq＝當天第幾檔；規則只買前 TOP 檔）、缺 1 分 K 的代號、1 分 K 太少的代號"""
     rows, miss, thin = [], [], []
     for j in cands(M, t):
         c = M["codes"][j]
@@ -139,12 +139,14 @@ def entries(M: dict, t: int, B: dict) -> tuple[list[dict], list[str], list[str]]
         lk = q[:, 4] >= q[:, 2].max() * (1 - 1e-4)
         ok = np.isfinite(M["v20"][t - 1, j]) and M["v20"][t - 1, j] > 0
         rows.append({"code": c, "name": M["names"].get(c, ""), "in": M["days"][t], "min": int(q[i, 0]), "time": f"{9 + int(q[i, 0]) // 60:02d}:{int(q[i, 0]) % 60:02d}",
-                     "px": round(float(e), 2), "close": round(float(M["C"][t, j]), 2), "relock": bool(M["C"][t, j] >= M["lu"][t, j]), "lockMin": int(lk[:i].sum()),
+                     "px": round(float(e), 2), "close": round(float(M["C"][t, j]), 2), "opens": int((lk[:i][:-1] & ~lk[:i][1:]).sum()), "relock": bool(M["C"][t, j] >= M["lu"][t, j]), "lockMin": int(lk[:i].sum()),
                      "barWan": round(float(e * q[i, 5] / 10), 1), "val20Yi": round(float(M["val20"][t - 1, j]) / 1e8, 2),
                      "marginDays": round(float(M["MB"][t - 1, j] / M["v20"][t - 1, j]), 2) if ok and np.isfinite(M["MB"][t - 1, j]) else None,
                      "luPrev": bool(M["C"][t - 1, j] >= M["lu"][t - 1, j])})
     rows.sort(key=lambda r: (r["min"], r["code"]))
-    return rows[:TOP], miss, thin
+    for n, r in enumerate(rows, 1):
+        r["seq"] = n
+    return rows, miss, thin
 
 
 def settle(M: dict, r: dict) -> bool:
@@ -186,14 +188,20 @@ def run(bd: Path):
         print(f"資料只到 {M['days'][-1]}，{START} 才開始記")
         return
     g = premium(M)
+    age = [0] * len(g)                                          # 開關連續開了幾天（只看得到最近約 28 天，更久的會少算）
+    for t in range(1, len(g)):
+        age[t] = age[t - 1] + 1 if g[t] > GATE else 0
     now = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes")
     for t in pending(M, st):
         d, on = M["days"][t], bool(g[t] > GATE)
         rows, miss, thin = entries(M, t, B)
-        st["trades"] = [r for r in st["trades"] if r["in"] != d] + [{**r, "gate": on} for r in rows]
+        rows = [{**r, "gate": on, "gateAge": age[t]} for r in rows]
+        rows, over = rows[:TOP], rows[TOP:]                      # over：超過檔數上限沒買的，只當對照
+        st["over"] = [r for r in st.get("over", []) if r["in"] != d] + over
+        st["trades"] = [r for r in st["trades"] if r["in"] != d] + rows
         st["days"][d] = {"recordedAt": now, "premium": None if np.isnan(g[t]) else round(float(g[t]) * 100, 3), "gate": on, "touched": len(cands(M, t)), "n": len(rows),
                          "missing": miss, "thin": thin, "why": f"缺 {len(miss)} 檔 1 分 K，下次補" if miss else "" if on and rows else ("隔夜溢價不夠，不進場（只記對照）" if not on else "沒有股票符合")}
-    for r in st["trades"]:
+    for r in st["trades"] + st.get("over", []):
         if "ret" not in r:
             settle(M, r)
     st["trades"].sort(key=lambda r: (r["in"], r["min"]))
@@ -229,7 +237,7 @@ def check():
         for t in (t for t in T if M["days"][t][:7] == ym):
             rows, ms, _ = entries(M, t, B)
             miss += len(ms)
-            for r in rows:
+            for r in rows[:TOP]:
                 settle(M, r)
                 mine[r["in"], r["code"]] = (r["min"], r.get("ret"))
     both = set(ref) & set(mine)
