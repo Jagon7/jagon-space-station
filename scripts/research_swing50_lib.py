@@ -485,6 +485,23 @@ def slots(sig: Sig, N=10, start="2012-06-01", end=None, cost_mult=1.0, stop=None
     return Result(eq=eq, trades=tr, expo=expo, extra={"open": op})
 
 
+def permuted(sig: Sig, seed: int) -> Sig:
+    """隨機對照：每一年把訊號整欄搬到「流動性相近的另一檔」身上 → 檔數、時點、連續天數（換手率）都一樣，只有選股變隨機"""
+    rng = np.random.default_rng(1000 + seed)
+    yr = np.array([d[:4] for d in G["days"]])
+    S = np.zeros_like(sig.S)
+    for y in np.unique(yr):
+        k = np.flatnonzero(yr == y)
+        cov = G["U"][k].mean(0)
+        js = np.flatnonzero(cov > 0)
+        js = js[np.argsort(cov[js] * 1e3 + np.nan_to_num(np.nanmean(np.log(np.maximum(G["val20"][k][:, js], 1)), 0)) / 100, kind="stable")]
+        for a in range(0, len(js), 60):                       # 同一組 60 檔內互換
+            g = js[a:a + 60]
+            S[np.ix_(k, rng.permutation(g))] = sig.S[np.ix_(k, g)]
+    out = Sig(S, rng.random(S.shape), sig.H, sig.lag, sig.side)
+    return out
+
+
 def bench_0050() -> dict:
     """0050 含息淨值（Yahoo 還原收盤，第一次在 Actions 抓下來存 swing50/bench0050.json）；單日 |報酬| > 11% 是錯價 → 用加權指數當天報酬代替"""
     f = SW / "bench0050.json"
