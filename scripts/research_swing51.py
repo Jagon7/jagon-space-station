@@ -198,6 +198,39 @@ def look(cuts=("2016-06-30", "2018-09-28")):
     print("偷看檢查：", "全部一致" if not bad else f"{bad} 處不同")
 
 
+def layers(ids: list):
+    """攻破第 1 步（只用樣本內）：訊號依 14 個條件各切三組，看報酬從哪裡來 → 重建的依據；切了幾格全部列出來"""
+    import research_swing50_ideas as X
+    import research_swing50_rebuild as B
+    from research_swing50_lib import div, pct, ret, rs
+    from research_swing51_rebuild import RB
+    L.load(L.IS_END)
+    G, fs = L.G, Y.F()
+    fac = {"成交值": G["val20"], "當沖比20日": rs(L.dtr(), 20, "mean", 10), "60日漲幅": ret(60), "20日漲幅": ret(20), "250日漲幅": ret(250), "波動60日": rs(G["r1"], 60, "std"), "離一年高": B.near(), "益本比": B.ep(),
+           "營收驚喜": B.surlv(), "融資20日變化": B.mchg(), "投信20日": X.is_("t", 20), "外資20日": X.is_("f", 20), "現金獲利": Y.qf(div(fs["ocf4"], fs["ta1"])), "低應計": Y.qf(-div(fs["ni4"] - fs["ocf4"], fs["ta1"])),
+           "股價淨值比": Y.pbx()[0], "借券回補天數": Y.sh(Y.dtc("sb"))}
+    fac = {k: pct(v) for k, v in fac.items()}
+    by, out = {i.id: i for i in Y.ALL + RB}, {}
+    for i in ids:
+        it = by[i]
+        o = it.fn()
+        for leg, s in ({"多": o.long, "空": o.short} if isinstance(o, LS) else {"": o}).items():
+            S0, k0 = s.S.copy(), i + leg
+            out[k0] = {"全部": ev(s, it.start)}
+            print(k0, it.name, "毛/t", f(out[k0]["全部"].get("gross"), 1), f(out[k0]["全部"].get("tg"), 1), flush=True)
+            for k, v in fac.items():
+                row = []
+                for nm, a, c in (("低", -1, 1 / 3), ("中", 1 / 3, 2 / 3), ("高", 2 / 3, 1)):
+                    s.S = S0 & (v > a) & (v <= c)
+                    x = out[k0][k + nm] = ev(s, it.start)
+                    row.append(f"{nm} {f(x.get('gross'), 1)}/{f(x.get('tg'), 1)}({x.get('new')})")
+                print("   ", k, " ".join(row), flush=True)
+            s.S = S0
+    p = OUT / "layers.json"
+    old = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    p.write_text(json.dumps({**old, **out}, ensure_ascii=False), encoding="utf-8")
+
+
 def M_X():
     import research_swing50_ideas as X
     return [X]
@@ -208,6 +241,8 @@ if __name__ == "__main__":
     if cmd == "is":
         only = set(sys.argv[2:])
         screen([i for i in Y.ALL if not only or i.id in only], "is" if not only else "is_test")
+    if cmd == "layers":
+        layers(sys.argv[2:])
     if cmd == "look":
         look()
     if cmd == "rb":
