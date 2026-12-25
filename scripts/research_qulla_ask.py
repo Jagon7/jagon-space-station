@@ -284,6 +284,10 @@ def ep():
         put("10b 反面", "跳空 ≥5%＋營收好但收黑的比例%", {"比例": float(k.sum() / max(1, (fade & b(F["yoy"] >= .25))[Q.bisect.bisect_left(G["days"], Q.START):].sum()) * 100)})
 
 
+def rs5(x):
+    return Q.rs(sh(np.asarray(x, float)), 5, "max", 1)
+
+
 def ps():
     F, B = Q.feats(), Q.PS
     ss = modes(B)
@@ -298,8 +302,8 @@ def ps():
             put(q, f"{S.tag}・同一時間買進、{n} 天後收盤賣（扣成本）", Q_stat(x - Q.CS - (Q.SLIP if S.mode == 'min' else 0), d, c))
         split_day(S, "2 虧在白天還是晚上")
         S.other("2 虧在白天還是晚上", "當天收盤就補", {"cover": "day"})
-        S.bins("3 漲越兇越好空嗎", "15 天內漲幅", np.maximum(S.at(F["para"], 1), 0), [0, .5, .6, .8, 1.2, 99])
-        S.bins("3 漲越兇越好空嗎", "連漲天數（前一天為止）", S.at(F["cons"], 1), [0, 1, 3, 5, 7, 99], "{:g}")
+        S.bins("3 漲越兇越好空嗎", "最近 5 天內最大的 15 天漲幅", S.at(rs5(np.where(np.isfinite(F["para"]), F["para"], np.nan))), [0, .5, .6, .8, 1.2, 99])
+        S.bins("3 漲越兇越好空嗎", "最近 5 天內最長連漲天數", S.at(rs5(F["cons"])), [0, 4, 5, 6, 8, 99], "{:g}")
         q4 = "4 要不要等更弱"
         S.later(q4, "隔天開盤才空", 1, opening=True)
         S.later(q4, "隔天收盤才空", 1)
@@ -326,7 +330,6 @@ def ps():
         st = np.array(["停損" in w for w in why])
         r = np.array([h["r"] for h in S.P])
         put(q7, f"{S.tag}・停損", {"停損比例%": float(st.mean() * 100), "跳空或漲停鎖住、虧超過 1.5 倍%": float((r[st] < -1.5).mean() * 100), "停損筆平均倍數": float(np.clip(r[st], -20, 9).mean())})
-        S.other(q7, "停損放寬 3%", {})
         for w in (.05, .10, .20):
             E2 = {**S.E, "stop": S.E["stop"] * (1 + w), "day": [None] * len(S.t)}
             put(q7, f"{S.tag}・停損再高 {w:.0%}", Q.split(E2, Q.paths(E2, S.p), S.p, M.CUT[S.mode]))

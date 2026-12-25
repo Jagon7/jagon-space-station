@@ -180,8 +180,67 @@ def scan(kind=None, only=None):
     dump("scan_" + "_".join(kinds + modes), res)
 
 
+def restop(E, w):
+    """停損改成固定 −w（多）／+w（空）；w=None 不動"""
+    return E if w is None else {**E, "stop": E["px"] * (1 - E["side"] * w), "day": [None] * len(E["t"])}
+
+
+def rebuild():
+    """破壞與重建：核心如果是「少數大贏家＋隔夜溢價」，停損放寬、抱久、收盤買應該變好；每一版都和同一天隨機挑的股票比（5 次平均）"""
+    F = Q.feats()
+    m = np.zeros(G["C"].shape, bool)
+    for nm in ("bo 主版本", "bo 近10天高", "ep 主版本"):
+        m |= Q.need_mask(WIDE[nm])
+    print(Q.load_bars(m))
+    LOOSE = {"stop": True, "part": 0, "ma": 20}
+    V = {
+        "bo": {"第0版：圖中規則": ({}, None), "第1版：停損放寬到 10%": ({}, .10), "第2版：再加不賣一半、跌破20日線才出": (LOOSE, .10), "第2b版：跌破60日線才出": ({**LOOSE, "ma": 60}, .15), "第2c版：固定抱60天": ({"part": 0, "ma": None, "maxd": 60}, .15),
+               "第3版：第2版＋不限停損寬度": ({**LOOSE, "width": None}, .10), "第3b版：第3版＋不看橫盤型態": ({**LOOSE, "width": None, "hl": False, "contr": False, "trend": False, "age": 5}, .10),
+               "第3c版：第3版＋上沿改近10天高": ({**LOOSE, "width": None, "line": "top10"}, .10), "第4版：3b＋跌破60日線才出": ({**LOOSE, "ma": 60, "width": None, "hl": False, "contr": False, "trend": False, "age": 5}, .15)},
+        "ep": {"第0版：圖中規則": ({}, None), "第1版：停損放寬到 10%": ({}, .10), "第2版：再加不賣一半、跌破20日線才出": (LOOSE, .10), "第2b版：跌破60日線才出": ({**LOOSE, "ma": 60}, .15), "第2c版：固定抱60天": ({"part": 0, "ma": None, "maxd": 60}, .15),
+               "第3版：第2版＋不看量": ({**LOOSE, "vol": 0, "pace": 0.0, "width": None}, .10), "第3b版：第3版＋前半年漲 ≤20%": ({**LOOSE, "vol": 0, "pace": 0.0, "width": None, "quiet": .2}, .10)}}
+    res = {}
+    for kd, W in V.items():
+        for mode in ("close", "min"):
+            for nm, (ch, w) in W.items():
+                p = {**BASES[kd], **ch}
+                st = Q.START if mode == "close" else Q.M_START
+                E = restop(events(p, mode), w)
+                P = Q.paths(E, p)
+                R = Q.book([(E, P, p)], st)
+                o = {"單筆": Q.split(E, P, p, CUT[mode]), "帳戶": {"all": Q.acct(R), "IS": Q.acct(R, st, CUT[mode]), "OOS": Q.acct(R, Q.V._next_day(CUT[mode]))}}
+                Ec = events(p, mode)
+                r = []
+                for sd in range(5):                       # 同一天、同樣檔數、隨機股票，一律收盤買（盤中版也用收盤買的隨機股比，沒有全市場 1 分 K）
+                    X = restop(rand_like(Ec, p, sd), w)
+                    y = Q.split(X, Q.paths(X, p), p, CUT[mode])
+                    r.append([y[k].get("avg", np.nan) for k in ("all", "IS", "OOS")])
+                o["隨機股每筆（全、內、外）"] = np.nanmean(np.array(r, float), 0).tolist()
+                z = [Q.acct(Q.book([(E, P, p)], st, rnd=i)) for i in range(10)]
+                o["抽籤中位"] = {x: float(np.median([q[x] for q in z])) for x in ("sharpe", "ann", "mdd")}
+                res[f"{kd}_{mode}_{nm}"] = o
+                print(kd, mode, nm, brief(o), "隨機股", [round(v, 2) for v in o["隨機股每筆（全、內、外）"]], flush=True)
+    # EP 反面：跳空 ≥5% 開盤空、收盤補（一定在平盤上；當沖成本＋來回滑價 0.2%）
+    for g0, g1 in ((.03, .05), (.05, .07), (.07, .095)):
+        for nm, rv in (("全部", None), ("營收年增≥25%", .25)):
+            gp = G["O"] / G["REF"] - 1
+            with np.errstate(invalid="ignore"):
+                m = F["U"] & ~G["BAD"] & (gp >= g0) & (gp < g1) & (G["O"] < G["lu"]) & ~F["disp"] & (True if rv is None else F["yoy"] >= rv)
+                m[:Q.bisect.bisect_left(G["days"], "2014-07-01")] = False   # 當沖先賣後買 2014-06-30 才開放
+                x = np.where(G["C"] >= G["lu"], G["C"] / G["O"] - 1, G["C"] / G["O"] - 1)
+                hit = G["H"] >= G["REF"] * 1.075
+                x = np.where(hit, np.maximum(G["REF"] * 1.075, G["O"]) / G["O"] - 1, x) if g1 <= .07 else x
+            t, j = np.nonzero(m)
+            d = np.array([G["days"][a] for a in t])
+            r = -x[t, j] - Q.CD - Q.SLIP
+            k = f"反面：跳空 {g0:.0%}～{g1:.1%} 開盤空、收盤補・{nm}"
+            res[k] = {a: Q.stat(r[q], r[q], np.ones(q.sum()), np.array([z[:10] for z in d[q]])) for a, q in (("all", d > ""), ("IS", d <= "2019-12-31"), ("OOS", d > "2019-12-31"))}
+            print(k, {a: (v["n"], round(float(v["avg"]), 2), round(float(v["t"]), 1)) for a, v in res[k].items()}, flush=True)
+    dump("rebuild", res)
+
+
 if __name__ == "__main__":
     a = time.time()
     Q.L.load()
-    {"need": need, "scan": scan}[sys.argv[1]](*sys.argv[2:])
+    {"need": need, "scan": scan, "rebuild": rebuild}[sys.argv[1]](*sys.argv[2:])
     print("秒", round(time.time() - a))
