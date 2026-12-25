@@ -49,6 +49,8 @@ const navItems: NavItem[] = [
       { label: "空族群弱勢", href: "/group-weak" },
       { label: "漲停隔日黑K", href: "/limitup-lock" },
       { label: "恐慌開盤／連跌開低", href: "/panic-rebound" },
+      { label: "股性黑K（試行）", href: "/blackbody" },
+      { label: "弱勢股急漲（不建議・只記錄）", href: "/weakpop" },
       { label: "台指期當沖", href: "/tx-daytrade" },
     ],
   },
