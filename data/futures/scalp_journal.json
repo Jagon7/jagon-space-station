@@ -931,5 +931,22 @@
 "events": [],
 "pts": 0
 }
+},
+"2026-12-25": {
+"plan": null,
+"sl": 0,
+"events": [],
+"pts": 0,
+"momo": {
+"events": [],
+"pts": 0
+},
+"trial": {
+"pos915": null,
+"mid": false,
+"momo915": 0,
+"pts": 0,
+"rule": "pos915 中間做 2:1、兩側做順勢（09:15 起）"
+}
 }
 }
