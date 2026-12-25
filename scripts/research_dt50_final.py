@@ -451,7 +451,7 @@ def figs(_=()):
     for a, k in zip(ax.flat, ks):
         b = res[k]["正式：09:05 空、收盤補"]
         a.plot(*cum[k], color=blue, lw=1.6)
-        a.set_title(f"{nm(k)}\n夏普 {b['sharpe']:.2f}、每筆 {b['avg']:+.2f}%、回撤 {b['mdd']:.0f}%", loc="left", fontsize=10)
+        a.set_title(f"{nm(k)}{'（淘汰）' if b['sharpe'] < .8 else ''}\n夏普 {b['sharpe']:.2f}、每筆 {b['avg']:+.2f}%、回撤 {b['mdd']:.0f}%", loc="left", fontsize=10)
         tidy(a)
     for a in list(ax.flat)[len(ks):]:
         a.set_visible(False)
