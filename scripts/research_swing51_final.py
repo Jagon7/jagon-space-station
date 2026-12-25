@@ -93,7 +93,55 @@ def oos(cands):
     (S.OUT / "oos.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
 
 
+def full(cands, ids):
+    """4 份完整報告（都是做多的 Sig，用第一輪的 SOP 流程與優化點；輸出改到 swing51/）"""
+    from dataclasses import replace
+
+    import research_swing50_rebuild as B
+    from bt import run_pipeline
+    L.load()
+    BENCH.update(L.bench_0050())
+    held, rets = {}, {}
+    for c in [c for c in B.CANDS if c.id in ("sw_month_start", "sw_slow_climb")] + [c for c in cands if c.id in ids]:
+        b = F.run_of(c)(c.params)
+        held[c.id], rets[c.id] = F.held(b.trades), b.rets()
+    for r in cands:
+        if r.id not in ids:
+            continue
+        run = F.run_of(r)
+        out = run_pipeline(replace(F.spec_of(r), script=f"scripts/research_swing51_final.py full {r.id}"), run, n_random=5, walk_forward=True)
+        base = run(r.params)
+        me = held[r.id]
+        peers = {}
+        for k, h in held.items():
+            if k != r.id:
+                ds = sorted(set(rets[r.id]) & set(rets[k]))
+                peers[k] = {"持股重疊%": float((me & h).sum() / max(me.sum(), 1) * 100), "日報酬相關": float(np.corrcoef([rets[r.id][d] for d in ds], [rets[k][d] for d in ds])[0, 1])}
+        x = {"opt": F.optims(r, run), "debate": F.debate_nums(r, base), "overlap": F.overlap(base), "peers": peers, "m1": F.m1324(r, base), "gate": out["gate"],
+             "cases": {"best": sorted(base.trades, key=lambda t: -t["ret"])[:5], "worst": sorted(base.trades, key=lambda t: t["ret"])[:5], "last": base.trades[-5:]}, "open": base.extra["open"]}
+        (S.OUT / f"full_{r.id}.json").write_text(json.dumps(x, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+        F._md(r, out, x)
+        print(r.id, "門檻", out["gate"], "\n   重疊", peers, x["overlap"], flush=True)
+    # 等權合在一起（每天再平衡近似）
+    b50 = dict(zip(L.G["days"], S.b50()))
+    A = {**rets, "0050": b50}
+    ds = [d for d in L.G["days"] if all(d in v for v in A.values())]
+    Z = {k: np.array([v[d] for d in ds]) for k, v in A.items()}
+    new, res = [i for i in ids if i in rets], {}
+    sets = {k: [k] for k in Z} | {"新 3 個過關的等權": [k for k in new if k != "sx_newhigh_value"], "第一輪 2 個等權": ["sw_month_start", "sw_slow_climb"], "5 個等權": [k for k in rets if k != "sx_newhigh_value"], "6 個等權（含差一點的）": list(rets)}
+    for nm, ks in sets.items():
+        q = np.mean([Z[k] for k in ks], 0)
+        res[nm] = {}
+        for lab, m in (("全期", np.ones(len(ds), bool)), ("2019 前", np.array(ds) <= L.IS_END), ("2020 起", np.array(ds) > L.IS_END)):
+            e = np.cumprod(1 + q[m])
+            res[nm][lab] = {"夏普": float(q[m].mean() / q[m].std() * 245 ** .5), "年化%": float((e[-1] ** (245 / m.sum()) - 1) * 100), "DD%": float((e / np.maximum(np.maximum.accumulate(e), 1) - 1).min() * 100)}
+        print(nm, {a: {k: round(v, 2) for k, v in c.items()} for a, c in res[nm].items()}, flush=True)
+    (S.OUT / "mix.json").write_text(json.dumps({"from": ds[0], "to": ds[-1], "mix": res, "corr": {a: {c: float(np.corrcoef(Z[a], Z[c])[0, 1]) for c in Z} for a in Z}}, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 if __name__ == "__main__":
     from research_swing51_rebuild import CANDS
+    if sys.argv[1] == "full":
+        full(CANDS, sys.argv[2:] or ["sx_early_rev", "sx_low_accrual", "sx_rev_cash", "sx_newhigh_value"])
     if sys.argv[1] == "oos":
         oos(CANDS)
