@@ -284,19 +284,26 @@ def groups():
     import build_theme_ignite as BT
     with np.errstate(invalid="ignore", divide="ignore"):
         hi = A / PX.rmax(A, 250)
-        sf = {"個股60日漲幅": F["r60"], "個股20日漲幅": F["r20"], "成交金額最大（龍頭）": F["val20"], "離一年高": hi,
+        hic = np.round(np.minimum(hi, 1.0), 3)
+        sf = {"離一年高（封頂，同分看60日漲幅）": np.where(np.isfinite(hic), hic + np.nan_to_num(np.clip(F["r60"], -1, 5)) * 1e-5, np.nan), "個股60日漲幅": F["r60"], "個股20日漲幅": F["r20"], "成交金額最大（龍頭）": F["val20"], "離一年高": hi,
               "噴出分數": lift(F["r60"] * 100, BT.LIFT["r60"][0][1:-1], BT.LIFT["r60"][1]) * lift(hi, BT.LIFT["hi250"][0][1:-1], BT.LIFT["hi250"][1])
               * lift(VAL / PX.rmean(VAL, 50), BT.LIFT["vol50"][0][1:-1], BT.LIFT["vol50"][1]) * np.where(new60, 1.62, .94) + np.nan_to_num(F["r60"]) * 1e-3}
     lu_next = np.vstack([C[1:] >= F["lu"][1:] - 1e-9, np.zeros((1, S), bool)])       # 隔天收盤鎖漲停買不到
     # 每檔 t 日訊號的報酬：隔天收盤買、第 20 個交易日之後的開盤賣（t+1+20 開盤）
-    fw, fo = np.full((T, S), np.nan), np.full((T, S), np.nan)
-    lr = np.log1p(np.nan_to_num(r1))
-    cs = np.cumsum(lr, axis=0)
+    cs = np.cumsum(np.log1p(np.nan_to_num(r1)), axis=0)
+    has1 = np.isfinite(np.vstack([A[1:], np.full((1, S), np.nan)]))
+
+    def fwd(h, entry="close", exit_="open", cost=.00471):
+        """entry：close 隔天收盤、open 隔天開盤；exit_：open 進場後第 h 天的開盤、close 第 h 天收盤"""
+        x, e_ = np.full((T, S), np.nan), h + 1
+        with np.errstate(invalid="ignore"):
+            a = cs[e_ - 1:T - 1] + np.log1p(np.nan_to_num(ov[e_:])) if exit_ == "open" else cs[e_:T]
+            b_ = cs[1:T - e_ + 1] if entry == "close" else cs[:T - e_] + np.log1p(np.nan_to_num(ov[1:T - e_ + 1]))
+            x[:T - e_] = np.exp(a - b_) - 1
+        x[~has1] = np.nan
+        return x - cost
     e = H + 1
-    with np.errstate(invalid="ignore"):
-        fw[:T - e] = np.exp(cs[e - 1:T - 1] - cs[1:T - e + 1] + np.log1p(np.nan_to_num(ov[e:]))) - 1
-    fw[~np.isfinite(np.vstack([A[1:], np.full((1, S), np.nan)]))] = np.nan
-    fw -= .00471
+    fw = fwd(H)
     uni = np.zeros(S, bool)
     uni[np.unique(np.concatenate(mem))] = True
     pool = ok & uni & np.isfinite(F["r60"]) & np.isfinite(hi) & ~lu_next
@@ -331,7 +338,7 @@ def groups():
                 out_[t] = pick
         return out_
 
-    def ev(s, a="2012", z="2099"):
+    def ev(s, a="2012", z="2099", fw=fw, pm=pm, H=H):
         """每天一組、每組 1/20 本金（重疊持有）；每筆、對加權與股池超額；t 用不重疊的 20 天一塊"""
         ts = [t for t in s if a <= days[t] <= z]
         if len(ts) < 60:
@@ -341,11 +348,11 @@ def groups():
         f_ = f_[np.isfinite(f_)]
         m = pd.Series([np.nanmean(x) for x in r], index=ts)
         ex, ep = m - twf[ts], m - pm[ts]
-        bl = lambda x: (lambda q: float(q.mean() / q.std(ddof=1) * len(q) ** .5))(x.groupby([t // 20 for t in x.index]).mean().dropna())  # noqa: E731
-        q = m.groupby([t // 20 for t in m.index]).mean()
+        bl = lambda x: (lambda q: float(q.mean() / q.std(ddof=1) * len(q) ** .5))(x.groupby([t // H for t in x.index]).mean().dropna())  # noqa: E731
+        q = m.groupby([t // H for t in m.index]).mean()
         e_ = np.r_[0, q.cumsum()]
         return {"n": len(f_), "avg": f_.mean() * 100, "med": float(np.median(f_)) * 100, "win": (f_ > 0).mean() * 100, "p20": (f_ >= .2).mean() * 100, "pm20": (f_ <= -.2).mean() * 100,
-                "pay": f_[f_ > 0].mean() / -f_[f_ < 0].mean(), "exTW": ex.mean() * 100, "tTW": bl(ex), "exPool": ep.mean() * 100, "tPool": bl(ep), "sharpe": q.mean() / q.std(ddof=1) * (245 / 20) ** .5,
+                "pay": f_[f_ > 0].mean() / -f_[f_ < 0].mean(), "exTW": ex.mean() * 100, "tTW": bl(ex), "exPool": ep.mean() * 100, "tPool": bl(ep), "sharpe": q.mean() / q.std(ddof=1) * (245 / H) ** .5,
                 "mdd": float((e_ - np.maximum.accumulate(e_)).min()) * 100, "years": {y: round(v * 100, 2) for y, v in m.groupby([days[t][:4] for t in m.index]).mean().items()}}
     P3 = (("is", "2012", "2019-12-31"), ("oos", "2020", "2099"), ("2020-22", "2020", "2022-12-31"), ("2023+", "2023", "2099"))
     evs = lambda s: {n: ev(s, a, z) for n, a, z in P3}  # noqa: E731
@@ -369,11 +376,96 @@ def groups():
     gates = {"加權在季線上": tw > ma60, "加權在季線下": tw <= ma60, "三均線之上": (tw > PX.ma1(tw, 20)) & (tw > ma60) & (tw > ma200), "三均線之下": (tw < PX.ma1(tw, 20)) & (tw < ma60) & (tw < ma200)}
     ref = {out["best"]: SEL[best]} | {"|".join(map(str, k_)): SEL[k_] for k_ in (("不看族群", best[1], 5, 1), ("綜合（60日漲幅＋離高＋量比＋站上50日線）", "個股60日漲幅", 5, 1))}
     out["gate"] = {n: {l: {"all": ev({t: v for t, v in s.items() if w[t]})} | evs({t: v for t, v in s.items() if w[t]}) for l, w in gates.items()} for n, s in ref.items()}
+    # 上線版：族群相對強度離一年高前 5 名，每族群拿離一年高最近的 1 檔
+    LG, LS = "相對強度離一年高", "離一年高（封頂，同分看60日漲幅）"
+    L = SEL[LG, LS, 5, 1]
+    out["live"] = {"key": f"{LG}|{LS}|5|1", "all": ev(L), **evs(L)}
+    # 每天一組、本金 1/20、重疊持有 → 每日損益（佔本金）
+    pnl, use = np.zeros(T), np.zeros(T)
+    for t, js in L.items():
+        w = 1 / H / 5
+        for j in js:
+            if not np.isfinite(fw[t, j]):
+                continue
+            p, prev = 1.0, 1.0
+            for u in range(t + 2, t + H + 1):
+                p *= 1 + np.nan_to_num(r1[u, j])
+                pnl[u] += w * (p - prev)
+                prev = p
+            pnl[t + H + 1] += w * (prev * np.nan_to_num(ov[t + H + 1, j]) - .00471)
+            use[t + 1:t + H + 1] += w
+    d1 = [days[t] for t in range(t0, T)]
+    out["live"]["daily"] = {n: met(pnl[[t for t in range(t0, T) if a <= days[t] <= z]], [d for d in d1 if a <= d <= z]) for n, a, z in (("all", "2012", "2099"),) + P3}
+    out["live"]["use"] = float(use[t0 + 30:t1].mean() * 100)
+    out["live"]["pnl"] = {"days": d1, "x": pnl[t0:].round(6).tolist(), "tw": [round(float(v), 2) for v in tw[t0:]]}
+    v = {}
+
+    def var(n, s=L, h=H, **kw):
+        x = fwd(h, **kw)
+        m_ = np.array([np.nanmean(np.where(pool[t], x[t], np.nan)) if pool[t].any() else np.nan for t in range(T)])
+        v[n] = {q: ev(s, a, z, fw=x, pm=m_, H=h) for q, a, z in P3}
+        for q in v[n].values():
+            if q:
+                q["exTW"] = q["tTW"] = None        # 大盤比較只對主版持有天數成立
+    var("主版")
+    for h in (5, 10, 40, 60):
+        var(f"1 持有 {h} 天", h=h)
+    var("2 隔天開盤買", entry="open"), var("2 第 20 天收盤賣", exit_="close")
+    for a_, b_ in ((3, 1), (10, 1)):
+        var(f"3 前 {a_} 個族群各 1 檔", sel(LG, LS, a_, b_))
+    var("3 前 1 個族群 5 檔", SEL[LG, LS, 1, 5])
+    var("4 選成交金額最大的龍頭", SEL[LG, "成交金額最大（龍頭）", 5, 1]), var("4 選 60 日漲最多的", SEL[LG, "個股60日漲幅", 5, 1])
+    var("5 族群改用 60 日漲幅", SEL["族群60日漲幅", LS, 5, 1]), var("5 族群改用綜合分數", SEL["綜合（60日漲幅＋離高＋量比＋站上50日線）", LS, 5, 1])
+    var("6 不看族群、全市場離一年高前 5", SEL["不看族群", LS, 5, 1])
+    val20, keep = F["val20"], pool.copy()
+    for x_, n in ((2e8, "2 億"), (1e9, "10 億")):
+        pool[:] = keep & (val20 >= x_)
+        q_ = sel(LG, LS, 5, 1)
+        pool[:] = keep
+        var(f"7 日均成交 ≥ {n}", q_)
+    with np.errstate(invalid="ignore"):
+        for n, m_ in (("8 當天漲停的不買", C < F["lu"] - 1e-9), ("8 20 日漲超過 30% 的不買", F["r20"] < .3)):
+            pool[:] = keep & m_
+            q_ = sel(LG, LS, 5, 1)
+            pool[:] = keep
+            var(n, q_)
+    for l, w in gates.items():
+        v[f"9 {l}才做"] = evs({t: x for t, x in L.items() if w[t]}) | {"all": ev({t: x for t, x in L.items() if w[t]})}
+    var("10 成本加倍", cost=.00942), var("10 多付 0.3% 滑價", cost=.00771)
+    # 停損：收盤跌破進場價 −10%／−15% → 隔天開盤賣
+    for st_ in (.10, .15):
+        x = np.full((T, S), np.nan)
+        for t, js in L.items():
+            for j in js:
+                if not np.isfinite(fw[t, j]):
+                    continue
+                x[t, j] = fw[t, j]
+                p = np.cumprod(1 + np.nan_to_num(r1[t + 2:t + H + 1, j]))
+                k_ = np.flatnonzero(p <= 1 - st_)
+                if len(k_) and k_[0] < H - 1:
+                    x[t, j] = p[k_[0]] * (1 + np.nan_to_num(ov[t + 3 + k_[0], j])) - 1 - .00471
+        v[f"停損 −{st_:.0%}（收盤判斷、隔天開盤賣）"] = {q: ev(L, a, z, fw=x) for q, a, z in P3}
+    out["live"]["opt"] = v
+    lu_n = [(t, j) for t, js in L.items() for j in js if days[t] >= "2020"]
+    out["live"]["val20"] = [float(np.nanquantile([val20[t, j] / 1e8 for t, j in lu_n], q)) for q in (.1, .5)]
+    nmj = json.loads(sorted((ROOT / "data/daily").glob("20*.json"))[-1].read_text(encoding="utf-8"))["q"]
+    inv = {j: [names[i] for i in range(ng) if j in mem[i]] for j in {j for _, j in lu_n}}
+    tr = []
+    for t in list(L)[-250:] + list(L)[-250 * 6:-250:5]:
+        for j in L[t]:
+            c = G["codes"][j]
+            if np.isfinite(fw[t, j]):
+                tr.append([days[t], days[t + 1], days[t + H + 1], c, (nmj.get(c) or [""])[0], "／".join(inv.get(j, [])[:3]), round(fw[t, j] * 100, 2)])
+    tr.sort()
+    pd.DataFrame(tr, columns=["訊號日", "買進日（收盤）", "賣出日（開盤）", "代號", "名稱", "所屬族群", "報酬%（扣成本）"]).to_csv(ROOT / "data/research/reports/trade_picks_groups_trades.csv", index=False, encoding="utf-8-sig")
     dump("groups", out)
+    print("LIVE", json.dumps({k_: x for k_, x in out["live"].items() if k_ not in ("pnl", "opt")}, ensure_ascii=False, default=float))
     f = lambda m: "—" if not m else f"n{m['n']} 每筆{m['avg']:+.2f} 勝{m['win']:.0f} ≥20%:{m['p20']:.0f} 超額股池{m['exPool']:+.2f}(t{m['tPool']:.1f}) 夏普{m['sharpe']:.2f}"  # noqa: E731
     print(out["period"], "族群", ng, "股池", json.dumps(out["poolAvg"], ensure_ascii=False)), print("隨機", {k_: f(v) for k_, v in out["random"].items()})
     for k_, v in sorted(out["tab"].items(), key=lambda x: -(x[1]["is"] or {"tPool": -99})["tPool"]):
         print(k_, "|| IS", f(v["is"]), "|| OOS", f(v["oos"]), "|| 23+", f(v["2023+"]))
+    for k_, x in out["live"]["opt"].items():
+        print("OPT", k_, "|| IS", f(x["is"]), "|| OOS", f(x["oos"]), "|| 23+", f(x["2023+"]), "|| all", f(x.get("all")))
     for n, v in out["gate"].items():
         for l, w in v.items():
             print("大盤", n, l, f(w["all"]), "|| OOS", f(w["oos"]))
