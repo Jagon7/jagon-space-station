@@ -25,6 +25,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 OUT = Path(__file__).resolve().parents[1] / "data" / "research" / "exit_opt.json"
 
+CASES = {"8358", "6182"}   # 使用者在意的實例：金居、合晶
+
 # (名稱, 規則)；kind: base/ma/trail/chand/fake/black2/run/tp
 RULES = [
     ("現行（抱滿）", {"kind": "base"}),
@@ -126,6 +128,8 @@ def newhigh(rules=RULES, verbose=True):
             trades.append({"code": t["code"], "path": path})
         rep = SC.swing_report(trades, name)
         res[name] = slim(rep)
+        res[name]["cases"] = [{"code": x["code"], "in": x["path"][0][0], "out": x["path"][-1][0], "ret": round(x["path"][-1][1], 2)}
+                              for x in trades if x["code"] in CASES]
         if verbose:
             show(name, res[name])
     return res
@@ -270,6 +274,8 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
         res[name] = {"sharpe": m.get("sharpe"), "avg": t.get("avg"), "win": t.get("win"), "n": t.get("n"), "mdd": m.get("mdd"),
                      "hold": round(hold, 1) if hold else None, "parts": {"≤2019": a.get("sharpe"), "2020+": b.get("sharpe")},
                      "yearly": m.get("yearly"), "ann": V.annual(m),
+                     "cases": [{"code": x["code"], "in": x["in"], "out": x["out"], "ret": round(x["ret"] * 100, 2), "why": x["why"]}
+                               for x in out.trades if x["code"] in CASES],
                      "worst": sorted(({"in": x["in"], "code": x["code"], "ret": x["ret"]} for x in out.trades), key=lambda x: x["ret"])[:3]}
         if verbose:
             show(name, res[name])
@@ -308,6 +314,10 @@ def write_md(out):
         for name, m in res.items():
             y = m.get("yearly") or {}
             L.append(f"- {name}：" + "、".join(f"{k} {v:+.0f}" for k, v in y.items()))
+        L += ["", "實例（金居 8358、合晶 6182；每筆含成本 %）：", ""]
+        for name, m in res.items():
+            cs = [c for c in m.get("cases") or [] if c["in"] >= "2025-01-01"]
+            L.append(f"- {name}：" + ("、".join(f"{c['code']} {c['in']}→{c['out']} {c['ret']:+.1f}" for c in cs) or "沒有"))
         L.append("")
     Path(__file__).resolve().parents[1].joinpath("docs/research/exit_opt.md").write_text("\n".join(L), encoding="utf-8")
 
