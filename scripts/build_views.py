@@ -439,8 +439,8 @@ def build_research_projects():
         if items:
             second.append({"date": "2026-12-26", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/swing51.md", "concl": concl(L), "items": items})
     out = second + out
-    # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655、660、662），其他都沒有追蹤
-    tracked = ("隔夜強、日內弱", "當沖比暴增＋等力竭", "剛被列注意股", "營收連三月驚喜", "慢漲＋營收好＋不貴", "鎖漲停打開低接")
+    # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655、660、662、681），其他都沒有追蹤
+    tracked = ("隔夜強、日內弱", "當沖比暴增＋等力竭", "剛被列注意股", "營收連三月驚喜", "慢漲＋營收好＋不貴", "鎖漲停打開低接", "公布前先漲＋好營收＋不貴", "低應計＋營收加速")
     for p in out:
         for x in p["items"]:
             x["track"] = any(x["idea"].startswith(t) for t in tracked)
