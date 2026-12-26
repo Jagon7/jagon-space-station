@@ -19,7 +19,7 @@ sw 跑完才加做的第二支（dt_rightsd3，跑之前寫死，但看過 sw �
   對照組顯示這不是現增獨有：純除息、股東常會的「最後回補日隔天」盤中也跌，融券越多跌越多 → 核心是「停券第一天」，不是「不想繳款」
   主規則：證交所／櫃買停券預告的最後回補日（任何原因）的下一個交易日，有個股期的，開盤空、收盤補、停損昨收 +7.5%，不加融券條件
   鄰近：off（最後回補日後第幾天）0／1／2、q（5 天前券資比下限）0／2%／5%、top 5／10／20；停券預告上市從 2015 起 → 回測從 2015 起
-用法：python scripts/research_ideas_20261227.py [sw|dt|cn]
+用法：python scripts/research_ideas_20261227.py [sw|dt|cn]；cn1m＝第三支的補充檢查（讀存好的逐筆明細和 1 分 K）
 輸出：docs/research/sw_rightspre.md、dt_rightsd3.md、dt_covernext.md、data/research/ideas/20261227_sw.json、20261227_dt.json、20261227_cn.json
 """
 from __future__ import annotations
@@ -600,6 +600,49 @@ def main_cn():
     finish(CN, run_cn, X, res, D24.cases(base), OUT.with_name("20261227_cn.json"))
 
 
+def cn_local():
+    """不需要個股日線的補充檢查（用存好的逐筆明細＋1 分 K＋暫停名單）：跌在什麼時候、晚幾分鐘空差多少、集中在哪些股票"""
+    import re
+    tr = [x for x in csv.reader(open(N.P.DATA / "research" / "reports" / "dt_covernext_trades.csv", encoding="utf-8-sig"))][1:]
+    want, X = {(x[3], x[0]): float(x[6]) for x in tr}, {}
+    st = lambda v: {"n": len(v), "avg": round(float(np.mean(v)), 3), "med": round(float(np.median(v)), 3), "t": round(float(np.mean(v) / (np.std(v, ddof=1) / len(v) ** 0.5)), 1)} if len(v) > 9 else {"n": len(v)}  # noqa: E731
+    rows = {}
+    for f in sorted((N.P.DATA / "research" / "intraday_1m").glob("*.json.gz")):
+        for k, v in json.loads(gzip.decompress(f.read_bytes())).items():
+            d, c = k.split("|")
+            if (d, c) in want and v and v[1] and v[1][0][0] <= 2 and v[1][-1][0] >= 255:
+                rows[(d, c)] = v[1]
+    X["有 1 分 K 的筆數（2024 起、偏大型股）"] = [len(rows), len(want)]
+    at = lambda bs, m: next((1 + b_[1] / 1e4 for b_ in bs if b_[0] >= m), None)  # noqa: E731
+    seg = defaultdict(list)
+    for bs in rows.values():
+        o, z = 1 + bs[0][1] / 1e4, 1 + bs[-1][4] / 1e4
+        for m in (1, 5, 15, 30, 60, 120, 180, 240):
+            if at(bs, m):
+                seg[f"空在 {9 + m // 60:02d}:{m % 60:02d}、收盤補的毛報酬%"].append(-(z / at(bs, m) - 1) * 100)
+                seg[f"開盤到 {9 + m // 60:02d}:{m % 60:02d} 的漲跌%"].append((at(bs, m) / o - 1) * 100)
+        seg["空在開盤、收盤補的毛報酬%"].append(-(z / o - 1) * 100)
+    X["盤中時間"] = {k: st(v) for k, v in sorted(seg.items())}
+    dt = json.loads((N.P.DATA / "strategy" / "daytrade.json").read_text(encoding="utf-8"))
+    ds = {d: set(v["x"]) for d, v in dt["days"].items() if v.get("x")}
+    k = [(d, c) for d, c in want if d in ds]
+    X["進場日在現股「暫停先賣後買」名單（2026-06 起）"] = [sum(c in ds[d] for d, c in k), len(k)]
+    by, day = defaultdict(list), defaultdict(list)
+    for (d, c), r_ in want.items():
+        by[c].append(r_)
+        day[d].append(r_)
+    s_ = sorted(by.values(), key=lambda v: -sum(v))
+    X["集中度"] = {"檔數": len(by), "總和%": round(sum(map(sum, s_)), 1), "賺最多的 20 檔合計%": round(sum(map(sum, s_[:20])), 1),
+                "拿掉賺最多 20 檔後每筆%": round(float(np.mean([x for v in s_[20:] for x in v])), 3), "有賺的檔數比例": round(float(np.mean([sum(v) > 0 for v in s_])), 3)}
+    m = {k: [float(np.mean(v)) for d, v in day.items() if re.match(k, d)] for k in ("201[5-9]", "202[0-2]", "202[3-6]")}
+    X["每天先平均的淨報酬%"] = {k: st(v) for k, v in m.items()}
+    X["同一個月淨報酬合計為負的月份比例"] = round(float(np.mean([sum(sum(v) for d, v in day.items() if d[:7] == q) < 0 for q in {d[:7] for d in day}])), 3)
+    X["分月每筆%"] = {f"{q} 月": [len(v), round(float(np.mean(v)), 2)] for q in range(1, 13) for v in [[r_ for (d, _), r_ in want.items() if int(d[5:7]) == q]] if v}
+    OUT.with_name("20261227_cn1m.json").write_text(json.dumps(X, ensure_ascii=False, indent=1), encoding="utf-8")
+    for k, v in X.items():
+        print(k, json.dumps(v, ensure_ascii=False), flush=True)
+
+
 def main_sw():
     X, res = event_checks(), variants(VAR, SW.params, run)
     base = run(SW.params)
@@ -624,5 +667,5 @@ def finish(spec, fn, X, res, cs, out):
 
 
 if __name__ == "__main__":
-    for a in [x for x in sys.argv[1:] if x in ("sw", "dt", "cn")] or ["sw", "dt", "cn"]:
-        {"sw": main_sw, "dt": main_dt, "cn": main_cn}[a]()
+    for a in [x for x in sys.argv[1:] if x in ("sw", "dt", "cn", "cn1m")] or ["sw", "dt", "cn"]:
+        {"sw": main_sw, "dt": main_dt, "cn": main_cn, "cn1m": cn_local}[a]()
