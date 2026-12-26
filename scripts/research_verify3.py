@@ -252,7 +252,7 @@ def summary(doc: dict) -> dict:
     ok = [v for v in dm.values()]
     if ok:
         dif = [v["new"] - v["now"] for v in ok]
-        out["momo"] = {"days": len(ok), "days1320": sum(v["rank"] == "13:20" for v in ok), "t": r(tstat(dif)), "diffPctPerDay": r(st.mean(dif), 4),
+        out["momo"] = {"days": len(ok), "heldDays": sum(bool(v["now"] or v["new"]) for v in ok), "days1320": sum(v["rank"] == "13:20" for v in ok), "t": r(tstat(dif)), "diffPctPerDay": r(st.mean(dif), 4),
                        **{k: {**curve([v[k] for v in ok]), "closed": len(doc["momo"]["trades"].get(k, []))} for k in ("now", "new", "newClose")}}
     f = doc.get("fade") or []
     if f:
