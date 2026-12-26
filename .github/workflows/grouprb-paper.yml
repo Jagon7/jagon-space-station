@@ -41,6 +41,11 @@ jobs:
       - name: OTC index
         run: python3 -u scripts/fetch_otc_index.py
         continue-on-error: true
+      - name: Verify three tweaks (momentum / hot fade / euphoria-panic open; record only, docs/research/verify3.md)
+        # 2026-12-28 起只記錄（使用者 2026-12-26「這三點先記著，驗證後再跟我說」）；寫隔天 13:20 要看的名單 momo_px13_watch.json；失敗不影響其他紀錄
+        if: ${{ !inputs.check && inputs.test_start == '' }}
+        continue-on-error: true
+        run: TZ=Asia/Taipei python3 -u scripts/research_verify3.py run
       - name: Paper tracking
         run: TZ=Asia/Taipei GRB_START="${{ inputs.test_start }}" python3 -u scripts/grouprb_paper.py ${{ (inputs.check || inputs.test_start != '') && '--check --dry-run' || '' }}
       - name: Latest-quarter balance sheet / cash flow (swing51; only online within 25 days after the filing deadline)
@@ -56,7 +61,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          for f in grouprb_paper.json swing2_paper.json; do [ -e data/strategy/$f ] && git add data/strategy/$f || true; done
+          for f in grouprb_paper.json swing2_paper.json verify3.json momo_px13_watch.json; do [ -e data/strategy/$f ] && git add data/strategy/$f || true; done
           [ -e data/research/swing51/bs.json.gz ] && git add data/research/swing51/bs.json.gz || true
           git diff --staged --quiet && exit 0
           git commit -m "strategy: group rebound paper tracking"
