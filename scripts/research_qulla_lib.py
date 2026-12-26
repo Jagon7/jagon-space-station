@@ -46,6 +46,15 @@ def ma(n):
     return _F[k]
 
 
+def light(x):
+    """指數燈號（t-1 收盤）：2 綠、1 黃、0 紅"""
+    a, z = L.P.ma1(x, 10), L.P.ma1(x, 20)
+    ua, uz = np.r_[False, a[1:] > a[:-1]], np.r_[False, z[1:] > z[:-1]]
+    lt = np.where((a < z) | (~ua & ~uz), 0, np.where((a > z) & ua & uz, 2, 1))
+    lt[:25] = 0
+    return np.r_[0, lt[:-1]]
+
+
 def feats():
     if "adr" in _F:
         return _F
@@ -74,13 +83,7 @@ def feats():
         _F["para"] = g
         _F["v20p"] = sh(G["v20"])
     base(40)
-    # 指數燈號（t-1 收盤）
-    for nm, x in (("light", G["TW"]),):
-        a, z = L.P.ma1(x, 10), L.P.ma1(x, 20)
-        ua, uz = np.r_[False, a[1:] > a[:-1]], np.r_[False, z[1:] > z[:-1]]
-        lt = np.where((a < z) | (~ua & ~uz), 0, np.where((a > z) & ua & uz, 2, 1))
-        lt[:25] = 0
-        _F[nm] = np.r_[0, lt[:-1]]
+    _F["light"] = light(G["TW"])
     R = L.revenue()
     y = L.spread({t: R["yoy"][i] for i, t in L.rev_days().items()})
     _F["yoy"] = L.pd.DataFrame(y).ffill(limit=40).to_numpy()
