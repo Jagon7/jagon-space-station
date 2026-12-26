@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""
+出場方式優化：live_newhigh（創新高動能）、sw_nh_lowdt（大型低當沖比創 60 日新高）
+現行都是「抱滿 N 天」；這裡測「動能轉弱才出場」類的出場，和現行比夏普、每筆、DD、樣本內外、逐年。
+
+出場規則（收盤判斷 → 隔天開盤賣；除了停損、停利是盤中價）：
+  base        現行（newhigh：訊號日 +12 個交易日開盤賣；nh_lowdt：第 20 天收盤賣）
+  maN/mK      收盤跌破 N 日線（還原收盤）→ 隔天開盤賣；mK＝至少抱 K 天才看；cap＝最長持有天數
+  trailX      收盤比持有期間最高收盤回落 ≥ X%
+  chandK      收盤 < 持有期間最高價 − K × ATR(14)
+  fake        收盤跌破進場前的前高（假突破）→ 提早出、其他照現行
+  black2      連 2 天收黑、而且收盤 < 進場價 → 提早出、其他照現行
+  runN        先抱滿現行天數，之後只要沒跌破 N 日線就續抱（cap 天上限）
+  tpX+maN     盤中漲到進場價 +X% 先賣一半，剩下的跌破 N 日線才賣
+用法：python scripts/research_exit_opt.py newhigh|lowdt|all
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+OUT = Path(__file__).resolve().parents[1] / "data" / "research" / "exit_opt.json"
+
+# (名稱, 規則)；kind: base/ma/trail/chand/fake/black2/run/tp
+RULES = [
+    ("現行（抱滿）", {"kind": "base"}),
+    ("跌破 5 日線", {"kind": "ma", "n": 5, "min": 0, "cap": 60}),
+    ("跌破 5 日線（至少 3 天）", {"kind": "ma", "n": 5, "min": 3, "cap": 60}),
+    ("跌破 10 日線", {"kind": "ma", "n": 10, "min": 0, "cap": 60}),
+    ("跌破 10 日線（至少 3 天）", {"kind": "ma", "n": 10, "min": 3, "cap": 60}),
+    ("跌破 10 日線（最長 40 天）", {"kind": "ma", "n": 10, "min": 3, "cap": 40}),
+    ("跌破 20 日線", {"kind": "ma", "n": 20, "min": 0, "cap": 60}),
+    ("跌破 20 日線（至少 3 天）", {"kind": "ma", "n": 20, "min": 3, "cap": 60}),
+    ("移動停損 8%", {"kind": "trail", "x": 0.08, "cap": 60}),
+    ("移動停損 10%", {"kind": "trail", "x": 0.10, "cap": 60}),
+    ("移動停損 15%", {"kind": "trail", "x": 0.15, "cap": 60}),
+    ("吊燈 2×ATR", {"kind": "chand", "k": 2, "cap": 60}),
+    ("吊燈 3×ATR", {"kind": "chand", "k": 3, "cap": 60}),
+    ("跌破前高（假突破）提早出", {"kind": "fake"}),
+    ("連 2 黑且低於進場價 提早出", {"kind": "black2"}),
+    ("抱滿後未破 10 日線續抱（最長 40）", {"kind": "run", "n": 10, "cap": 40}),
+    ("抱滿後未破 10 日線續抱（最長 60）", {"kind": "run", "n": 10, "cap": 60}),
+    ("抱滿後未破 20 日線續抱（最長 60）", {"kind": "run", "n": 20, "cap": 60}),
+    ("+20% 先賣一半＋破 10 日線", {"kind": "tp", "x": 0.20, "n": 10, "cap": 60}),
+    ("+30% 先賣一半＋破 10 日線", {"kind": "tp", "x": 0.30, "n": 10, "cap": 60}),
+]
+
+
+def weak(r: dict, k: int, base_n: int, c, o, c1, o1, E, ma, mc, mh, atr, prior) -> bool:
+    """第 k 天（進場後第 k 個交易日）收盤：要不要隔天開盤賣（不含時間上限）"""
+    kd = r["kind"]
+    if kd == "ma" or kd == "tp":
+        return k >= r.get("min", 0) and ma is not None and c < ma
+    if kd == "run":
+        return k >= base_n and ma is not None and c < ma
+    if kd == "trail":
+        return c <= mc * (1 - r["x"])
+    if kd == "chand":
+        return atr is not None and c < mh - r["k"] * atr
+    if kd == "fake":
+        return prior is not None and c < prior
+    if kd == "black2":
+        return k >= 2 and c < o and c1 < o1 and c < E
+    return False
+
+
+def ma_n(x, i, n):
+    if i < n - 1:
+        return None
+    w = x[i - n + 1:i + 1]
+    return sum(w) / n if all(v == v for v in w) else None
+
+
+# ───────── live_newhigh：逐筆（總表 swing_report 同一套口徑） ─────────
+def newhigh(rules=RULES, verbose=True):
+    import research_scorecard as SC
+    base_tr = SC.newhigh_trades(meta=True)
+    BASE = 12   # 訊號日 +12 個交易日開盤賣＝進場後第 12 天開盤
+    COST = 0.47
+    atr_cache = {}
+
+    def atr_of(f, i):
+        key = id(f)
+        if key not in atr_cache:
+            h, l, c = f["h"], f["l"], f["c"]
+            tr = [h[0] - l[0]] + [max(h[j] - l[j], abs(h[j] - c[j - 1]), abs(l[j] - c[j - 1])) for j in range(1, len(c))]
+            atr_cache[key] = tr
+        return ma_n(atr_cache[key], i, 14)
+
+    res = {}
+    for name, r in rules:
+        trades = []
+        for t in base_tr:
+            f, b, prior = t["f"], t["b"], t["prior"]
+            d, o, h, cl = f["d"], f["o"], f["h"], f["c"]
+            E = cl[b]
+            cap = BASE if r["kind"] in ("base", "fake", "black2") else r["cap"]
+            path, mc, mh, half, sold = [(d[b], 0.0)], E, E, None, False
+            for j in range(b + 1, len(d)):
+                k = j - b
+                if k >= cap or (path[-1] == "SELL"):
+                    break
+                # 停利一半（盤中）
+                if r["kind"] == "tp" and half is None and h[j] >= E * (1 + r["x"]):
+                    half = (max(o[j], E * (1 + r["x"])) / E - 1) * 100
+                mc, mh = max(mc, cl[j]), max(mh, h[j])
+                cur = (cl[j] / E - 1) * 100
+                path.append((d[j], cur if half is None else (half + cur) / 2))
+                n = r.get("n", 10)
+                if weak(r, k, BASE, cl[j], o[j], cl[j - 1], o[j - 1], E, ma_n(cl, j, n), mc, mh, atr_of(f, j), prior):
+                    sold = j + 1
+                    break
+            else:
+                j = len(d)
+            # 出場：觸發的隔天開盤，或到時間上限那天開盤
+            x = sold if sold else b + cap
+            if x < len(d):
+                v = (o[x] / E - 1) * 100
+                path.append((d[x], (v if half is None else (half + v) / 2) - COST))
+            else:
+                path[-1] = (path[-1][0], path[-1][1] - COST)   # 資料到底還沒出場：用最後收盤估
+            trades.append({"code": t["code"], "path": path})
+        rep = SC.swing_report(trades, name)
+        res[name] = slim(rep)
+        if verbose:
+            show(name, res[name])
+    return res
+
+
+def slim(rep):
+    t = rep.get("trades") or {}
+    return {"sharpe": rep.get("sharpe"), "avg": t.get("avg"), "win": t.get("win"), "n": t.get("n"), "mdd": rep.get("mdd"),
+            "hold": t.get("hold") or t.get("holdAvg"), "parts": {k: v.get("sharpe") for k, v in (rep.get("parts") or {}).items()},
+            "yearly": rep.get("yearly"), "ann": rep.get("ann") or rep.get("annual"),
+            "worst": rep.get("worst"), "best": rep.get("best")}
+
+
+def show(name, m):
+    p = m.get("parts") or {}
+    print(f"{name:26s} 夏普 {m['sharpe'] or 0:5.2f} 每筆 {m['avg'] or 0:+6.2f}% 勝 {m['win'] or 0:4.0f}% DD {m['mdd'] or 0:6.1f}% "
+          f"n {m['n'] or 0:4d} 持有 {m['hold'] or 0} | " + " ".join(f"{k} {v:.2f}" for k, v in p.items() if v is not None), flush=True)
+
+
+# ───────── sw_nh_lowdt：10 格複利（sw_sim 同一套） ─────────
+def lowdt(rules=RULES, stop=0.12, verbose=True):
+    import pandas as pd
+    import research_newstrat_lib as N
+    import research_nh_lowdt as L
+    from bt import costs, validate as V
+    G = N.G
+    F = N.feats()
+    O, Hh, Lw, A, K, BAD, C = G["O"], G["H"], G["L"], G["A"], G["K"], G["BAD"], G["C"]
+    with np.errstate(invalid="ignore"):
+        Oa, Ha, La = O * K, Hh * K, Lw * K
+    dfA = pd.DataFrame(A)
+    MA = {n: dfA.rolling(n).mean().to_numpy() for n in (5, 10, 20)}
+    prevA = np.vstack([np.full((1, A.shape[1]), np.nan), A[:-1]])
+    TR = np.fmax(Ha - La, np.fmax(np.abs(Ha - prevA), np.abs(La - prevA)))
+    ATR = pd.DataFrame(TR).rolling(14).mean().to_numpy()
+    PRIOR = dfA.shift(1).rolling(60, min_periods=40).max().to_numpy()   # 訊號日之前 60 天最高（不含訊號日）
+    p0 = L.SPEC.params
+    sig, score = L.signal(p0)
+    days = G["days"]
+    BASE = p0["H"]
+
+    def sim(r, cost_mult=1.0, start=L.SPEC.start, seed=None, N_=10):
+        cst = costs.cost("stock_swing", cost_mult)
+        t0 = next(i for i, d in enumerate(days) if d >= start)
+        cash, pos, eq, trades, expo, pend = 1.0, {}, {}, [], {}, []
+        rng = np.random.default_rng(seed) if seed is not None else None
+        cap = BASE if r["kind"] in ("base", "fake", "black2") else r["cap"]
+        for t in range(t0, len(days)):
+            # 1 前一天收盤觸發 → 今天開盤先賣
+            for j in [j for j, p in pos.items() if p.get("go")]:
+                p = pos[j]
+                if BAD[t, j] or not np.isfinite(Oa[t, j]) or O[t, j] <= F["ld"][t, j] + 1e-9:
+                    continue   # 開盤跌停：賣不掉，明天再試
+                v = p["val"] * Oa[t, j] / p["last"]
+                cash += v * (1 - cst / 2)
+                p["proc"] += v * (1 - cst / 2)
+                trades.append({"in": days[p["t"]], "out": days[t], "ret": float(p["proc"] / p["amt"] - 1), "hold": t - p["t"] + 1,
+                               "code": G["codes"][j], "why": p["go"]})
+                del pos[j]
+            # 2 開盤買
+            free = N_ - len(pos)
+            if pend and free > 0:
+                tot = cash + sum(p["val"] for p in pos.values())
+                for j in pend:
+                    if free <= 0:
+                        break
+                    if j in pos or BAD[t, j] or not np.isfinite(Oa[t, j]) or O[t, j] >= F["lu"][t, j] - 1e-9:
+                        continue
+                    amt = min(cash, tot / N_)
+                    if amt <= tot * 0.005:
+                        break
+                    cash -= amt
+                    pos[j] = {"t": t, "px": Oa[t, j], "amt": amt, "val": amt * (1 - cst / 2), "last": Oa[t, j], "proc": 0.0,
+                              "mc": Oa[t, j], "mh": Oa[t, j], "half": False, "go": None, "prior": PRIOR[t - 1, j]}
+                    free -= 1
+            # 3 盤中停損／停利一半、收盤判斷
+            for j in list(pos):
+                p = pos[j]
+                a = A[t, j]
+                if not np.isfinite(a) or BAD[t, j] or p["go"]:
+                    if np.isfinite(a) and not BAD[t, j]:
+                        p["val"] *= a / p["last"]
+                        p["last"] = a
+                    continue
+                k = t - p["t"] + 1
+                exitp, why = None, None
+                if stop is not None:
+                    sp = p["px"] * (1 - stop)
+                    if t > p["t"] and Oa[t, j] <= sp:
+                        exitp, why = Oa[t, j], "停損（跳空）"
+                    elif La[t, j] <= sp:
+                        exitp, why = sp, "停損"
+                    if exitp is not None and C[t, j] <= F["ld"][t, j] + 1e-9 and exitp <= F["ld"][t, j] * K[t, j] + 1e-9:
+                        exitp, why = None, None
+                if exitp is None and r["kind"] == "tp" and not p["half"] and Ha[t, j] >= p["px"] * (1 + r["x"]):
+                    tpx = max(Oa[t, j], p["px"] * (1 + r["x"])) if t > p["t"] else p["px"] * (1 + r["x"])
+                    v = p["val"] * tpx / p["last"]
+                    cash += v / 2 * (1 - cst / 2)
+                    p["proc"] += v / 2 * (1 - cst / 2)
+                    p["val"], p["last"], p["half"] = v / 2, tpx, True
+                if exitp is None and k >= cap and C[t, j] > F["ld"][t, j] + 1e-9:
+                    exitp, why = a, f"持有 {cap} 天"
+                if exitp is not None:
+                    v = p["val"] * exitp / p["last"]
+                    cash += v * (1 - cst / 2)
+                    p["proc"] += v * (1 - cst / 2)
+                    trades.append({"in": days[p["t"]], "out": days[t], "ret": float(p["proc"] / p["amt"] - 1), "hold": k,
+                                   "code": G["codes"][j], "why": why})
+                    del pos[j]
+                    continue
+                p["val"] *= a / p["last"]
+                p["last"] = a
+                p["mc"], p["mh"] = max(p["mc"], a), max(p["mh"], Ha[t, j] if np.isfinite(Ha[t, j]) else a)
+                n = r.get("n", 10)
+                ma = MA[n][t, j]
+                pa = A[t - 1, j]
+                if weak(r, k, BASE, a, Oa[t, j], pa, Oa[t - 1, j], p["px"], ma if np.isfinite(ma) else None, p["mc"], p["mh"],
+                        ATR[t, j] if np.isfinite(ATR[t, j]) else None, p["prior"] if np.isfinite(p["prior"]) else None):
+                    p["go"] = "轉弱"
+            nav = cash + sum(p["val"] for p in pos.values())
+            eq[days[t]] = nav
+            expo[days[t]] = (nav - cash) / nav if nav > 0 else 0
+            pend = []
+            if t + 1 < len(days):
+                js = np.flatnonzero(sig[t] & ~BAD[t])
+                if rng is not None and len(js):
+                    pool = np.flatnonzero(~BAD[t] & (F["val20"][t] >= 5e7) & (C[t] >= 10))
+                    js = rng.choice(pool, size=min(len(js), len(pool)), replace=False)
+                else:
+                    js = js[np.argsort(-score[t, js], kind="stable")]
+                pend = [int(j) for j in js[:N_ * 2]]
+        return N.Result(eq=eq, trades=trades, expo=expo, extra={})
+
+    res = {}
+    for name, r in rules:
+        out = sim(r)
+        m = V.metrics(out) or {}
+        a = V.metrics(out, None, "2019-12-31") or {}
+        b = V.metrics(out, "2020-01-01") or {}
+        t = m.get("trades") or {}
+        hold = float(np.mean([x["hold"] for x in out.trades])) if out.trades else None
+        res[name] = {"sharpe": m.get("sharpe"), "avg": t.get("avg"), "win": t.get("win"), "n": t.get("n"), "mdd": m.get("mdd"),
+                     "hold": round(hold, 1) if hold else None, "parts": {"≤2019": a.get("sharpe"), "2020+": b.get("sharpe")},
+                     "yearly": m.get("yearly"), "ann": V.annual(m),
+                     "worst": sorted(({"in": x["in"], "code": x["code"], "ret": x["ret"]} for x in out.trades), key=lambda x: x["ret"])[:3]}
+        if verbose:
+            show(name, res[name])
+    return res, sim
+
+
+def main():
+    want = sys.argv[1] if len(sys.argv) > 1 else "all"
+    out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
+    if want in ("newhigh", "all"):
+        print("== live_newhigh（逐筆、總表口徑）==")
+        out["live_newhigh"] = newhigh()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want in ("lowdt", "all"):
+        print("== sw_nh_lowdt（10 格複利、停損 −12%）==")
+        out["sw_nh_lowdt"], _ = lowdt()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    write_md(out)
+
+
+def write_md(out):
+    L = ["# 出場方式優化（live_newhigh、sw_nh_lowdt）", "",
+         "> 程式：`scripts/research_exit_opt.py`；結果：`data/research/exit_opt.json`。收盤判斷、隔天開盤賣；成本 0.47%（波段）。",
+         "> live_newhigh 用總表同一套逐筆口徑（swing_report，本金＝同時持有第 90 百分位筆數）；sw_nh_lowdt 用 10 格複利（sw_sim 口徑、停損 −12%）。", ""]
+    for sid, title in (("live_newhigh", "創新高動能"), ("sw_nh_lowdt", "大型低當沖比創 60 日新高")):
+        res = out.get(sid)
+        if not res:
+            continue
+        keys = list(next(iter(res.values()))["parts"].keys())
+        L += [f"## {sid}（{title}）", "", "| 出場 | 夏普 | 每筆 | 勝率 | DD | 筆數 | 平均持有 | " + " | ".join(f"夏普 {k}" for k in keys) + " |",
+              "|---|---|---|---|---|---|---|" + "---|" * len(keys)]
+        for name, m in res.items():
+            pp = " | ".join(f"{(m['parts'].get(k) or 0):.2f}" for k in keys)
+            L.append(f"| {name} | {m['sharpe'] or 0:.2f} | {m['avg'] or 0:+.2f}% | {m['win'] or 0:.0f}% | {m['mdd'] or 0:.1f}% | {m['n']} | {m['hold']} | {pp} |")
+        L += ["", "逐年（%）：", ""]
+        for name, m in res.items():
+            y = m.get("yearly") or {}
+            L.append(f"- {name}：" + "、".join(f"{k} {v:+.0f}" for k, v in y.items()))
+        L.append("")
+    Path(__file__).resolve().parents[1].joinpath("docs/research/exit_opt.md").write_text("\n".join(L), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
