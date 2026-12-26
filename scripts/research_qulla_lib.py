@@ -305,10 +305,10 @@ def entry_bo(B, p, lv, lu, vref, delay=1, rnd=None):
     if vref is not None:
         ok &= np.cumsum(B[:, 5]) >= vref * np.minimum(1.0, (m + 1) / 20)
     ix = np.flatnonzero(ok)
-    if not len(ix):
+    if not len(ix) and rnd is None:
         return None
-    i = ix[0] + delay
-    if rnd is not None:
+    i = ix[0] + delay if len(ix) else 0
+    if rnd is not None:                                          # 隨機對照：同一批候選隨機挑一分鐘，不看當天後來有沒有突破
         i = int(rnd.integers(k0, max(k0 + 1, int((m <= 260).sum()))))
     if i >= len(B):
         return None
@@ -340,9 +340,9 @@ def entry_ps(B, p, ref, ld, delay=1, rnd=None):
             cand["3"] = g[0]
     if p["way"] != "any":
         cand = {k: v for k, v in cand.items() if k == p["way"]}
-    if not cand:
+    if not cand and rnd is None:
         return None
-    i = min(cand.values()) + delay
+    i = min(cand.values()) + delay if cand else 0
     if rnd is not None:
         i = int(rnd.integers(k0, max(k0 + 1, int((m <= 260).sum()))))
     if i >= n or m[i] > 262:
