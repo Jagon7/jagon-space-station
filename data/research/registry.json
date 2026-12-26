@@ -2208,18 +2208,18 @@
     "min_trades": 100
    }
   },
-  "sw_qm_breakout": {
-   "name": "Qullamaggie 突破（橫盤後過上沿）",
+  "sw_qm_parabolic": {
+   "name": "Qullamaggie 拋物線做空",
    "kind": "swing",
    "verdict": "不建議",
    "date": "2026-12-26",
-   "sharpe": 0.3972118043464493,
-   "ann": 3.6484635371804464,
-   "mdd": -21.543426862582237,
-   "n": 191,
-   "oosSharpe": 0.07209567986882295,
+   "sharpe": -1.8112471279041327,
+   "ann": -42.327973094817864,
+   "mdd": -97.85728567822152,
+   "n": 2277,
+   "oosSharpe": -1.08230207813781,
    "script": "scripts/research_qulla_final.py",
-   "doc": "docs/research/sw_qm_breakout.md",
+   "doc": "docs/research/sw_qm_parabolic.md",
    "live": "未上線",
    "gate": {
     "sharpe_full": 0.8,
