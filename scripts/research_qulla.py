@@ -240,13 +240,15 @@ def rebuild():
     dump("rebuild", res)
 
 
+L0 = {"stop": True, "part": 0, "width": None}
+LEAD = {"ep": ({**Q.EP, **L0, "ma": 20, "vol": 0, "pace": 0.0}, .10), "bo": ({**Q.BO, **L0, "ma": 60, "hl": False, "contr": False, "trend": False, "age": 5}, .15)}   # 重建版（規則, 停損寬度）；ep 就是紙上追蹤的規則
+
+
 def lead():
     """重建後唯一比 0050 好看的兩版（盤中版）再攻一次：鄰近參數、延遲、滑價、逐年、對 0050 的超額、同一天隨機股票的整個帳戶；另查缺 1 分 K 的股票日有沒有偏"""
     F, bench, res = Q.feats(), Q.L.bench_0050(), {}
-    L0 = {"stop": True, "part": 0, "width": None}
-    V = {"ep": ({**Q.EP, **L0, "ma": 20, "vol": 0, "pace": 0.0}, .10), "bo": ({**Q.BO, **L0, "ma": 60, "hl": False, "contr": False, "trend": False, "age": 5}, .15)}
     AF, Oa = G["AF"], Q._F["Oa"]
-    for kd, (B, w) in V.items():
+    for kd, (B, w) in LEAD.items():
         m = Q.need_mask(B)
         out = {"1分K": Q.load_bars(m)}
         t, j = np.nonzero(m)
