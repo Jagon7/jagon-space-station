@@ -2303,6 +2303,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt_rightsd3": {
+   "name": "現金增資除權前第 3 天放空（個股期，開盤空、收盤補）",
+   "kind": "daytrade",
+   "verdict": "不建議",
+   "date": "2026-12-26",
+   "sharpe": 0.19783922871475268,
+   "ann": 1.4506551491001196,
+   "mdd": -15.787800242472283,
+   "n": 124,
+   "oosSharpe": 0.04565741196618845,
+   "script": "scripts/research_ideas_20261227.py dt",
+   "doc": "docs/research/dt_rightsd3.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
