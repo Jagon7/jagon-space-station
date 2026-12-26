@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
-兩個波段策略每日紙上追蹤：只記錄，不下單、不推播、不調參數；規格 docs/research/swing2_live.md
+波段策略每日紙上追蹤：只記錄，不下單、不推播、不調參數；規格 docs/research/swing2_live.md
   sw_month_start 營收連三月驚喜、月初卡位；sw_slow_climb 慢漲＋營收好＋不貴（使用者 2026-12-25 選「兩個都紙上追蹤」）
   sw_month_start_early 同一套選股，改在營收截止日後第 1 個交易日出名單（使用者 2026-12-25 選「兩種進場都記錄」；回測看過才找到的，不是樣本外證據）
-  規則與參數直接用 research_swing50_rebuild.CANDS（和回測同一份程式）
+  第二輪（使用者 2026-12-26 選「兩個都追蹤」）：sx_early_rev 公布前先漲＋好營收＋不貴；sx_low_accrual 低應計＋營收加速
+  sx_low_accrual_20 同一份低應計名單，改成 20 檔、每檔 5%（回測看過才找到的對照版，不是樣本外證據）
+  規則與參數直接用 research_swing50_rebuild.CANDS、research_swing51_rebuild.CANDS（和回測同一份程式）
   run    收盤後記當天訊號、更新兩版紙上部位 → data/strategy/swing2_paper.json；--dry-run 只印不存
   check  和回測逐筆明細比對：進場都要在訊號裡；只用近 3 年日線重算，訊號要和全期一樣（不存檔）
 兩版：
   close  t 收盤買（規格版；訊號收盤後才寫下，買價是事後記的）
   open   t+1 開盤買（事前紀錄；t+1 09:00 以後才寫下的標 late、不算）
-資料：data/research/yahoo_adj 近 3 年還原日線（排程抓，不進 git）、月營收、財報
+資料：data/research/yahoo_adj 近 3 年還原日線（排程抓，不進 git）、月營收、財報；第二輪另用 swing51/bs.json.gz（research_swing51_fetch.py bsnew 更新）
 """
 from __future__ import annotations
 
@@ -31,19 +33,27 @@ from research_swing50_rebuild import CANDS  # noqa: E402
 
 DATA = Path(os.environ.get("JSS_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 OUT = DATA / "strategy" / "swing2_paper.json"
-IDS, EARLY, TARGET = ("sw_month_start", "sw_slow_climb"), "sw_month_start_early", 30
+IDS, EARLY, TARGET = ("sw_month_start", "sw_slow_climb", "sx_early_rev", "sx_low_accrual"), "sw_month_start_early", 30
+ACC20 = "sx_low_accrual_20"
+REVDAY = (EARLY, "sx_early_rev", "sx_low_accrual", ACC20)          # 只在營收截止日後第 1 個交易日有名單
 START = "2026-12-28"
 BACKTEST = {"sw_month_start": {"sharpe": 1.16, "luckSharpe": 1.02, "avg": 3.79, "win": 47, "mdd": -40.6, "hold": 25},
             EARLY: {"sharpe": 1.41, "luckSharpe": 1.23, "avg": 4.27, "win": 54, "mdd": -32.5, "hold": 26, "note": "看過全部資料才找到的進場日，不是樣本外證據"},
-            "sw_slow_climb": {"sharpe": 1.09, "luckSharpe": 1.06, "avg": 7.96, "win": 51, "mdd": -50.7, "hold": 58}}
+            "sw_slow_climb": {"sharpe": 1.09, "luckSharpe": 1.06, "avg": 7.96, "win": 51, "mdd": -50.7, "hold": 58},
+            "sx_early_rev": {"sharpe": 1.28, "luckSharpe": 1.32, "avg": 3.24, "win": 53, "mdd": -24.8, "hold": 22},
+            "sx_low_accrual": {"sharpe": 0.86, "luckSharpe": 1.01, "avg": 5.46, "win": 54, "mdd": -31.8, "hold": 63},
+            ACC20: {"sharpe": 1.14, "luckSharpe": None, "avg": 7.44, "win": 55, "mdd": -30.9, "hold": 64, "note": "看過全部資料才找到的檔數，不是樣本外證據"}}
 
 
 def cands():
     import research_swing50_ask as Q
     from types import SimpleNamespace as NS
-    x = {c.id: c for c in CANDS if c.id in IDS}
+    import research_swing51_rebuild as R51
+    x = {c.id: c for c in CANDS + R51.CANDS if c.id in IDS}
     m = x["sw_month_start"]
     x[EARLY] = NS(id=EARLY, name="營收連三月驚喜、截止日後第 1 天買", params=dict(m.params), fn=lambda **k: Q.month(publish=True, H=k["H"]))
+    a = x["sx_low_accrual"]
+    x[ACC20] = NS(id=ACC20, name="低應計＋營收加速（20 檔版）", params={**a.params, "N": 20}, fn=a.fn)
     return x
 
 
@@ -57,11 +67,16 @@ def run(dry: bool) -> int:
     st = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {"start": START, "note": "只紙上記錄，不推播、不下單", "strategies": {}}
     now = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes")
     valid = np.isfinite(G["C"]).sum(1)
-    t0 = int(np.searchsorted(days, START))
+    t0, bad = int(np.searchsorted(days, START)), 0
     print(f"資料 {days[0]}～{days[-1]}，{len(codes)} 檔；{START} 起記", flush=True)
     for k, c in cands().items():
         x = st["strategies"].setdefault(k, {"name": c.name, "params": c.params, "backtest": BACKTEST[k], "days": {}})
-        s = sig_of(c)
+        try:
+            s = sig_of(c)
+        except Exception as e:                                       # 一個策略的資料壞了，不拖累其他策略
+            bad += 1
+            print("✗", k, repr(e), flush=True)
+            continue
         ms, ed = set(L.month_starts()), set(L.rev_days().values())
         for t in range(t0, len(days)):
             d = days[t]
@@ -73,7 +88,7 @@ def run(dry: bool) -> int:
             js = np.flatnonzero(s.S[t])
             js = js[np.argsort(-s.score[t, js], kind="stable")]
             nxt = build_margin.add_trading_days(DATA, d, 1, days)
-            why = "" if len(js) else ("不是每月第一個交易日" if k == "sw_month_start" and t not in ms else "不是營收截止日後第 1 個交易日" if k == EARLY and t not in ed else "沒有股票符合全部條件")
+            why = "" if len(js) else ("不是每月第一個交易日" if k == "sw_month_start" and t not in ms else "不是營收截止日後第 1 個交易日" if k in REVDAY and t not in ed else "沒有股票符合全部條件")
             x["days"][d] = {"recordedAt": now, "late": now[:16] >= f"{nxt}T09:00", "n": len(js), "why": why, "validN": int(valid[t]),
                             "rows": [{"code": codes[j], "name": names.get(codes[j], ""), "close": round(float(G["C"][t, j]), 2), "score": round(float(s.score[t, j]), 4),
                                       "limitUp": bool(G["C"][t, j] >= G["lu"][t, j])} for j in js]}
@@ -111,7 +126,7 @@ def run(dry: bool) -> int:
         OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text(json.dumps(st, ensure_ascii=False, separators=(",", ":"), default=float), encoding="utf-8")
         print("→", OUT, OUT.stat().st_size)
-    return 0
+    return 1 if bad else 0
 
 
 def check() -> int:
