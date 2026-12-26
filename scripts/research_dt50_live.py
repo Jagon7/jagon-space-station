@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-隔夜強日內弱（H1+）、剛被列注意股（R2+）、當沖比暴增＋等力竭（V1X）每日紙上追蹤：只記錄，不下單、不推播、不調參數；規格 docs/research/dt50_live.md
-收盤後重播當天（T+1）：只讀 data/daily、處置與暫停先賣後買名單、注意股公告、當天 1 分 K
+隔夜強日內弱（H1+）、剛被列注意股（R2+）、當沖比暴增＋等力竭（V1X）、全市場人氣王收紅＋週轉率 ≥ 10%（HOT）每日紙上追蹤：只記錄，不下單、不推播、不調參數；規格 docs/research/dt50_live.md
+收盤後重播當天（T+1）：只讀 data/daily、處置與暫停先賣後買名單、注意股公告、發行股數、當天 1 分 K
   notice             抓最近 25 天注意股公告（證交所、櫃買公開網頁）→ 併進 dt50_paper.json
   need 清單檔        列出要抓 1 分 K 的股票日（給 fetch_intraday_1m.py --need）
   quotes 清單檔 輸出 抓進場前最後一筆的買一、賣一（永豐歷史逐筆，只查行情）；V1X 的進場時間要看 1 分 K，從清單檔旁邊的 research/intraday_1m 讀
@@ -31,9 +31,11 @@ OUT = DATA / "strategy" / "dt50_paper.json"
 START, TARGET = os.environ.get("DT50_START", "2026-12-28"), 60          # 環境變數只給試跑用
 TOP, SHOW, STOP, WIN, ENTRY, SLIP = 10, 20, 0.075, 60, 5, 0.001
 COST = costs.cost("stock_daytrade")
-NAMES = {"H1": "隔夜強、日內弱的股性", "R2": "剛被列注意股", "V1X": "當沖比突然暴增＋等力竭"}
+NAMES = {"H1": "隔夜強、日內弱的股性", "R2": "剛被列注意股", "V1X": "當沖比突然暴增＋等力竭", "HOT": "全市場人氣王收紅＋週轉率 ≥ 10%"}
 BT = {"H1": "回測 2020-06 起：夏普 1.65、每筆 +0.18%、勝率 57%、最大回撤 −22%", "R2": "回測 2020-06 起：夏普 1.20、每筆 +0.30%、勝率 56%、最大回撤 −5%（2024 起夏普 0.41）",
-      "V1X": "回測 2020-06 起：夏普 1.41、每筆 +0.41%、勝率 58%、最大回撤 −12%（2022、2023 每筆是虧的；進場方式是看過 2020 年後資料才改的）"}
+      "V1X": "回測 2020-06 起：夏普 1.41、每筆 +0.41%、勝率 58%、最大回撤 −12%（2022、2023 每筆是虧的；進場方式是看過 2020 年後資料才改的）",
+      "HOT": "回測 2020-06 起：夏普 1.58、每筆 +0.65%、勝率 60%、最大回撤 −5%（週轉率條件是看過 2020 年後資料才加的；2014～2019 只有 316 筆，證據偏弱）"}
+HOT_N, HOT_UP, HOT_TURN = 10, 0.03, 0.10                                # 成交值前幾名、漲幅、週轉率；不調
 EXH_LAST, EXH_UP, EXH_LO, EXH_HI = 45, 0.02, 0.03, 0.09                 # 和現行早盤力竭同一組，不調
 TPE = timezone(timedelta(hours=8))
 
@@ -71,14 +73,21 @@ def load(n: int = 85) -> dict:
         M["r5"] = np.full(on.shape, np.nan)
         cum = np.cumsum(np.log1p(np.nan_to_num(r1)), axis=0)
         M["r5"][5:] = np.exp(cum[5:] - cum[:-5]) - 1
-    M["on"], M["intr"] = on, intr
+        shr = V._json(DATA / "strategy" / "shares.json", {}).get("shares") or {}
+        M["turn"] = M["V"] * 1000 / np.array([float(shr.get(c) or np.nan) for c in M["codes"]])       # 用現在的發行股數（回測用上個月底的）
+    M["on"], M["intr"], M["r1"] = on, intr, r1
     return M
 
 
+def top_value(M: dict, t: int) -> list[int]:
+    """t 收盤後全市場（4 碼普通股）成交值前 10 名，大到小"""
+    return [int(j) for j in np.argsort(-np.nan_to_num(M["VAL"][t]), kind="stable")[:HOT_N]]
+
+
 def signals(M: dict, t: int, notices: dict) -> dict:
-    """T＝t 收盤後的名單 {策略: [(j, 分數)] 分數大到小}；注意股資料缺日 → R2 是 None、當天當沖比還沒公布 → V1X 是 None"""
+    """T＝t 收盤後的名單 {策略: [(j, 分數)] 分數大到小}；注意股資料缺日 → R2 是 None、當天當沖比還沒公布 → V1X 是 None、沒有發行股數 → HOT 是 None"""
     red = (M["C"][t] > M["O"][t]) & M["pool"][t] & ~(M["C"][t] >= M["lu"][t])           # 排除 T 日收漲停
-    out = {"H1": None, "R2": None, "V1X": None}
+    out = {"H1": None, "R2": None, "V1X": None, "HOT": None}
     if t >= WIN - 1:
         a, b = M["on"][t - WIN + 1:t + 1], M["intr"][t - WIN + 1:t + 1]
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -100,6 +109,10 @@ def signals(M: dict, t: int, notices: dict) -> dict:
             x = M["dtr"][t] - np.where(n >= 10, np.nansum(w, 0) / n, np.nan)
             js = np.flatnonzero(red & (x >= 0.15))
         out["V1X"] = sorted(((int(j), float(x[j])) for j in js), key=lambda x: -x[1])
+    if np.isfinite(M["turn"][t]).any():
+        with np.errstate(invalid="ignore"):
+            js = [j for j in top_value(M, t) if red[j] and M["r1"][t, j] >= HOT_UP and M["turn"][t, j] >= HOT_TURN]
+        out["HOT"] = [(j, float(M["VAL"][t, j]) / 1e8) for j in js]
     return out
 
 
@@ -290,10 +303,12 @@ def run(bd: Path, qp: Path | None):
         st["trades"] = [r for r in st["trades"] if r["d"] != d]
         for k, v in picks(M, t, st["notices"]).items():
             if v is None:
-                rec["missing"].append({"R2": "注意股公告", "V1X": "前一天當沖比"}.get(k, "60 天日線"))
+                rec["missing"].append({"R2": "注意股公告", "V1X": "前一天當沖比", "HOT": "發行股數"}.get(k, "60 天日線"))
                 rec["s"][k] = {"n": None, "why": "資料不夠，不記"}
                 continue
             sk, base = {}, []
+            if k == "HOT":
+                rec["missing"] += [f"{M['codes'][j]} 發行股數" for j in top_value(M, t - 1) if not np.isfinite(M["turn"][t - 1, j])]
             seen = [r[0] for r in (st["watch"].get(T) or {}).get(k) or []]
             for rank, (j, s) in enumerate(v["list"], 1):
                 c = M["codes"][j]
@@ -314,7 +329,7 @@ def run(bd: Path, qp: Path | None):
                 st["trades"].append({"d": d, "k": k, "code": c, "name": M["names"].get(c, ""), "rank": rank, "score": round(s, 3), "weak": rec["weak"], **r,
                                      "bid": q.get("bid"), "ask": q.get("ask"), "quoteAt": q.get("t"), "valYi": round(float(M["VAL"][t - 1, j]) / 1e8, 2), "listed": c in seen if seen else None})
             n = sum(r["d"] == d and r["k"] == k for r in st["trades"])
-            rec["s"][k] = {"signals": v["n"], "n": n, "dropped": {**v["why"], **sk}, "over": v["cut"], "why": "" if n else "缺 1 分 K，下次補" if any(M["codes"][j] in m for j, _ in v["list"] for m in rec["missing"]) else ("沒有股票符合" if not v["n"] else "有候選，但 09:45 前都沒有力竭" if sk.get("09:45 前沒有力竭") else "名單有，但都不能做")}
+            rec["s"][k] = {"signals": v["n"], "n": n, "dropped": {**v["why"], **sk}, "over": v["cut"], "why": "" if n else "缺 1 分 K，下次補" if any(f"{M['codes'][j]} 1 分 K" in rec["missing"] for j, _ in v["list"]) else ("沒有股票符合" if not v["n"] else "有候選，但 09:45 前都沒有力竭" if sk.get("09:45 前沒有力竭") else "名單有，但都不能做")}
             if k == "V1X":
                 rec["s"][k]["base905"] = base
         st["days"][d] = rec
@@ -364,8 +379,12 @@ def check():
             if y:
                 ex[x[0], x[1]] = (y[0] - COST - SLIP) * 100
     sg["V1X+"], tr["V1X+"] = sg["V1+"], [[*k, None, v] for k, v in ex.items()]
+    O2 = O / "second"                                                 # HOT：第二輪 BA24 的訊號，留週轉率 ≥ 10% 的
+    s2, t2, ft = (json.loads(gzip.decompress((O2 / f).read_bytes()))["BA24"] for f in ("signals.json.gz", "m1_trades.json.gz", "deep_feat.json.gz"))
+    hot = {tuple(x.split("|")) for x, e in ft.items() if (e["週轉率"] or 0) >= HOT_TURN}
+    sg["HOT+"], tr["HOT+"] = [[*x[:7], x[7] / 1e8, *x[8:]] for x in s2 if (x[0], x[1]) in hot], [x for x in t2 if (x[0], x[1]) in hot]
     for k in NAMES:
-        hi = max(r[0] for r in sg[k + "+"])
+        hi = "2026-12-18" if k == "HOT" else max(r[0] for r in sg[k + "+"])
         T = [t for t in range(WIN, len(M["days"])) if M["days"][t] <= hi]
         ds = {M["days"][t] for t in T}
         ref, rr = {(r[0], r[1]): r[7] for r in sg[k + "+"] if r[0] in ds}, {(r[0], r[1]): r[3] for r in tr[k + "+"] if r[0] in ds}
