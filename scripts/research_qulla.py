@@ -183,7 +183,7 @@ def scan(kind=None, only=None):
 
 def restop(E, w):
     """停損改成固定 −w（多）／+w（空）；w=None 不動"""
-    return E if w is None else {**E, "stop": E["px"] * (1 - E["side"] * w), "day": [None] * len(E["t"])}
+    return E if w is None else Q.daystop({**E, "stop": E["px"] * (1 - E["side"] * w)})
 
 
 def rebuild():

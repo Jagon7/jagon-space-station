@@ -52,7 +52,8 @@ class Set:
         return X[self.t - lag, self.j]
 
     def other(self, q, k, ch):
-        self.cut(q, k, P=Q.paths(self.E, {**self.p, **ch}))
+        E = {**self.E, "day": [None] * len(self.t)} if ch.get("stop") is False else self.E       # 不停損：進場當天的停損也要拿掉
+        self.cut(q, k, P=Q.paths(E, {**self.p, **ch}))
 
     def later(self, q, k, n, keep=True, opening=False, mask=None):
         """晚 n 天才進（收盤價；opening＝開盤價），停損價不變；keep：這段期間沒碰過停損才做"""
@@ -189,9 +190,10 @@ def bo():
         T = len(G["days"])
         up = np.array([np.nanmax(G["AF"][a:min(a + 21, T), j]) / x - 1 if a < T - 5 else np.nan for a, j, x in zip(t2, S.j, S.E["px"])])
         put(q, f"{S.tag}・被停損的比例%", {"比例": float(st.mean() * 100), "停損後 20 天內收盤又高過買價 10% 的比例%": float((up[st] >= .1).mean() * 100)})
-        S.other(q, "停損放寬到 −10%", {"stop": False, "part": 0})
+        E2 = M.restop(S.E, .10)
+        put(q, f"{S.tag}・停損放寬到 −10%", Q.split(E2, Q.paths(E2, S.p), S.p, M.CUT[S.mode]))
         for w in (1.5, 2.0, 3.0):
-            E2 = {**S.E, "stop": S.E["px"] / (1 + w * S.at(F["adr"])), "day": [None] * len(S.t)}
+            E2 = Q.daystop({**S.E, "stop": S.E["px"] / (1 + w * S.at(F["adr"]))})
             put(q, f"{S.tag}・停損改 {w:g} 倍 ADR", Q.split(E2, Q.paths(E2, S.p), S.p, M.CUT[S.mode]))
         hold(S, q)
     for mode in ("close", "min"):                      # 7 寬度限制把強的排掉？
@@ -331,7 +333,7 @@ def ps():
         r = np.array([h["r"] for h in S.P])
         put(q7, f"{S.tag}・停損", {"停損比例%": float(st.mean() * 100), "跳空或漲停鎖住、虧超過 1.5 倍%": float((r[st] < -1.5).mean() * 100), "停損筆平均倍數": float(np.clip(r[st], -20, 9).mean())})
         for w in (.05, .10, .20):
-            E2 = {**S.E, "stop": S.E["stop"] * (1 + w), "day": [None] * len(S.t)}
+            E2 = Q.daystop({**S.E, "stop": S.E["stop"] * (1 + w)})
             put(q7, f"{S.tag}・停損再高 {w:.0%}", Q.split(E2, Q.paths(E2, S.p), S.p, M.CUT[S.mode]))
         hold(S, q7, (5, 10, 20))
         ref = S.at(G["REF"]) * S.at(G["K"])

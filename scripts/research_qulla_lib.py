@@ -394,6 +394,25 @@ def events_min(p, delay=1, seed=None, light=None):
     return _ev(r[:, 0], r[:, 1], r[:, 2], r[:, 3], side, r[:, 4], day=day, intraday=True)
 
 
+def daystop(E):
+    """停損價換過以後，重算進場當天有沒有碰到（盤中版用 1 分 K；收盤買、隔天開盤空不用）"""
+    if not E["intraday"]:
+        return {**E, "day": [None] * len(E["t"])}
+    K, side, out = G["K"], E["side"], []
+    for t, j, st, mi in zip(E["t"], E["j"], E["stop"], E["min"]):
+        t, j, d = int(t), int(j), None
+        B = BARS[(t, j)]
+        B = B[B[:, 0] >= mi]
+        h = np.flatnonzero(B[:, 3] <= st) if side > 0 else np.flatnonzero(B[:, 2] >= st)
+        if len(h):
+            o = B[h[0], 1]
+            d = (min(st, o) if side > 0 else max(st, o), "當天停損")
+            if (side > 0 and d[0] <= G["ld"][t, j] * K[t, j]) or (side < 0 and d[0] >= G["lu"][t, j] * K[t, j]):
+                d = None                                         # 鎖住出不掉 → 留到隔天
+        out.append(d)
+    return {**E, "day": out}
+
+
 # ------------------------------------------------------------------ 出場路徑
 def path(t0, j, px, st, side, p, day=None, mult=1.0, slip=0.0, intraday=False, minute=999):
     """投入 1 元（做空＝空 1 元）：回傳 days（日索引）、rel（累計收回）、rem（場上市值）、ret、hold、why、r（賺賠是一開始風險的幾倍）"""
