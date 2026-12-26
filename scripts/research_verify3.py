@@ -8,6 +8,7 @@
 用法：
   run [--start 日期] [--dry-run]  收盤後重算 START 起的比較 → data/strategy/verify3.json；已寫下的日子不改
                                   另寫明天 13:20 要看價格的股票 data/strategy/momo_px13_watch.json
+  check                           自我核對：13:20 排名程式餵收盤價，要和收盤排名一樣；前一晚名單有沒有漏掉隔天的前 20 名
   power                           用歷史資料估「累積多久才看得出差別」→ data/research/round7/verify3_power.json
 資料：data/research/yahoo_adj（近 3 年就夠）、_TWII.json、otc_index.json、data/strategy/momo_px13.json（momo_px13.py 13:20 記的快照）
 """
@@ -25,6 +26,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_momo_rotation as R  # noqa: E402
+from bt import costs  # noqa: E402
 
 DATA = R.DATA
 OUT = DATA / "strategy" / "verify3.json"
@@ -74,10 +76,11 @@ def momo(start: str, px: dict | None = None) -> dict:
     return out
 
 
-def watch() -> dict:
+def watch(t: int | None = None) -> dict:
     """明天 13:20 要看的股票：近 4 天創過 250 日新高、或收盤離新高 10% 內（一天就可能創新高），成交夠大，20 日漲幅前 200"""
-    G, t = R.G, len(R.G["days"]) - 1
-    hi = R.pd.DataFrame(G["C"]).rolling(250, min_periods=225).max().to_numpy()[t]
+    G = R.G
+    t = len(G["days"]) - 1 if t is None else t
+    hi = R.pd.DataFrame(G["C"][max(0, t - 249):t + 1]).max().to_numpy()
     with np.errstate(invalid="ignore"):
         ok = G["univ"][t] & (G["nh"][t - 3:t + 1].any(0) | (G["C"][t] >= hi * 0.9)) & np.isfinite(G["r20"][t])
     idx = np.flatnonzero(ok)
@@ -174,6 +177,26 @@ def power():
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
 
+def check():
+    R.load()
+    G = R.G
+    t0 = next(i for i, d in enumerate(G["days"]) if d >= "2025-01-01")
+    full, sub, miss, tot = {}, {}, 0, 0
+    for t in range(t0, len(G["days"])):
+        raw = {c: float(x) for c, x in zip(G["codes"], G["raw"][t]) if np.isfinite(x)}
+        w = set(watch(t - 1)["codes"])
+        full[G["days"][t]], sub[G["days"][t]] = raw, {c: x for c, x in raw.items() if c in w}
+        top = [G["codes"][s] for s in R.ranked(MOMO, t)[:20]]
+        tot, miss = tot + len(top), miss + sum(c not in w for c in top)
+    key = lambda m: {(a, c) for a, b, c, r, h in m[1]}  # noqa: E731
+    for lab, px in (("全部股票", full), ("只有前一晚名單", sub)):
+        m = momo("2025-01-01", px)
+        a, b = key(m["new"]), key(m["newClose"])
+        print(f"{lab}：餵收盤價的 13:20 版 {len(a)} 筆、收盤排名版 {len(b)} 筆，相同 {len(a & b)} 筆")
+    print(f"隔天前 20 名共 {tot} 檔次，前一晚名單漏掉 {miss}")
+    print("WATCH " + json.dumps(watch(), ensure_ascii=False), "季線上", bool(R.bull(MOMO, len(G["days"]) - 1)))
+
+
 # ------------------------------------------------------------------ 每日紀錄
 def run(start: str, dry: bool):
     load = lambda p, d: json.loads(p.read_text(encoding="utf-8")) if p.exists() else d  # noqa: E731
@@ -243,14 +266,26 @@ def summary(doc: dict) -> dict:
         x = by_day(o, lambda z, k=k: z["strat"] == k)
         n = sum(len(v) for v in x.values())
         out["open"][k] = {"days": len(x), "n": n, "avg": r(sum(map(sum, x.values())) / n) if n else None}
+    # 盤中實際紀錄（preopen_live 08:58 試撮名單；未扣成本，這裡扣當沖成本）
+    try:
+        jr = json.loads((DATA / "strategy" / "preopen_journal.json").read_text(encoding="utf-8"))["days"]
+    except (OSError, ValueError, KeyError):
+        jr = []
+    cst = costs.cost("stock_daytrade", 1.0) * 100
+    for k in ("euphoria", "panic"):
+        v = [(d["date"], x["retPct"] - cst) for d in jr if d["date"] >= doc["start"] for x in d["rows"] if x["strat"] == k and x["retPct"] is not None]
+        out["open"][k]["live"] = {"days": len({d for d, _ in v}), "n": len(v), "avg": r(st.mean(x for _, x in v)) if v else None}
     out["open"]["sameDay"] = len({x["date"] for x in o if x["strat"] == "euphoria"} & {x["date"] for x in o if x["strat"] == "panic"})
     return out
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["run", "power"])
+    ap.add_argument("mode", choices=["run", "power", "check"])
     ap.add_argument("--start", default=START)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    power() if a.mode == "power" else run(a.start, a.dry_run or a.start != START)
+    if a.mode == "run":
+        run(a.start, a.dry_run or a.start != START)
+    else:
+        {"power": power, "check": check}[a.mode]()
