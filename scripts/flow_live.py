@@ -357,6 +357,11 @@ def main():
             nhw.run(api, {c: api.Contracts.Stocks[c] for c in nhw.codes()})
     except Exception as e:  # noqa: BLE001
         log(f"創新高動能 13:15 判斷沒啟動：{e}")
+    try:   # 動能輪動改法驗證（docs/research/verify3.md，2026-12-28 起只記錄）：13:20 快照記觀察名單價格 → data/strategy/momo_px13.json
+        import momo_px13
+        momo_px13.start(api, today.isoformat(), log)
+    except Exception as e:  # noqa: BLE001
+        log(f"動能輪動 13:20 價格紀錄沒啟動：{e}")
     try:   # 開盤前試撮判斷（恐慌開盤、連跌開低）：參考價、跌停價用永豐商品檔（除權息日也對）
         import preopen_live
         ref, ldn = {}, {}
