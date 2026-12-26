@@ -58,6 +58,19 @@ jobs:
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Expo dates check (Mondays, official sites)
+        run: |
+          if [ "$(TZ=Asia/Taipei date +%u)" = 1 ] || [ ! -f data/intel/expo_check.json ]; then python3 -u scripts/check_expo.py; fi
+        continue-on-error: true
+      - name: Expo reminder (Telegram; 14 days before and the last trading day before opening)
+        run: TZ=Asia/Taipei python3 scripts/notify.py --expo-alert
+        continue-on-error: true
+        env:
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+          LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Shioaji 1-min bars backfill
         # 永豐登入訊息會印出登入識別碼（身分證字號格式），公開的 Actions log 一律遮掉
         run: |
@@ -131,7 +144,7 @@ jobs:
           rm -f shioaji.log
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          for f in data/futures/night data/futures/day data/market/index1m data/futures/regime_journal.json data/futures/night_journal.json data/futures/regime_params.json data/futures/regime_rows.json data/futures/regime_research.json data/futures/factor_scan.json data/futures/regime_overrides.json data/notify/tx-regime-review-sent.json data/notify/bottom-sent.json data/strategy/bottom_tools_today.json data/research/yahoo data/research/bottom.json data/research/bottom_rows.json data/research/bottom_multi.json data/research/rebound_stocks.json data/intel/us_events.json data/notify/usevent-sent.json; do [ -e "$f" ] && git add "$f"; done; true
+          for f in data/futures/night data/futures/day data/market/index1m data/futures/regime_journal.json data/futures/night_journal.json data/futures/regime_params.json data/futures/regime_rows.json data/futures/regime_research.json data/futures/factor_scan.json data/futures/regime_overrides.json data/notify/tx-regime-review-sent.json data/notify/bottom-sent.json data/strategy/bottom_tools_today.json data/research/yahoo data/research/bottom.json data/research/bottom_rows.json data/research/bottom_multi.json data/research/rebound_stocks.json data/intel/us_events.json data/notify/usevent-sent.json data/intel/expo_check.json data/notify/expo-sent.json; do [ -e "$f" ] && git add "$f"; done; true
           git diff --staged --quiet && exit 0
           git commit -m "data: tx night $(TZ=Asia/Taipei date +%Y-%m-%d)"
           for i in 1 2 3 4 5; do

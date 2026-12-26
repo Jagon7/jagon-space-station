@@ -81,6 +81,7 @@ const navItems: NavItem[] = [
       { label: "月營收", href: "/revenue" },
       { label: "庫藏股", href: "/insider?tab=buyback" },
       { label: "重大事件", href: "/events" },
+      { label: "展會行事曆", href: "/expo" },
     ],
   },
   {
