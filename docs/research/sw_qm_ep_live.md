@@ -32,7 +32,7 @@ python scripts/research_qulla_live.py run /tmp/qmep/research/intraday_1m
 ```
 
 - 只需要 commit `data/strategy/qm_ep_paper.json`；1 分 K 放暫存資料夾，不進 repo。
-- 2026-11-20～12-24 每天要抓 0～126 檔，中位 3 檔；大盤大漲那天最多。
+- 2026-11-20～12-24 每天有 0～126 檔候選，中位 7 檔；大盤大漲那天最多。
 - 1 分 K 沒抓到的記在當天 `missing`，5 個交易日內自動補；已經記下的進場不會再改。
 
 ## 紀錄檔
