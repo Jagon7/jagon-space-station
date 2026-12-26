@@ -124,7 +124,7 @@ def fig(cv):
     report.logfmt(ax[0])
     ax[0].set_title("三種交易各放一個帳戶、放在同一個帳戶（盤中追價版，已扣成本；起點＝1 倍，對數刻度）", loc="left", fontsize=11)
     ax[1].set_title("回撤（%）", loc="left", fontsize=11)
-    ax[0].legend(frameon=False, loc="upper left")
+    ax[0].legend(frameon=False, loc="lower left")
     for a in ax:
         a.axvline(date(2024, 1, 1), color="#d29922", ls="--", lw=1)
         a.grid(alpha=.3)
