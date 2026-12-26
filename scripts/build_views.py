@@ -46,6 +46,8 @@ import build_scorecard  # noqa: E402
 import build_home  # noqa: E402
 
 
+_ADD_JIAN = r"\1 檔"   # f-string 內不能有反斜線（Python 3.11），放外面
+
 def build_ranking():
     src, out = DATA_DIR / "ranking", ROOT / "public" / "data" / "ranking"
     shutil.rmtree(out, ignore_errors=True)
@@ -434,7 +436,7 @@ def build_research_projects():
                 if v and len(v) >= 5:
                     items[-1]["verdict"] += "（不看週轉率的原版，不追蹤）"
                     items.append({"kind": "當沖（放空）", "idea": "全市場人氣王收紅＋週轉率 ≥ 10%（上一列加條件）", "verdict": "加條件版，要靠新資料驗證",
-                                  "summary": f"同一批候選再加週轉率（成交股數 ÷ 發行股數）≥ 10%，09:05 放空、收盤回補（2020-06 起）：夏普 {v[1].replace('（', '（2024 起 ')}・每筆／勝率 {v[2]}・回撤 {v[3]}・平均每天 {_re.sub(r'^([0-9.]+)', r'\1 檔', v[4])}。注意：「週轉率 ≥ 10%」是看過 2020 年後資料才加的，這些數字不是樣本外證據；機會少，滿 30 筆才看成績",
+                                  "summary": f"同一批候選再加週轉率（成交股數 ÷ 發行股數）≥ 10%，09:05 放空、收盤回補（2020-06 起）：夏普 {v[1].replace('（', '（2024 起 ')}・每筆／勝率 {v[2]}・回撤 {v[3]}・平均每天 {_re.sub(r'^([0-9.]+)', _ADD_JIAN, v[4])}。注意：「週轉率 ≥ 10%」是看過 2020 年後資料才加的，這些數字不是樣本外證據；機會少，滿 30 筆才看成績",
                                   "doc": "docs/research/dt50_live.md"})
         if items:
             second.append({"date": "2026-12-26", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/dt50b.md", "concl": concl(L), "items": items})
