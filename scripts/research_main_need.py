@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-族群弱勢換成「一檔一個主要業務」後，新名單缺的 1 分 K 清單（2026-12-25；給 fetch_intraday_1m.py 補抓）
+族群弱勢（目前上線的族群定義）名單缺的 1 分 K 清單（2026-12-25；給 fetch_intraday_1m.py 補抓）
 2020-03 起、隔天開高在 0～3% 內（會進場）、intraday_1m 還沒有的才列；格式 [[交易日, 代號, 前一天收盤], ...] 新到舊
 輸出 data/research/round7/need_1m_main.json。用法（Actions study，要 yahoo_adj）：python scripts/research_main_need.py
 接著 research.yml job=intraday_main 抓，再重跑 research_scorecard.py、research_dt_besttime.py

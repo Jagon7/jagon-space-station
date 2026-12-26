@@ -14,7 +14,7 @@ import autotrade_sim as A  # noqa: E402
 class Fake:
     def __init__(self):
         self.L, self.q, self.fill, self.mode, self.down, self.sent = [], {}, True, None, False, 0
-        self.dt = True
+        self.dt, self.tk, self.empty = True, {}, False
 
     def info(self, c):
         r = self.q[c]["ref"]
@@ -24,7 +24,13 @@ class Fake:
         self.q[c] = {"ref": ref, "last": last, "open": ref, "high": high or last, "bid": last if bid is None else bid, "ask": last}
 
     def quotes(self, cs):
-        return {c: self.q[c] for c in cs}
+        return {} if self.empty else {c: self.q[c] for c in cs}
+
+    def ticks(self, cs, feed=None):
+        pass
+
+    def tick(self, c):
+        return self.tk.get(c)
 
     def send(self, action, code, price, qty, tag):
         self.sent += 1
@@ -144,12 +150,17 @@ class T(unittest.TestCase):
         A.ROOT, A.DATA = d, d / "data"
         t = lambda h, m, s=5: datetime(2026, 12, 28, h, m, s, tzinfo=A.TPE)  # noqa: E731
         try:
+            late, empty = [], []
+            br.api.snapshots = lambda cs: []
+            g = A.make_signals(day, br, empty.append, now=t(8, 30))
+            g(t(9, 1)), g(t(9, 2)), g(t(9, 20))
+            br.api.snapshots = snap
             f = A.make_signals(day, br, self.msg.append, now=t(8, 30))
-            late = []
             A.make_signals(day, br, late.append, now=t(9, 1))
         finally:
             A.ROOT, A.DATA = root, data
         self.assertTrue(any("09:00 後" in m for m in late))
+        self.assertEqual(["開盤價" in m for m in empty], [True, True])
         got = lambda now: sorted((k, c) for k, c, _ in f(now))  # noqa: E731
         self.assertEqual(got(t(9, 1)), [])
         self.assertEqual(set(f.reserve), {"2222", "2223"})
@@ -187,6 +198,53 @@ class T(unittest.TestCase):
         self.b.set("2330", 101., high=108.)
         self.go((9, 30), 2)
         self.assertEqual(self.e.qty("B2330")[1], 10)
+
+    def test_empty_snapshot_stop_by_tick(self):
+        """流量用完：快照回空值、不報錯 → 發警告，停損改用逐筆"""
+        self.add("2330")
+        self.go((9, 5), 2)
+        self.b.empty, self.b.tk["2330"] = True, (101., 102.)
+        self.go((9, 30), 40)
+        self.assertEqual(self.e.qty("B2330")[1], 0)
+        self.assertEqual([m for m in self.msg if "改用逐筆" in m], self.msg)
+        self.assertEqual(len(self.msg), 1)
+        self.b.tk["2330"] = (101., 107.5)       # 兩輪之間碰過停損又掉回來
+        self.go((9, 40), 2)
+        self.assertEqual((self.e.qty("B2330"), self.e.pos["B2330"]["exit"]), ((10, 10, 0, 0), "停損"))
+
+    def test_empty_snapshot_no_tick_warns_and_still_covers(self):
+        self.add("2330")
+        self.go((9, 5), 2)
+        self.b.empty = True
+        self.go((9, 30), 40)
+        self.assertEqual(["停損沒有在盯：2330" in m for m in self.msg], [True])
+        self.go((13, 20), 3)
+        self.assertEqual(self.e.qty("B2330"), (10, 10, 0, 0))
+
+    def test_empty_snapshot_before_entry(self):
+        self.add("2330")
+        self.b.empty = True
+        self.go((9, 5), 70)
+        self.assertEqual(self.b.sent, 0)
+        self.assertEqual(["還沒進場的不進場" in m for m in self.msg], [True])
+        self.assertIn("買價", self.e.pos["B2330"]["skip"])
+
+    def test_broker_tick_and_empty_snapshot(self):
+        """真的 SimBroker 解析：空值快照不算有報價；試撮、零股不算成交"""
+        from types import SimpleNamespace as N
+        b = A.SimBroker.__new__(A.SimBroker)
+        b._feeds, b._tk, got = {}, {}, []
+        z = lambda **k: N(**{**dict(code="2330", close=0, open=0, high=0, buy_price=0, sell_price=0), **k})  # noqa: E731
+        b.sj = N(QuoteType=N(Tick=1), QuoteVersion=N(v1=1))
+        b.api = N(Contracts=N(Stocks={"2330": 1}), snapshots=lambda c: [z()], set_on_tick_stk_v1_callback=lambda f: None, subscribe=lambda *a, **k: got.append("sub"))
+        self.assertEqual(b.quotes(["2330"]), {})
+        b.api.snapshots = lambda c: []
+        self.assertEqual(b.quotes(["2330"]), {})
+        b.ticks(["2330"], lambda *a: got.append(a[2]))
+        b.ticks(["2330"])
+        for px, sim, odd in ((99, 1, 0), (98, 0, 1), (105, 0, 0), (103, 0, 0)):
+            b._on_tick(None, N(code="2330", close=px, simtrade=sim, intraday_odd=odd, datetime=None))
+        self.assertEqual((b.tick("2330"), got), ((103., 105.), ["sub", 105., 103.]))
 
     def test_no_entry_after_touching_stop(self):
         self.add("2330")
