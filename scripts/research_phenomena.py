@@ -15,7 +15,7 @@
      （隔天跳空／開→收：0.5%；3 天以上：1.5%）；樣本外只列出來驗證，不拿來挑
      2026-12-26 起多列「月 t」（按月分群）：10、20 天的持有期重疊，每天算的 t 太樂觀；只供判讀，不是門檻
   6 報告列出總共掃了幾格（多重比較），通過的格子依樣本內 t 排序
-資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）
+資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）；除權 swing50/exright（2012 起，rights_*、stockdiv_ex 用）
 輸出：data/research/phenomena/<事件>.json、docs/research/phenomena/<事件>.md
 用法：python scripts/research_phenomena.py <事件> [<事件> ...]｜all｜list
 """
@@ -330,6 +330,55 @@ def _limit_chain(up: bool) -> tuple:
     return G[k]
 
 
+def _rights() -> dict:
+    """除權事件（data/research/swing50/exright.json.gz：證交所 TWT49U、櫃買 exDailyQ，2012 起）→ {"rights": [(除權日索引, j, 認股權價值 ÷ 前收)], "stock": [(除權日索引, j, 配股率)]}
+    現金增資（原股東要付錢認購）：櫃買有現增股數欄位直接用；證交所沒有欄位 → 用「開盤競價基準不等於除權參考價（差 > 1 個 tick）」判斷
+    （現增除權時交易所不調開盤基準；拿櫃買有欄位的資料驗證：抓到的 526 筆全對、漏 77 筆，漏的多半是 2018～2019 櫃買沒給價格）
+    無償配股（不用付錢，對照組）：只算純除權、沒有現增、配股率 ≥ 5%。Yahoo 還原價不含認股權價值 → 持有期跨過除權日的報酬會少算這一塊"""
+    if "RIGHTS" in G:
+        return G["RIGHTS"]
+    import re
+    num = lambda x: float(str(x).strip().replace(",", "")) if re.match(r"^\s*-?[\d,.]+\s*$", str(x)) else 0.0  # noqa: E731
+    di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
+    z = json.load(gzip.open(N.P.DATA / "research" / "swing50" / "exright.json.gz"))
+    out, seen = {"rights": [], "stock": []}, set()
+    for mk in ("tw", "tp"):
+        for blk in z[mk]:
+            for r in blk["rows"]:
+                d = dict(zip(blk["fields"], r))
+                c = d.get("代號") or d.get("股票代號")
+                y, m, dd = re.findall(r"\d+", d.get("除權息日期") or d.get("資料日期"))[:3]
+                t, j = di.get(f"{int(y) + 1911}-{int(m):02d}-{int(dd):02d}"), ci.get(c)
+                if t is None or j is None or t < 1 or (t, j) in seen:
+                    continue
+                seen.add((t, j))
+                base, ref = num(d.get("開始交易基準價") or d.get("開盤競價基準")), num(d["除權息參考價"])
+                pc = num(d["除權息前收盤價"]) or G["C"][t - 1, j]
+                if mk == "tp":
+                    k = num(d["按持股比例仟股認購"]) / 1000
+                    pay = num(d["現金增資股數"]) > 0 and num(d["原股東認購股數"]) > 0
+                    val = (pc - num(d["現金增資認購價"])) * k / (1 + k) / pc if pay else 0.0
+                else:
+                    tick = 0.01 if base < 10 else 0.05 if base < 50 else 0.1 if base < 100 else 0.5 if base < 500 else 1 if base < 1000 else 5
+                    pay = abs(base - ref) > 1.01 * tick
+                    val = (base - ref) / pc if pay else 0.0
+                if pay:
+                    out["rights"].append((t, j, val))
+                elif d["權/息"] in ("權", "除權") and ref > 0 and pc / ref - 1 >= 0.05:
+                    out["stock"].append((t, j, pc / ref - 1))
+    G["RIGHTS"] = out
+    return out
+
+
+def _ev_rights(kind: str, lag: int = 0) -> np.ndarray:
+    """除權日往後 lag 個交易日（負數＝往前）"""
+    E = np.zeros(G["C"].shape, bool)
+    for t, j, _ in _rights()[kind]:
+        if 0 <= t + lag < len(E):
+            E[t + lag, j] = True
+    return E
+
+
 def _extra_layers(name: str) -> dict:
     """只有某些事件才有的分層（處置：撮合間隔、處置期間漲跌；連續漲跌停打開：連鎖天數、打開當天紅黑、當天量）"""
     if name.startswith("lock_"):
@@ -366,6 +415,14 @@ def _extra_layers(name: str) -> dict:
             v = G["V"] / N.feats()["v20p"]
             return {"當天量": {"≥ 2 倍均量": b(v >= 2), "< 2 倍均量": b(v < 2)},
                     "收盤": {"收跌停": b(G["C"] <= N.feats()["ld"]), "沒收跌停": b(G["C"] > N.feats()["ld"])}}
+    if name.startswith("rights_"):
+        X = np.full(G["C"].shape, np.nan)
+        lag = {"rights_pre": -6, "rights_ex": 0, "rights_late": 20}[name]
+        for t, j, v in _rights()["rights"]:
+            if 0 <= t + lag < len(X):
+                X[t + lag, j] = v
+        with np.errstate(invalid="ignore"):
+            return {"認股權價值": {"≥ 前收 2%": b(X >= 0.02), "< 前收 2%": b(X < 0.02)}}
     if not name.startswith("disp_"):
         return {}
     _, R, M = _disp_mark(name[5:])
@@ -434,6 +491,15 @@ def _events() -> dict:
             # 只有自己跌＝公司自己有壞消息（資訊）→ 續弱。兩邊條件互相對照；都排除大盤急殺日（加權跌 ≥ 1%）
             "group_drop": ("族群齊跌：個股跌 ≥ 4%、同族群其他股票平均跌 ≥ 3%、加權當天跌幅 < 1%", lambda: _ev_drop("group")),
             "solo_drop": ("單獨大跌：個股跌 ≥ 4%、同族群其他股票平均跌幅 < 1%、加權當天跌幅 < 1%", lambda: _ev_drop("solo")),
+            # 2026-12-27（跑之前寫死）：現金增資 —— 公司逼原股東掏錢，不想掏錢的只能賣；認購價打折，拿到認股權的人賣舊股、認新股鎖價差
+            # 事前假設：除權前 5 天弱（不想參加的先賣）；除權後 10～20 天續弱（賣舊認新、籌錢繳款）；
+            # 除權後 20 天起再弱一次（新股陸續上市，承銷商和公司不用再顧股價）。若相反（除權後強），就是公司在繳款前顧股價
+            # 對照：無償配股也是除權，但不用掏錢、沒有價差可鎖 → 應該沒有這個現象
+            # 除權日要先公告才能停止過戶，所以除權前 6 天應該已經知道（確切公告日不在資料裡）
+            "rights_pre": ("現增除權前：現金增資除權日往前 6 個交易日（抱 5 天＝到除權前一天收盤；抱更久會跨過除權日、少算認股權價值）", lambda: _ev_rights("rights", -6)),
+            "rights_ex": ("現增除權日：現金增資除權日當天收盤", lambda: _ev_rights("rights", 0)),
+            "rights_late": ("現增除權後 20 個交易日（繳款大致結束、新股陸續上市；確切日期沒有資料）", lambda: _ev_rights("rights", 20)),
+            "stockdiv_ex": ("無償配股除權日（對照）：純除權、配股率 ≥ 5%、沒有現增", lambda: _ev_rights("stock", 0)),
         }
 
 
