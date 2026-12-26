@@ -44,6 +44,9 @@ def opt(k, names, end, close=True):
     return s + "。→ " + end
 
 
+few = lambda z: f(z["avg"]) if (z or {}).get("avg") is not None else "不到 5 筆"  # noqa: E731
+
+
 def q(k, sec, names, mode="min"):
     """ask 的幾列：每筆（內／外）、筆數"""
     S = next(v for n, v in ASK[k].items() if n.startswith(sec))
@@ -54,7 +57,7 @@ def q(k, sec, names, mode="min"):
         a = (v or {}).get("all")
         if not a or not a.get("n"):
             continue
-        out.append(f"{lb} {f(a['avg'])}（{f((v.get('IS') or {}).get('avg'))}／{f((v.get('OOS') or {}).get('avg'))}，{a['n']} 筆）")
+        out.append(f"{lb} {f(a['avg'])}（{few(v.get('IS'))}／{few(v.get('OOS'))}，{a['n']} 筆）")
     return "；".join(out)
 
 
@@ -188,7 +191,7 @@ TEXT["bo"] = dict(
         ("開盤區間", opt("bo", [("1 分鐘", "開盤1分鐘"), ("5 分鐘（採用）", "台股版"), ("15 分鐘", "開盤15分鐘"), ("60 分鐘", "開盤60分鐘")], "越早追越好，等越久越差", close=False)),
         ("倉位倒算", opt("bo", SIZE_OPT, "倉位主要決定賺賠大小，夏普差不多；不會把沒優勢的策略變成有優勢", close=False)),
     ],
-    apply="照第 8 節 SOP：不拿錢做。若想留著看，只記錄、不下單。",
+    apply="照第 8 節 SOP：不拿錢做。若想留著看，只記錄、不下單。目前持股（2026-12-18）：沒有。",
     cases=cases("bo"), data=COMMON["data"] + cover("bo") + "第 5 節的隨機對照是在同一批候選隨機挑一分鐘買，候選日都是盤中真的過高的日子，對隨機有利；公平的比較是第 8 節的同一天隨機股票。", bias=COMMON["bias"], live=COMMON["live"],
     extra=block("bo",
         br=[
