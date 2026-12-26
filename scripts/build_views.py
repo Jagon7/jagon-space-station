@@ -418,10 +418,24 @@ def build_research_projects():
     if f.exists():
         L = f.read_text(encoding="utf-8").splitlines()
         _, rows = _md_table(L, lambda h: h.startswith("| 策略") and "結果" in h)
-        items = [{"kind": "當沖（放空）", "idea": plain(c[0]), "verdict": plain(c[5]) + ("（缺的 1 分 K 補齊後重算）" if c[5].startswith("暫定") else ""),
-                  "summary": f"09:05 放空、收盤回補：樣本內每筆／夏普 {c[1]}・樣本外（開盤價）{c[2]}・樣本外超額 {c[3]}・09:05 真實價格夏普 {c[4] if c[4] not in ('—', '-') else '沒算（樣本外就沒過）'}",
-                  "doc": "docs/research/dt50b_a24.md" if c[5].startswith("暫定") else "docs/research/dt50b.md"}
-                 for c in rows if len(c) >= 6]
+        items = []
+        for c in rows:
+            if len(c) < 6:
+                continue
+            ok = c[5].startswith(("過關", "暫定"))
+            items.append({"kind": "當沖（放空）", "idea": plain(c[0]), "verdict": plain(c[5]) + ("（缺的 1 分 K 補齊後重算）" if c[5].startswith("暫定") else ""),
+                          "summary": f"09:05 放空、收盤回補：樣本內每筆／夏普 {c[1]}・樣本外（開盤價）{c[2]}・樣本外超額 {c[3]}・09:05 真實價格每筆／夏普 {c[4] if c[4] not in ('—', '-') else '沒算（樣本外就沒過）'}",
+                          "doc": "docs/research/dt50b_a24.md" if ok else "docs/research/dt50b.md"})
+            # 人氣王＋週轉率 ≥ 10%（HOT），使用者 2026-12-26 選紙上追蹤（研究 PR 685）；數字照抄 dt50_live.md，原版不記
+            fl = rd / "dt50_live.md"
+            if plain(c[0]).startswith("全市場人氣王收紅") and fl.exists():
+                _, lr = _md_table(fl.read_text(encoding="utf-8").splitlines(), lambda h: h.startswith("| 回測"))
+                v = next((r for r in lr if r[0].startswith("HOT")), None)
+                if v and len(v) >= 5:
+                    items[-1]["verdict"] += "（不看週轉率的原版，不追蹤）"
+                    items.append({"kind": "當沖（放空）", "idea": "全市場人氣王收紅＋週轉率 ≥ 10%（上一列加條件）", "verdict": "加條件版，要靠新資料驗證",
+                                  "summary": f"同一批候選再加週轉率（成交股數 ÷ 發行股數）≥ 10%，09:05 放空、收盤回補（2020-06 起）：夏普 {v[1].replace('（', '（2024 起 ')}・每筆／勝率 {v[2]}・回撤 {v[3]}・平均每天 {_re.sub(r'^([0-9.]+)', r'\1 檔', v[4])}。注意：「週轉率 ≥ 10%」是看過 2020 年後資料才加的，這些數字不是樣本外證據；機會少，滿 30 筆才看成績",
+                                  "doc": "docs/research/dt50_live.md"})
         if items:
             second.append({"date": "2026-12-26", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/dt50b.md", "concl": concl(L), "items": items})
     f = rd / "swing51.md"
@@ -439,8 +453,8 @@ def build_research_projects():
         if items:
             second.append({"date": "2026-12-26", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/swing51.md", "concl": concl(L), "items": items})
     out = second + out
-    # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655、660、662、681），其他都沒有追蹤
-    tracked = ("隔夜強、日內弱", "當沖比暴增＋等力竭", "剛被列注意股", "營收連三月驚喜", "慢漲＋營收好＋不貴", "鎖漲停打開低接", "公布前先漲＋好營收＋不貴", "低應計＋營收加速")
+    # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655、660、662、681、685），其他都沒有追蹤
+    tracked = ("隔夜強、日內弱", "當沖比暴增＋等力竭", "全市場人氣王收紅＋週轉率", "剛被列注意股", "營收連三月驚喜", "慢漲＋營收好＋不貴", "鎖漲停打開低接", "公布前先漲＋好營收＋不貴", "低應計＋營收加速")
     for p in out:
         for x in p["items"]:
             x["track"] = any(x["idea"].startswith(t) for t in tracked)
