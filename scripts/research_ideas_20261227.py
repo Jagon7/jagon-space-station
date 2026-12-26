@@ -15,8 +15,12 @@ sw 跑完才加做的第二支（dt_rightsd3，跑之前寫死，但看過 sw �
   逐日拆開後，效果幾乎全在「除權前第 3 個交易日的盤中」（開→收超額 樣本內 −1.15%、t −5.1／樣本外 −1.17%、t −5.0），其他天沒有
   那天是融券最後回補日的隔天，現股暫停先賣後買（dt50 的 R7 就是這樣作廢的）→ 只能用個股期，同 dt_exday 的做法
   主規則：不加 20 天走勢條件、有個股期（現在的名單）、開盤空收盤補、停損昨收 +7.5%；鄰近 k 2／3／4、r20 −100%／0／+10%、top 2／3／5
-用法：python scripts/research_ideas_20261227.py [sw|dt]
-輸出：docs/research/sw_rightspre.md、dt_rightsd3.md、data/research/ideas/20261227_sw.json、20261227_dt.json
+第三支（dt_covernext，跑之前寫死，但看過 dt 的對照組才想到 → 樣本外不乾淨）：
+  對照組顯示這不是現增獨有：純除息、股東常會的「最後回補日隔天」盤中也跌，融券越多跌越多 → 核心是「停券第一天」，不是「不想繳款」
+  主規則：證交所／櫃買停券預告的最後回補日（任何原因）的下一個交易日，有個股期的，開盤空、收盤補、停損昨收 +7.5%，不加融券條件
+  鄰近：off（最後回補日後第幾天）0／1／2、q（5 天前券資比下限）0／2%／5%、top 5／10／20；停券預告上市從 2015 起 → 回測從 2015 起
+用法：python scripts/research_ideas_20261227.py [sw|dt|cn]
+輸出：docs/research/sw_rightspre.md、dt_rightsd3.md、dt_covernext.md、data/research/ideas/20261227_sw.json、20261227_dt.json、20261227_cn.json
 """
 from __future__ import annotations
 
@@ -453,6 +457,149 @@ def main_dt():
     finish(DT, run_dt, X, res, D24.cases(base), OUT.with_name("20261227_dt.json"))
 
 
+# ------------------------------------------------------------------ 第三支：融券最後回補日的隔天（任何原因），個股期開盤空、收盤補
+CN = Spec(
+    id="dt_covernext", name="融券最後回補日隔天放空（個股期，開盤空、收盤補）", kind="daytrade",
+    idea="除息、股東會、現金增資之前，融券一定要在「最後回補日」以前買回來。期限一過，被迫的買盤突然消失，股價當天盤中容易走弱 → 最後回補日的下一個交易日，開盤用個股期放空、收盤回補。",
+    economics="誰虧錢給你：趕在期限前不看價格買回的融券戶把股價墊高，隔天開盤還在這個價位買進的人。"
+              "為什麼沒被套利掉：那幾天融券停券、現股也暫停先賣後買，能放空的只剩個股期和借券，想套利的人工具不夠。"
+              "什麼情況會失效：停券制度取消；融券戶改用借券或個股期，不用被迫回補；個股期已經先跌（逆價差），從期貨賺不到這一段。",
+    hypothesis="強制回補是有期限的被迫買盤，期限過後的第一天買盤消失、盤中走弱",
+    universe="上市櫃普通股、有個股期（現在的名單）、20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元",
+    entry="停券預告的最後回補日之後第 off 個交易日開盤空（日期事先公告，前一天就列得出來）；開盤漲停或跌停不空；20 日均成交大的優先，最多 top 檔",
+    exit="當天收盤回補（收漲停補不回 → 隔天開盤）", stop="昨收 +7.5%（碰到就補）",
+    sizing="每檔等額；資金＝同時筆數的 90 百分位 × 每檔金額",
+    execution="用股票的開盤價放空、收盤價回補（⚠ 沒有個股期歷史價格，價差、逆價差都沒算）；成本保守用現股當沖 0.23%；沒有盤中訊號，所以沒有決策延遲",
+    data=["data/research/yahoo_adj（Yahoo 日線原始價＋還原價，只有現在還掛牌的普通股）", "data/research/swing51/term.json.gz（證交所、櫃買停券預告；上市 2015 起）",
+          "data/strategy/stockfutures.json（現在有個股期的名單；拿來回測過去有前視偏差，早年有些股票還沒有個股期）", "data/research/margin_stock_hist、recent（融資融券餘額，2013 起）"],
+    start="2015-01-05", is_end=IS_END, params={"off": 1, "q": 0.0, "top": 10},
+    grid={"off": [0, 1, 2], "q": [0.0, 0.02, 0.05], "top": [5, 10, 20]}, cost="stock_daytrade",
+    capital_note="每檔等額，最多 top 檔；集中在 3～4 月（股東會）和 6～8 月（除息）", live="未上線（研究）", script="scripts/research_ideas_20261227.py cn",
+    oos_clean=False, notes=["看過 dt_rightsd3 的對照組（包含樣本外）才想到 → 樣本外不乾淨", "同一天測了 sw_rightspre、dt_rightsd3、dt_covernext 三個做法；現象掃描 3,192 格，加上逐日與對照拆解約 100 格",
+                            "2026-12 的 dt50 R7 測過類似想法（只看除息、高券資比），因為現股暫停先賣後買而作廢；這裡改用個股期"])
+WHY = {"agm": ("股東常會",), "div": ("除息", "除權、息", "除權息", "除權"), "right": ("現金增資", "現增除權")}
+
+
+def ev_cn(off=1, why=None) -> np.ndarray:
+    """進場日 t＝最後回補日後第 off 個交易日 → 標在 t−1（前一天收盤就知道）"""
+    k = ("CN", off, why)
+    if k not in G:
+        ci, E = {c: x for x, c in enumerate(G["codes"])}, np.zeros(G["C"].shape, bool)
+        for mk, c, a, z, w in json.load(gzip.open(N.P.DATA / "research" / "swing51" / "term.json.gz")):
+            if a in G["di"] and c in ci and a >= CN.start and (why is None or w in WHY[why]) and w != "減資":
+                x = G["di"][a] + off - 1
+                if 0 <= x < len(E):
+                    E[x, ci[c]] = True
+        G[k] = E
+    return G[k].copy()
+
+
+def short_ratio() -> np.ndarray:
+    """5 天前的券資比（回補高峰之前；當天晚上公布，用的時候早就知道）"""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return PH._shift(PH.short_bal(), 5) / PH._shift(PH.margin_bal() if np.isfinite(PH.margin_bal()).any() else PH.margin_flow()[0], 5)
+
+
+def sig_cn(p, flt=(), why=None, sf=True) -> np.ndarray:
+    import research_dt_exday as EX
+    S = ev_cn(p["off"], why) & N.liquid(False) & D24.clean(1)
+    if sf is not None:
+        S = S & (EX.sf_mask()[None, :] == sf)
+    if p["q"] > 0:
+        S = S & b(short_ratio() >= p["q"])
+    F, mon = N.feats(), np.array([int(d[5:7]) for d in G["days"]])[:, None]
+    for f in flt:
+        with np.errstate(invalid="ignore"):
+            S = S & (cond(f, 0) if f in ("tw", "tp", "up", "down", "nodisp", "gapok") else
+                     b({"lowq": short_ratio() < 0.02, "gapdn": ~cond("gapok", 0), "r5up": F["r5"] > 0, "r5dn": F["r5"] <= 0, "val10": F["val20"] >= 1e9,
+                        "vallow": F["val20"] < 1e9, "peak": np.isin(mon, (3, 4, 6, 7, 8)) & np.ones(S.shape, bool), "off": ~np.isin(mon, (3, 4, 6, 7, 8)) & np.ones(S.shape, bool)}[f]))
+    return S
+
+
+def run_cn(p, cost_mult=1.0, seed=None, flt=(), stop=("prev", 0.075), why=None, sf=True, side="short", rank="val") -> Result:
+    sc = N.feats()["val20"] if rank == "val" else short_ratio()
+    r = N.dt_sim(N.prev(sig_cn(p, flt, why, sf)), N.prev(np.nan_to_num(sc)), side, cost_mult=cost_mult, stop=stop, top=p["top"], start=CN.start, seed=seed)
+    for x in r.trades:
+        x["side"] = "空" if side == "short" else "多"
+    return r
+
+
+def cn_checks() -> dict:
+    p, X, days = CN.params, {}, np.array(G["days"])
+    r, pm = pool_ret(1)
+
+    def put(lab, m):
+        t, j = pick(m, 1)
+        X[lab] = {"毛報酬": D24.stat(t, r[t, j]), "減同日股池": D24.stat(t, r[t, j] - pm[t])}
+        return t, j
+
+    t, j = put("採用版（有個股期，任何原因）", sig_cn(p))
+    put("沒有個股期", sig_cn(p, sf=False))
+    ta, ja = put("全部股票", sig_cn(p, sf=None))
+    for w, lab in (("agm", "股東常會"), ("div", "除權息"), ("right", "現金增資")):
+        put(f"原因：{lab}（有個股期）", sig_cn(p, why=w))
+        put(f"原因：{lab}（全部股票）", sig_cn(p, why=w, sf=None))
+    X["減掉配對對照後（採用版）"] = D24.stat(t, r[t, j] - D24.matched(t, j, 1))
+    d = days[t]
+    X["逐年 [筆數, 毛報酬, 減同日股池]"] = {y: [int(k.sum()), round(float(np.nanmean(r[t, j][k])) * 100, 2), round(float(np.nanmean((r[t, j] - pm[t])[k])) * 100, 2)]
+                                for y in sorted({x[:4] for x in d}) for k in [np.char.startswith(d, y)]}
+    for lo, hi in ((0, .01), (.01, .02), (.02, .05), (.05, .1), (.1, 9)):
+        q = short_ratio()
+        with np.errstate(invalid="ignore"):
+            put(f"5 天前券資比 {lo:.0%}～{'' if hi > 1 else f'{hi:.0%}'}（有個股期）", sig_cn(p) & b((q >= lo) & (q < hi)))
+    for n in ("tw", "tp", "up", "down", "nodisp", "gapok", "gapdn", "r5up", "r5dn", "val10", "vallow", "peak", "off"):
+        put(f"分組：{n}", sig_cn(p, (n,)))
+    A, U = G["A"], N.liquid(False)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        on = np.where(G["BAD"], np.nan, G["O"] / G["REF"] - 1)
+        pon = np.array([np.nanmean(x[u]) if u.sum() > 20 and np.isfinite(x[u]).any() else np.nan for x, u in zip(on, U)])
+    X["逐日（有個股期，減同日股池 %）：[隔夜 樣本內, 樣本外]、[開→收 樣本內, t, 樣本外, t]"] = {}
+    for off in range(-5, 8):
+        a, c = pick(sig_cn({**p, "off": off}), 1)
+        x, y = D24.stat(a, on[a + 1, c] - pon[a + 1]), D24.stat(a, r[a, c] - pm[a])
+        X["逐日（有個股期，減同日股池 %）：[隔夜 樣本內, 樣本外]、[開→收 樣本內, t, 樣本外, t]"][f"最後回補日{off:+d}"] = [
+            [round(x[z]["avg"], 2) for z in ("IS", "OOS")], [round(v, 2) for z in ("IS", "OOS") for v in (y[z]["avg"], y[z]["t日"] or 0)]]
+    # 一多一空：空這些、同一天多同股池（用同日股池平均代替）；同一天很多檔時只算一個樣本
+    ud = np.unique(t)
+    dm = np.array([np.nanmean((r[t, j] - pm[t])[t == x]) for x in ud])
+    X["每天先平均（減同日股池）"] = {"天數": len(ud), "平均%": float(np.nanmean(dm) * 100), "跌的天數比例%": float((dm < 0).mean() * 100),
+                        "一天最多幾檔": int(np.bincount(t).max()), "拿掉最好 5% 的天後%": float(np.sort(dm)[max(1, len(dm) // 20):].mean() * 100)}
+    sus = {}
+    for y in range(2022, 2027):
+        sus.update(json.loads((N.P.DATA / "research" / "lu_short" / f"susp_{y}.json").read_text(encoding="utf-8")))
+    z = [(G["codes"][c] in sus[days[a + 1]]["m"], G["codes"][c] in sus[days[a + 1]]["b"]) for a, c in zip(t, j) if (sus.get(days[a + 1]) or {}).get("ok")]
+    X["進場日在暫停名單（2022 起，有個股期）"] = {"有資料": len(z), "暫停融券賣出": sum(x for x, _ in z), "暫停借券賣出": sum(x for _, x in z)}
+    q = lambda x: {f"p{z}": float(np.nanpercentile(x, z)) / 1e4 for z in (10, 50)}  # noqa: E731
+    X["進場日成交金額（萬元）"] = q(G["VAL"][t + 1, j])
+    # 和除息日當沖空（dt_exday）、除息黑K（live_exdiv）同一檔 10 天內是否重疊：只算同一天同一檔
+    mine = {(G["codes"][c], days[a + 1]) for a, c in zip(t, j)}
+    for f in sorted((N.P.DATA / "research" / "reports").glob("*_trades.csv")):
+        if f.name.startswith(("dt_covernext", "sw_rightspre")):
+            continue
+        o = {(x[0], x[3]) for x in csv.reader(open(f, encoding="utf-8-sig")) if len(x) > 3 and x[2] == "空"}
+        if len(mine & o) >= 5:
+            X.setdefault("同日同檔（佔本策略事件比例）", {})[f.name[:-11]] = round(len(mine & o) / len(mine), 3)
+    return X
+
+
+VAR_CN = [("全部股票（現股做不到，只當對照）", {"sf": None}), ("沒有個股期的（做不到，只當對照）", {"sf": False}), ("只做股東常會", {"why": "agm"}), ("只做除權息", {"why": "div"}),
+          ("只做現金增資", {"why": "right"}), ("不設停損", {"stop": None}), ("停損：開盤價 +5%", {"stop": ("open", 0.05)}), ("成本改 0.10%（個股期實際約略）", {"cost_mult": 0.10 / 0.23}),
+          ("進出各多付 0.05% 滑價", {"cost_mult": 1 + 0.001 / 0.0023}), ("進出各多付 0.1% 滑價", {"cost_mult": 1 + 0.002 / 0.0023}), ("進出各多付 0.2% 滑價", {"cost_mult": 1 + 0.004 / 0.0023}),
+          ("改成券資比高的優先", {"rank": "ratio"}), ("券資比 < 2%", {"flt": ("lowq",)}), ("只做開平或開高", {"flt": ("gapok",)}), ("只做開低", {"flt": ("gapdn",)}),
+          ("只在加權季線上做", {"flt": ("up",)}), ("只在加權季線下做", {"flt": ("down",)}), ("前 5 天漲的才做", {"flt": ("r5up",)}), ("前 5 天跌的才做", {"flt": ("r5dn",)}),
+          ("只做 20 日均成交 ≥ 10 億", {"flt": ("val10",)}), ("只做上市", {"flt": ("tw",)}), ("只做上櫃", {"flt": ("tp",)}), ("進場日在處置中的不做", {"flt": ("nodisp",)}),
+          ("反過來：開盤買、收盤賣", {"side": "long", "stop": None})]
+
+
+def main_cn():
+    X, res = cn_checks(), variants(VAR_CN, CN.params, run_cn)
+    base = run_cn(CN.params)
+    X["停損"] = D24.stop_stat(base)
+    X["組合逐筆"] = D24.trade_checks(base, 1)
+    X["官方日線比對"] = D25.official(base)
+    finish(CN, run_cn, X, res, D24.cases(base), OUT.with_name("20261227_cn.json"))
+
+
 def main_sw():
     X, res = event_checks(), variants(VAR, SW.params, run)
     base = run(SW.params)
@@ -477,5 +624,5 @@ def finish(spec, fn, X, res, cs, out):
 
 
 if __name__ == "__main__":
-    for a in [x for x in sys.argv[1:] if x in ("sw", "dt")] or ["sw", "dt"]:
-        main_sw() if a == "sw" else main_dt()
+    for a in [x for x in sys.argv[1:] if x in ("sw", "dt", "cn")] or ["sw", "dt", "cn"]:
+        {"sw": main_sw, "dt": main_dt, "cn": main_cn}[a]()
