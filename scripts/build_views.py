@@ -412,6 +412,33 @@ def build_research_projects():
                   "doc": "docs/research/sw_ovndip.md"}]
         out.append({"date": "2026-12-25", "title": "隔日沖＋恐慌當沖：" + plain(L[0].lstrip("# ")), "doc": "docs/research/sw_ovndip.md",
                     "concl": "".join(plain(x.lstrip("- ")) for x in L if x.startswith("- 能賺") or x.startswith("- 當沖那一半")), "items": items})
+    # 第二輪（2026-12-26 使用者「新想的當沖和波段策略也都放上每日研究」）：放在最上面，數字、判定照抄 dt50b.md、swing51.md
+    second = []
+    f = rd / "dt50b.md"
+    if f.exists():
+        L = f.read_text(encoding="utf-8").splitlines()
+        _, rows = _md_table(L, lambda h: h.startswith("| 策略") and "結果" in h)
+        items = [{"kind": "當沖（放空）", "idea": plain(c[0]), "verdict": plain(c[5]) + ("（缺的 1 分 K 補齊後重算）" if c[5].startswith("暫定") else ""),
+                  "summary": f"09:05 放空、收盤回補：樣本內每筆／夏普 {c[1]}・樣本外（開盤價）{c[2]}・樣本外超額 {c[3]}・09:05 真實價格夏普 {c[4] if c[4] not in ('—', '-') else '沒算（樣本外就沒過）'}",
+                  "doc": "docs/research/dt50b_a24.md" if c[5].startswith("暫定") else "docs/research/dt50b.md"}
+                 for c in rows if len(c) >= 6]
+        if items:
+            second.append({"date": "2026-12-26", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/dt50b.md", "concl": concl(L), "items": items})
+    f = rd / "swing51.md"
+    if f.exists():
+        L = f.read_text(encoding="utf-8").splitlines()
+        head, rows = _md_table(L, lambda h: h.startswith("| 項目"))
+        R = {r[0]: r for r in rows}
+        items = []
+        for j, name in enumerate(head[1:] if head else [], start=1):
+            g = lambda k: R[k][j] if k in R and len(R[k]) > j else "—"  # noqa: E731
+            m = link.search(g("完整報告（SOP、10 個以上優化點、十輪攻防、10 題專屬攻防、圖、明細）"))
+            items.append({"kind": "波段", "idea": name, "verdict": g("判定") + ("（要買 15～20 檔，10 檔版沒贏隨機選股）" if name.startswith("低應計") else ""),
+                          "summary": f"夏普 {g('夏普（全期）')}（2019 年前／2020 年起 {g('夏普：2019 年前／2020 年起')}；同訊號隨機挑中位 {g('夏普：同訊號隨機挑 20 次中位')}）・每筆 {g('平均損益率（每筆，扣成本）')}・勝率 {g('勝率')}・回撤 {g('DD（全期）')}・年化 {g('年化報酬')}・平均抱 {g('預計持倉天數（平均）')}・校正後 p {g('校正後 p 值（標準 ≤ 0.10）')}",
+                          "doc": f"docs/research/{m.group(2)}" if m else "docs/research/swing51.md"})
+        if items:
+            second.append({"date": "2026-12-26", "title": plain(L[0].lstrip("# ")), "doc": "docs/research/swing51.md", "concl": concl(L), "items": items})
+    out = second + out
     # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655、660、662），其他都沒有追蹤
     tracked = ("隔夜強、日內弱", "當沖比暴增＋等力竭", "剛被列注意股", "營收連三月驚喜", "慢漲＋營收好＋不貴", "鎖漲停打開低接")
     for p in out:
