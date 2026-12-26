@@ -3406,7 +3406,7 @@ def settlement_alert(dry: bool, force: bool = False) -> int:
 
 
 WEEK_EVENTS_STATE = ROOT / "data" / "notify" / "week-events-sent.json"
-CAT_ICON = {"休市": "⛔", "結算": "⚖️", "總經": "🌐", "財報": "📊", "IPO": "🆕", "法說": "🎤", "ETF": "🔄", "除息": "💰", "營收": "📈", "其他": "📌"}
+CAT_ICON = {"休市": "⛔", "結算": "⚖️", "總經": "🌐", "財報": "📊", "IPO": "🆕", "法說": "🎤", "展會": "🎪", "ETF": "🔄", "除息": "💰", "營收": "📈", "其他": "📌"}
 
 
 def _week_events(today: date, end: date | None = None):
@@ -3464,6 +3464,80 @@ def week_events_alert(dry: bool, force: bool = False) -> int:
         state["sent"] = sorted(set(state["sent"]) | {today.isoformat()})[-30:]
         WEEK_EVENTS_STATE.parent.mkdir(parents=True, exist_ok=True)
         WEEK_EVENTS_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
+    return 0
+
+
+EXPO_STATE = ROOT / "data" / "notify" / "expo-sent.json"
+EXPO_AHEAD = 14   # ★ 展會開幕前幾天先提醒一次
+
+
+def expo_due(events: list[dict], today: date, sent: list[str]) -> list[tuple[str, str, dict]]:
+    """今天要提醒的展會 → [(key, 階段, 展會)]。階段：eve＝開幕前最後一個交易日（全部都推）、ahead＝開幕前 14 天內第一次（只有 ★）、
+    changed＝官網找不到原本的日期。key 含開幕日，日期改了會重新提醒"""
+    out = []
+    t = today.isoformat()
+    for e in events:
+        if not e.get("start"):
+            continue
+        base = f"{e['id']}|{e['start']}"
+        if (e.get("check") or {}).get("state") == "changed" and t < e["start"] and f"{base}|changed" not in sent:
+            out.append((f"{base}|changed", "changed", e))
+        if e["eve"] <= t < e["start"]:
+            if f"{base}|eve" not in sent:
+                out.append((f"{base}|eve", "eve", e))
+        elif e["hi"] and t < e["eve"] and today >= date.fromisoformat(e["start"]) - timedelta(days=EXPO_AHEAD) and f"{base}|ahead" not in sent:
+            out.append((f"{base}|ahead", "ahead", e))
+    return out
+
+
+def expo_alert(dry: bool, force: bool = False) -> int:
+    """概念股展會提醒（每天傍晚；只發 Telegram）：★ 開幕前 14 天一次、開幕前最後一個交易日一次；官網日期字樣不見了也提醒"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import build_expo
+    today = datetime.now(TPE_TZ).date()
+    evs = build_expo.load_events(ROOT / "data")["events"]
+    try:
+        state = json.loads(EXPO_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {"sent": []}
+    due = expo_due(evs, today, state["sent"])
+    if force and not due:
+        due = [("", "ahead", e) for e in evs if e.get("start") and e["start"] > today.isoformat()][:3]
+    if not due:
+        print("今天沒有要提醒的展會")
+        return 0
+    md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}（{WEEK[date.fromisoformat(d).weekday()]}）"  # noqa: E731
+    m = Msg(("【預覽】" if force else "") + "🎪 概念股展會提醒", f"{len(due)} 則", accent="#DB2777", url=f"{SITE}/expo/", button="開啟展會行事曆")
+    for lab, stage in (("⚠️ 日期可能有變", "changed"), ("下一個交易日前開幕", "eve"), (f"{EXPO_AHEAD} 天內開幕", "ahead")):
+        for _, s, e in due:
+            if s != stage:
+                continue
+            left = (date.fromisoformat(e["start"]) - today).days
+            m.section(("★" if e["hi"] else "") + e["name"], f"{lab}・還有 {left} 天")
+            m.kv("日期", f"{md(e['start'])}～{md(e['end'])}・{e['place']}")
+            if s == "changed":
+                m.line("官網上找不到原本的日期字樣，可能改期或改版，請以官網為準", color=INK)
+                continue
+            m.kv("題材", e["theme"])
+            img = "、".join(f"{x['name']} {x['code']}" for x in e["stocks"] if x["img"])
+            add = "、".join(f"{x['name']} {x['code']}" for x in e["stocks"] if not x["img"])
+            if img:
+                m.kv("概念股", img)
+            if add:
+                m.kv("補充" if img else "相關股", add)
+            if e["status"] == "tentative" or e.get("note"):
+                m.line(("日期待再確認：" if e["status"] == "tentative" else "") + (e.get("note") or ""), color=FLAT)
+    m.note("展會是題材時間表，不是買賣訊號；概念股多半是依主要業務對應，不等於參展名單。海外展是當地日期。")
+    print(m.text())
+    if dry:
+        return 0
+    if not send_telegram(m):
+        print("（沒有送出）")
+        return 0   # 不記已發，明天再試
+    if not force:
+        state["sent"] = (state["sent"] + [k for k, _, _ in due])[-300:]
+        EXPO_STATE.parent.mkdir(parents=True, exist_ok=True)
+        EXPO_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
     return 0
 
 
@@ -3644,6 +3718,7 @@ def main():
     ap.add_argument("--exdiv-alert", action="store_true", help="除權息黑K：明天除息的放空候選與明天要回補的部位")
     ap.add_argument("--daytrade-review", action="store_true", help="當沖復盤：收盤後推今天推薦標的的結果（加 --preview 立刻發預覽）")
     ap.add_argument("--week-events", action="store_true", help="週日晚上：本週／下週重點大事（加 --preview 立刻發預覽）")
+    ap.add_argument("--expo-alert", action="store_true", help="概念股展會提醒：★ 開幕前 14 天、開幕前最後一個交易日（每天傍晚；加 --preview 立刻發預覽）")
     ap.add_argument("--us-event-alert", action="store_true", help="隔天晚上有美國重大事件就推（每天傍晚；加 --preview 立刻發預覽）")
     ap.add_argument("--settlement-alert", action="store_true", help="結算策略：每月結算前一週週五晚上推控盤排行（加 --preview 立刻發預覽）")
     ap.add_argument("--holders-lens-alert", action="store_true", help="籌碼透視鏡：集保新一週資料抓到後發一次（加 --preview 立刻發預覽）")
@@ -3729,6 +3804,8 @@ def main():
         return daytrade_review_alert(a.dry_run, force=a.preview)
     if a.week_events:
         return week_events_alert(a.dry_run, force=a.preview)
+    if a.expo_alert:
+        return expo_alert(a.dry_run, force=a.preview)
     if a.us_event_alert:
         return us_event_alert(a.dry_run, force=a.preview)
     if a.settlement_alert:

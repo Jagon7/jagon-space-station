@@ -132,6 +132,14 @@ def week_events(data_dir: Path, ex: dict, today: date, end: date | None = None) 
         if r.get("d") and r.get("text"):
             add(r["d"], r.get("cat", "其他"), r["text"], r.get("hi", True), r.get("href"))
 
+    # 概念股展會（config/expo_calendar.json）：開幕日列一次；★＝台股題材較大的
+    import build_expo
+    for x in build_expo.load_events(data_dir)["events"]:
+        if x.get("start"):
+            names = "、".join(k["name"] for k in x["stocks"][:3])
+            until = f"（到 {int(x['end'][5:7])}/{int(x['end'][8:10])}）" if x["end"] != x["start"] else ""
+            add(x["start"], "展會", f"{x['name']}開幕{until}" + (f"：{names}" if names else ""), x["hi"], "/expo")
+
     wk = _load(data_dir / "intel" / "week.json", {}) or {}
     seen = set()
     for m in sorted(wk.get("macro", []), key=lambda m: m["t"]):
@@ -203,7 +211,7 @@ def week_events(data_dir: Path, ex: dict, today: date, end: date | None = None) 
         elif r.get("effective") != r.get("announce"):
             add(r["effective"], "ETF", f"{nm} 調整生效" + (f"（{tag}）" if tag else ""), r.get("provider") == "MSCI", "/etf-flow")
 
-    order = {"休市": 0, "結算": 1, "其他": 1, "總經": 2, "IPO": 3, "財報": 3, "法說": 4, "ETF": 5, "除息": 6, "營收": 7}
+    order = {"休市": 0, "結算": 1, "其他": 1, "總經": 2, "展會": 3, "IPO": 3, "財報": 3, "法說": 4, "ETF": 5, "除息": 6, "營收": 7}
     out = []
     for d in sorted(days):
         items = sorted(days[d], key=lambda x: (not x["hi"], order.get(x["cat"], 9)))

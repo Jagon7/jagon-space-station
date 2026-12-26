@@ -43,6 +43,7 @@ import build_dt_extra  # noqa: E402
 import build_ohlc  # noqa: E402
 import build_broker_hist  # noqa: E402
 import build_scorecard  # noqa: E402
+import build_expo  # noqa: E402
 import build_home  # noqa: E402
 
 
@@ -537,4 +538,5 @@ if __name__ == "__main__":
     build_ideas_index()
     build_research_projects()
     build_dual_momentum.build(DATA_DIR, ROOT / "public" / "data")
+    build_expo.build(DATA_DIR, ROOT / "public" / "data")
     build_home.build(DATA_DIR, ROOT / "public" / "data")
