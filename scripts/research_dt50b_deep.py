@@ -167,6 +167,9 @@ def write(only=()):
         s = p.read_text(encoding="utf-8").split("\n## 11. ")[0].rstrip() if p.exists() else ""
         s += "\n\n## 11. 十題專屬攻防（只針對這個策略）\n\n" + TX.HEAD + "\n\n| 題 | 質疑 | 實測 | 結論 |\n|---|---|---|---|\n" + "\n".join(f"| {i} | {a} | {c} | {w} |" for i, (a, c, w) in enumerate(q, 1))
         s += "\n\n**這 10 題改變了什麼**：" + TX.CHANGE[k] + "\n"
+        if k == "BA24":
+            import research_dt50b_report as RP
+            s += "\n## 12. 加條件比較：週轉率、市值\n\n" + "\n".join(RP.vtab()) + "\n"
         if p.exists():
             p.write_text(s, encoding="utf-8")
         for i, (a, c, w) in enumerate(q, 1):
