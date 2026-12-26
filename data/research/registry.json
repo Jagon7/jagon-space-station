@@ -2279,6 +2279,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_rightspre": {
+   "name": "現金增資除權前放空（20 天漲的股票，除權前第 5 天開盤空、抱 3 天）",
+   "kind": "swing",
+   "verdict": "不建議",
+   "date": "2026-12-26",
+   "sharpe": 0.5012584124411489,
+   "ann": 4.310143704415869,
+   "mdd": -28.975841158541876,
+   "n": 283,
+   "oosSharpe": 0.12819424739603055,
+   "script": "scripts/research_ideas_20261227.py",
+   "doc": "docs/research/sw_rightspre.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
