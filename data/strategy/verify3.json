@@ -1,0 +1,31 @@
+{
+ "start": "2026-12-28",
+ "updatedAt": "2026-12-26T23:45+08:00",
+ "dataTo": "2026-12-24",
+ "note": "只記錄、比較；規格與門檻 docs/research/verify3.md",
+ "summary": {
+  "open": {
+   "euphoria": {
+    "days": 0,
+    "n": 0,
+    "avg": null,
+    "live": {
+     "days": 0,
+     "n": 0,
+     "avg": null
+    }
+   },
+   "panic": {
+    "days": 0,
+    "n": 0,
+    "avg": null,
+    "live": {
+     "days": 0,
+     "n": 0,
+     "avg": null
+    }
+   },
+   "sameDay": 0
+  }
+ }
+}
