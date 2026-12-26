@@ -1,0 +1,80 @@
+name: QM EP Paper
+
+# 改良版 EP 跳空（sw_qm_ep，Qullamaggie 研究）每日紙上追蹤：只記錄 data/strategy/qm_ep_paper.json，不推播、不下單、不當訊號
+# （使用者 2026-12-26 在研究 thread 選「加入紙上追蹤」；規格 docs/research/sw_qm_ep_live.md「每日流程」）。
+# 2026-12-28 起記、不回填；缺 1 分 K 5 個交易日內自動補。永豐只查 1 分 K 行情，暫存資料夾不進 repo。
+# 由 Cloudflare 排程平日 23:30 觸發（避開 21:10、21:20、23:10 和台指夜盤 21:45～22:55 的永豐連線）；當天收盤行情沒到齊就不記，下次再補。
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '試跑：照跑但不 commit'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: qmep-paper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests numpy pandas shioaji==1.7.9
+      - name: Gate (today's close data complete on a trading day)
+        id: gate
+        run: |
+          TZ=Asia/Taipei python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, datetime
+          from pathlib import Path
+          d = datetime.date.today().isoformat()
+          hol = set(json.loads(Path("data/calendar.json").read_text(encoding="utf-8")).get("holidays", []))
+          if datetime.date.today().weekday() >= 5 or d in hol:
+              print("ok=1"); raise SystemExit
+          p = Path(f"data/daily/{d}.json")
+          x = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+          ok = bool(x) and not x.get("partial") and len(x.get("q", {})) >= 2000
+          print(f"ok={'1' if ok else '0'}")
+          import sys; print(f"{d}：收盤行情 {'到齊' if ok else '還沒到齊（不存在、partial 或不到 2000 檔），今天不記'}", file=sys.stderr)
+          PY
+      - name: List stock-days needing 1-minute bars
+        if: steps.gate.outputs.ok == '1'
+        run: |
+          mkdir -p /tmp/qmep
+          TZ=Asia/Taipei python3 -u scripts/research_qulla_live.py need /tmp/qmep/need.json
+      - name: Fetch 1-minute bars (Shioaji quotes only, no orders)
+        if: steps.gate.outputs.ok == '1'
+        continue-on-error: true
+        env:
+          SHIOAJI_API_KEY: ${{ secrets.SHIOAJI_API_KEY }}
+          SHIOAJI_SECRET_KEY: ${{ secrets.SHIOAJI_SECRET_KEY }}
+        run: |
+          set -o pipefail
+          [ "$(python3 -c 'import json;print(len(json.load(open("/tmp/qmep/need.json"))))')" = "0" ] && { echo "沒有要抓的"; exit 0; }
+          JSS_DATA_DIR=/tmp/qmep python3 -u scripts/fetch_intraday_1m.py --minutes 20 --need /tmp/qmep/need.json 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+      - name: Paper tracking
+        if: steps.gate.outputs.ok == '1'
+        run: TZ=Asia/Taipei python3 -u scripts/research_qulla_live.py run /tmp/qmep/research/intraday_1m
+      - name: Save state
+        if: ${{ steps.gate.outputs.ok == '1' && !inputs.dry_run }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          [ -e data/strategy/qm_ep_paper.json ] && git add data/strategy/qm_ep_paper.json || true
+          git diff --staged --quiet && exit 0
+          git commit -m "strategy: qm ep paper tracking"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            git pull --rebase --autostash -X theirs origin main || { git rebase --abort || true; git pull --no-rebase --autostash -X ours origin main || true; }
+          done
+          exit 1
