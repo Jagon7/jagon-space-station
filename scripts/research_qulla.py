@@ -2,8 +2,9 @@
 """
 Qullamaggie 三種交易（突破／EP 跳空／拋物線做空）回測；規格 docs/research/qulla/prereg.md；只算、不下單
   need   數各種參數範圍要多少 1 分 K、缺多少，輸出缺的清單 data/research/qulla/need_1m.json（intraday_qulla 抓）
+  lead   重建後最好的兩版再攻一次＋缺 1 分 K 有沒有偏 → lead.json
   scan   三種策略 × 原文／台股版 × 收盤／盤中：單筆統計、帳戶、逐一拿掉規則 → scan.json
-用法：python scripts/research_qulla.py need｜scan（個股日線只有 Actions 有：research.yml job=study）
+用法：python scripts/research_qulla.py need｜scan｜rebuild｜lead（個股日線只有 Actions 有：research.yml job=study）
 """
 from __future__ import annotations
 
@@ -239,8 +240,57 @@ def rebuild():
     dump("rebuild", res)
 
 
+def lead():
+    """重建後唯一比 0050 好看的兩版（盤中版）再攻一次：鄰近參數、延遲、滑價、逐年、對 0050 的超額、同一天隨機股票的整個帳戶；另查缺 1 分 K 的股票日有沒有偏"""
+    F, bench, res = Q.feats(), Q.L.bench_0050(), {}
+    L0 = {"stop": True, "part": 0, "width": None}
+    V = {"ep": ({**Q.EP, **L0, "ma": 20, "vol": 0, "pace": 0.0}, .10), "bo": ({**Q.BO, **L0, "ma": 60, "hl": False, "contr": False, "trend": False, "age": 5}, .15)}
+    AF, Oa = G["AF"], Q._F["Oa"]
+    for kd, (B, w) in V.items():
+        m = Q.need_mask(B)
+        out = {"1分K": Q.load_bars(m)}
+        t, j = np.nonzero(m)
+        k = t < len(G["days"]) - 11
+        t, j = t[k], j[k]
+        has = np.array([Q.BARS.get((a, c)) is not None for a, c in zip(t, j)], bool)
+        with np.errstate(invalid="ignore"):
+            z = {"開盤到收盤%": AF[t, j] / Oa[t, j] - 1, "收盤後 10 天%": AF[t + 10, j] / AF[t, j] - 1}
+        out["缺的有沒有偏"] = {nm: {"筆數": int(q.sum()), **{x: round(float(np.nanmean(v[q]) * 100), 2) for x, v in z.items()}, "近 20 天被處置%": round(float(np.mean([F["disp"][max(0, a - 20):a + 1, c].any() for a, c in zip(t[q], j[q])]) * 100), 1)}
+                          for nm, q in (("有 1 分 K", has), ("沒有", ~has)) if q.any()}
+        print(kd, out, flush=True)
+
+        def acc(ch=None, wd=w, mode="min", rand=None, luck=0, delay=1, **kw):
+            p = {**B, **(ch or {})}
+            E = events(p, mode, delay)
+            E = restop(E if rand is None else rand_like(E, p, rand), wd)
+            P = Q.paths(E, p, kw.get("mult", 1.0), kw.get("slip"))
+            R = Q.book([(E, P, p)], Q.M_START, size=kw.get("size", Q.SIZE))
+            st = np.array([G["days"][a] >= Q.M_START for a in E["t"]], bool)
+            o = {"單筆": Q.split(E, P, p, CUT["min"], mask=st), "帳戶": {"all": Q.acct(R), "IS": Q.acct(R, Q.M_START, CUT["min"]), "OOS": Q.acct(R, Q.V._next_day(CUT["min"]))}, "alpha": Q.L.alpha(R.rets(), bench)}
+            ds = sorted(R.eq)
+            last = {d[:4]: R.eq[d] for d in ds}
+            ys = sorted(last)
+            o["逐年%"] = {y: round((last[y] / (last[ys[i - 1]] if i else R.eq[ds[0]]) - 1) * 100, 1) for i, y in enumerate(ys)}
+            if luck:
+                q = [Q.acct(Q.book([(E, P, p)], Q.M_START, rnd=i)) for i in range(luck)]
+                o["抽籤"] = {"夏普中位": float(np.median([x["sharpe"] for x in q])), "夏普最差": float(min(x["sharpe"] for x in q)), "最差回撤": float(min(x["mdd"] for x in q))}
+            return o
+        W = {"重建版": dict(luck=20), "收盤買（同期）": dict(mode="close"), "晚 3 分鐘": dict(delay=3), "晚 10 分鐘": dict(delay=10), "晚 30 分鐘": dict(delay=30), "滑價 0.6%": dict(slip=.006), "滑價 1%": dict(slip=.01), "成本加倍": dict(mult=2.0),
+             "停損 5%": dict(wd=.05), "停損 7%": dict(wd=.07), "停損 10%": dict(wd=.10), "停損 15%": dict(wd=.15), "停損 20%": dict(wd=.20), "10 日線出": dict(ch={"ma": 10}), "20 日線出": dict(ch={"ma": 20}), "60 日線出": dict(ch={"ma": 60}), "賣一半": dict(ch={"part": .5}),
+             "不看燈": dict(ch={"gate": 0, "half": None}), "紅燈不做": dict(ch={"gate": 1, "half": None}), "只在綠燈": dict(ch={"gate": 2, "half": None}), "等權 10%": dict(size={"risk": None, "cap": .1}), "開盤 1 分鐘高": dict(ch={"orn": 1}), "開盤 15 分鐘高": dict(ch={"orn": 15}),
+             **({"跳空 ≥4%": dict(ch={"gap": .04}), "跳空 ≥6%": dict(ch={"gap": .06}), "跳空 ≥7%": dict(ch={"gap": .07}), "不看營收": dict(ch={"rev": None}), "營收 ≥0": dict(ch={"rev": 0.0}), "營收 ≥50%": dict(ch={"rev": .5}), "量 ≥2 倍": dict(ch={"vol": 2, "pace": .67})} if kd == "ep" else
+                {"排名前 20%": dict(ch={"rank": .8}), "排名前 5%": dict(ch={"rank": .95}), "ADR ≥5%": dict(ch={"adr": .05}), "起漲 50%": dict(ch={"run": .5}), "前高 ≥10 天前": dict(ch={"age": 10})}),
+             **{f"同一天隨機股票收盤買 {i}": dict(rand=i) for i in range(5)}}
+        for nm, a in W.items():
+            out[nm] = acc(**a)
+            print(kd, nm, brief(out[nm]), out[nm]["alpha"], out[nm]["逐年%"], out[nm].get("抽籤", ""), flush=True)
+        res[kd] = out
+    res["0050 逐年%"] = {y: round((max((d, v) for d, v in bench.items() if d[:4] == y)[1] / (max((d, v) for d, v in bench.items() if d < y + "-01-01")[1] if y > "2020" else min((d, v) for d, v in bench.items() if d >= Q.M_START)[1]) - 1) * 100, 1) for y in map(str, range(2020, 2027))}
+    dump("lead", res)
+
+
 if __name__ == "__main__":
     a = time.time()
     Q.L.load()
-    {"need": need, "scan": scan, "rebuild": rebuild}[sys.argv[1]](*sys.argv[2:])
+    {"need": need, "scan": scan, "rebuild": rebuild, "lead": lead}[sys.argv[1]](*sys.argv[2:])
     print("秒", round(time.time() - a))
