@@ -24,7 +24,7 @@ from research_px import limits  # noqa: E402
 Q, L, G = M.Q, M.Q.L, M.Q.G
 DATA = Path(os.environ.get("JSS_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 OUT = DATA / "strategy" / "qm_ep_paper.json"
-START, TARGET, RETRY = "2026-12-28", 100, 5
+START, TARGET, DAYS, RETRY = "2026-12-28", 100, 60, 5           # 滿 100 筆而且滿 60 個交易日才檢討（訊號常擠在大漲那幾天）
 P, STOP = M.LEAD["ep"]
 DELAYS = {"晚 3 分鐘": 3, "晚 10 分鐘": 10}                          # 對照：1＝規則版（看到突破的下一分鐘）
 BT = {"sharpe": 1.27, "avg": 2.09, "win": 35, "mdd": -33.6, "hold": 10, "late3": 1.93, "late10": 0.73, "close": 2.64}
@@ -273,11 +273,11 @@ def run(bd: Path):
     st["nav"] = [[d, round(float(v), 5)] for d, v in R.eq.items()]
     f = lambda a: [x["ret"] for x in a if x.get("done")]  # noqa: E731
     own = stat(f(st["trades"]))
-    st["summary"] = {"asof": max(st["days"]), "target": TARGET, **own, "open": sum(not r.get("done") for r in st["trades"]),
+    st["summary"] = {"asof": max(st["days"]), "target": TARGET, "days": len(st["days"]), "targetDays": DAYS, **own, "open": sum(not r.get("done") for r in st["trades"]),
                      "alt": {k: stat(f([r["alt"][k] for r in st["trades"] if k in r["alt"]])) for k in (*DELAYS, "收盤買")},
                      "account": {"ret": round(float(eq[-1] - 1) * 100, 2), "mdd": round(float((eq / np.maximum.accumulate(eq) - 1).min()) * 100, 1), "closed": len(R.trades), "open": len(R.extra["open"]), "skip": R.extra["skip"],
                                  "expo": round(float(np.mean(list(R.expo.values()))) * 100, 1)},
-                     "0050": round((b5 - 1) * 100, 2), "note": f"已出場 {own['closed']} 筆；滿 {TARGET} 筆或帳戶回撤超過 34% 轉回研究評估（回測每筆 +2.09%、勝率 35%）"}
+                     "0050": round((b5 - 1) * 100, 2), "note": f"已記 {len(st['days'])} 天、出場 {own['closed']} 筆；滿 {DAYS} 天且 {TARGET} 筆，或帳戶回撤超過 34% 轉回研究評估（回測每筆 +2.09%、勝率 35%）"}
     st["updatedAt"] = now
     OUT.write_text(json.dumps(st, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps(st["summary"], ensure_ascii=False), "\n", st["days"][max(st["days"])])
