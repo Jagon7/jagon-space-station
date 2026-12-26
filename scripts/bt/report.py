@@ -62,7 +62,9 @@ def build(out: dict, conclusion: str, optimizations: list[tuple[str, str]], appl
     L += ["## 4. 交易策略框架、資料時長與資料檢核", "",
           f"- 資料時長：{f.get('from', sp['start'])}～{f.get('to', '不知道')}" + (f"（約 {yrs:.1f} 年）" if yrs else ""),
           f"- 標的：{sp['universe']}",
-          f"- 進場：{sp['entry']}；出場：{sp['exit']}；部位：{sp['sizing']}",
+          f"- 進場：{sp['entry']}",
+          f"- 出場：{sp['exit']}",  # 2026-12-26 使用者：出場要獨立一項，不要接在進場後面
+          f"- 部位：{sp['sizing']}",
           f"- 期間：{f.get('from', sp['start'])}～{f.get('to', '不知道')}；樣本內 ≤ {sp['is_end']}、之後樣本外"
           + ("（事前定好）" if sp.get("oos_clean", True) else "（⚠ 規則是看過全期才定的，樣本外不乾淨；以實盤試行紀錄為準）"),
           f"- 成本：{describe(sp['cost']) if sp['cost'] else '不知道'}；成交：{sp['execution']}",
