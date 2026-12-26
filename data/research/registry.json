@@ -2207,6 +2207,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_qm_ep": {
+   "name": "Qullamaggie EP 跳空（好消息跳空）",
+   "kind": "swing",
+   "verdict": "不建議",
+   "date": "2026-12-26",
+   "sharpe": -0.38092314731561977,
+   "ann": -7.373901679105455,
+   "mdd": -48.91194557499408,
+   "n": 787,
+   "oosSharpe": -0.2374170505025569,
+   "script": "scripts/research_qulla_final.py",
+   "doc": "docs/research/sw_qm_ep.md",
+   "live": "未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
