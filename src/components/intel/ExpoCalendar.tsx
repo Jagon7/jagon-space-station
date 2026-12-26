@@ -110,13 +110,13 @@ export default function ExpoCalendar() {
   return (
     <div>
       <Note>
-        ★ 是台股題材較大的展會。Telegram 會在 ★ 開幕前 14 天提醒一次，所有展會在開幕前最後一個交易日再提醒一次；每週一自動到官網核對日期。
-        「概念股」是原本清單上的，代號已核對；「補充」「相關股」多半依主要業務對應，不等於參展名單。
+        ★ 是台股題材較大的展會。Telegram 會在 ★ 開幕前 14 天提醒一次，所有展會在開幕前最後一個交易日再提醒一次；每週一自動核對讀得到的官網，打不開的要靠人工確認。
+        「概念股」是使用者給的清單，代號已核對；「補充」「相關股」多半依主要業務對應，不等於參展名單。
       </Note>
       <KpiRow>
         <Kpi label="下一場 ★" value={next?.start ? md(next.start) : "—"} sub={next?.name} />
         <Kpi label="未來 30 天" value={live.filter((e) => e.start && left(e.start) >= 0 && left(e.start) <= 30).length} unit="場" />
-        <Kpi label="已公布日期" value={live.filter((e) => e.status !== "pending").length} unit="場" />
+        <Kpi label="已有日期" value={live.filter((e) => e.status !== "pending").length} unit="場" />
         <Kpi label="日期待確認" value={live.filter((e) => e.status === "pending").length} unit="場" color="text-[#f59e0b]" />
       </KpiRow>
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -139,7 +139,7 @@ export default function ExpoCalendar() {
           ))}
         </div>
       )}
-      <p className="mt-3 text-xs text-[#7c8aa0]">人工查證日期：{data.verifiedAt}{data.checkedAt ? `・官網自動核對：${data.checkedAt.slice(0, 10)}` : ""}</p>
+      <p className="mt-3 text-xs text-[#7c8aa0]">人工查證日期：{data.verifiedAt}{data.checkedAt ? `・官網自動核對：${data.checkedAt.slice(0, 10)}（${data.events.filter((e) => e.check?.state === "ok").length} 場對得上）` : ""}</p>
     </div>
   );
 }
