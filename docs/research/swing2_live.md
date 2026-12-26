@@ -1,4 +1,4 @@
-# 兩個波段策略紙上追蹤規格（2026-12-25 使用者選「兩個都紙上追蹤」，另加一個營收進場日的對照版）
+# 波段策略紙上追蹤規格（2026-12-25 第一輪 2 個、2026-12-26 第二輪 2 個，各有一個對照版）
 
 **只記錄，不推播、不下單、不調參數。** 2026-12-28 起記，不回填。
 
@@ -20,11 +20,32 @@
 - 名單只在每月營收截止日後第 1 個交易日出現，第一次是 2027 年 1 月（截止日 1/10 是週日，順延到 1/11，所以預計 1/12）。
 - 比較方式：和 `sw_month_start` 的 `open` 版比每筆、夏普、回撤；各滿 30 筆時一起檢討。原本兩個策略的規則不變。
 
-規則、優化點、十輪攻防見 [sw_month_start.md](sw_month_start.md)、[sw_slow_climb.md](sw_slow_climb.md)。
+## 第二輪加入的 2 個（使用者 2026-12-26 選「兩個都追蹤」）
+
+| | 公布前先漲＋好營收＋不貴（`sx_early_rev`） | 低應計＋營收加速（`sx_low_accrual`） | 低應計 20 檔對照版（`sx_low_accrual_20`） |
+|---|---|---|---|
+| 回測判定 | 小量試行 | 小量試行 | 對照用，不是樣本外證據 |
+| 夏普（全期／同訊號隨機挑中位） | 1.28／1.32 | 0.86／1.01 | 1.14／沒算 |
+| 平均損益率（每筆，扣成本） | +3.24% | +5.46% | +7.44% |
+| 勝率 | 53% | 54% | 55% |
+| DD | −24.8% | −31.8% | −30.9% |
+| 使用資金 | 10 檔、每檔 10% | 10 檔、每檔 10% | 20 檔、每檔 5% |
+| 持倉天數（平均） | 22 個交易日 | 63 個交易日 | 64 個交易日 |
+| 停損 | 不設 | 不設 | 不設 |
+| 隔天開盤買（`open` 版）的回測 | 夏普 1.14、每筆 +2.69%、DD −27.1% | 夏普 0.89、每筆 +5.66%、DD −30.9% | 沒算 |
+
+- 名單只在每月營收截止日後第 1 個交易日出現，第一次預計 2027-01-12；之前每天 0 檔是正常的。
+- 為什麼多記 20 檔版：10 檔、照營收驚喜排的做法在回測裡沒有贏過隨機選股，20 檔較好，但這是看過全部資料才知道的，要用新資料驗證。
+- 財報：每季資產負債與現金流量存在 `data/research/swing51/bs.json.gz`，要在紙上追蹤之前先跑 `research_swing51_fetch.py bsnew`（只在財報截止日後 25 天內重抓，其他時候不連網）。下一次會抓的是 2026Q4，2027-04-01 起。
+- 核對（2026-12-26，真實資料）：回測 1,013 筆、441 筆進場全部都在訊號裡；只用近 3 年日線重算，2025-07-01 起 360 天名單和全期重算的完全一樣。
+
+規則、優化點、攻防見 [sx_early_rev.md](sx_early_rev.md)、[sx_low_accrual.md](sx_low_accrual.md)。
+
+第一輪的規則、優化點、十輪攻防見 [sw_month_start.md](sw_month_start.md)、[sw_slow_climb.md](sw_slow_climb.md)。
 
 ## 記什麼
 
-程式 `scripts/research_swing2_live.py`，規則和回測是同一份（`research_swing50_rebuild.py` 的 `CANDS`）。輸出 `data/strategy/swing2_paper.json`。
+程式 `scripts/research_swing2_live.py`，規則和回測是同一份（`research_swing50_rebuild.py`、`research_swing51_rebuild.py` 的 `CANDS`）。輸出 `data/strategy/swing2_paper.json`。
 
 - 每個策略每天的完整名單、分數、收盤價、有沒有收漲停、寫下的時間；0 檔要寫原因。
 - 兩版紙上部位：
@@ -37,12 +58,12 @@
 
 1. 平日收盤後、Yahoo 日線到齊之後（和 `grouprb-paper.yml` 同一個時間，21:10）。
 2. 需要近 3 年 Yahoo 還原日線（`fetch_yahoo_adj.py`，`YAHOO_MAX_AGE=0`）。`grouprb-paper.yml` 每天已經抓同一份，建議接在它後面多一步，不要再抓一次。
-3. `TZ=Asia/Taipei python3 -u scripts/research_swing2_live.py run`，只 commit `data/strategy/swing2_paper.json`。這一步失敗不能影響 grouprb 的紀錄。
+3. `TZ=Asia/Taipei python3 -u scripts/research_swing2_live.py run`，commit `data/strategy/swing2_paper.json`；`bsnew` 有更新時連 `data/research/swing51/bs.json.gz` 一起。這一步失敗不能影響 grouprb 的紀錄。
 
 `check` 和回測逐筆核對，不存檔。`run --dry-run --start 日期` 試跑，不存檔。
 
 ## 什麼時候檢討
 
-- `summary.closed`（`open` 版已出場）任一策略滿 30 筆，轉回研究 thread。照回測筆數推估，營收約 5 個月、慢漲約 9～11 個月。
+- `summary.closed`（`open` 版已出場）任一策略滿 30 筆，轉回研究 thread。照回測筆數推估，營收約 5 個月、慢漲約 9～11 個月；公布前先漲約 4～5 個月、低應計約 10～12 個月（出場筆數每年約 80、35 筆，第一份名單 1 月才有）。
 - 月初卡位只有每月第一個交易日有名單，第一次是 2027 年 1 月的第一個交易日。
 - 要不要推播或上線由使用者決定。

@@ -6,6 +6,7 @@
   term              停券預告歷史（上市 BFI84U2、上櫃 margin/term，2008 起）→ term.json.gz [[市場, 代號, 最後回補日, 停券迄日, 原因]]
   pb                每月最後交易日的本益比、殖利率、股價淨值比（2008 起）→ pb.json.gz {日期: {代號: [PE, 殖利率, PB]}}
   bs                每季資產負債、現金流量彙總（MOPS t163sb05／t163sb20，2013Q1 起、千元；現金流量是年初累計）→ bs.json.gz {季: {代號: {欄: 值}}}
+  bsnew             只更新最新一季（紙上追蹤每晚用）：截止日隔天起 25 天內每次重抓、合併晚交的公司，之後不再抓；失敗保留舊資料
   block <起年> <迄年> 上市單一證券鉅額交易 → block_<年>.json.gz {日期: [[代號, 交易別, 價, 股數]]}（上櫃沒找到歷史）
   rev0              2007～2010 年月營收（只給 2008～2011 保留期用）→ rev0.json.gz {月: {代號: [當月, 去年同月]}}
   yh                海外同業、商品、匯率、債券、ETF 日線（Yahoo）→ yh.json.gz {代號: [[日期, 開, 收, 還原收]]}
@@ -192,6 +193,31 @@ BS = {"ca": ("流動資產",), "ta": ("資產總計", "資產總額", "資產合
 CF = {"ocf": ("營業活動",), "icf": ("投資活動",), "fcf": ("籌資活動",)}
 
 
+def bs_quarter(y, q):
+    """MOPS 一季的資產負債＋現金流量彙總 {代號: {欄: 值}}；抓不到的部分留白"""
+    doc = {}
+    for api, want in (("ajax_t163sb05", BS), ("ajax_t163sb20", CF)):
+        for mk in ("sii", "otc"):
+            try:
+                page = FF.ajax(api, {"TYPEK": mk, "year": str(y - 1911), "season": f"{q:02d}"})
+            except RuntimeError as e:
+                print("✗", y, q, mk, api, e, flush=True)
+                continue
+            for t in re.findall(r"<table[^>]*hasBorder.*?</table>", page, re.S):
+                rows = re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S)
+                h = [x.replace(" ", "") for x in FF.cells(rows[0], "th")] if rows else []
+                ic = FF._col(h, "公司代號")
+                if ic is None:
+                    continue
+                idx = {k: next((i for i, x in enumerate(h) if any(x.startswith(w) for w in ws)), None) for k, ws in want.items()}
+                for tr in rows[1:]:
+                    c = FF.cells(tr)
+                    if len(c) >= len(h) and F0.STOCK.match(c[ic]):
+                        doc.setdefault(c[ic], {}).update({k: FF.num(c[i]) for k, i in idx.items() if i is not None})
+            time.sleep(2)
+    return doc
+
+
 def bs():
     from datetime import date
     have = F0.load(OUT / "bs.json.gz", {})
@@ -199,29 +225,29 @@ def bs():
         for q in range(1, 5):
             if have.get(f"{y}Q{q}") or date(y + (q == 4), {1: 5, 2: 8, 3: 11, 4: 4}[q], 16) > date.today():
                 continue
-            doc = {}
-            for api, want in (("ajax_t163sb05", BS), ("ajax_t163sb20", CF)):
-                for mk in ("sii", "otc"):
-                    try:
-                        page = FF.ajax(api, {"TYPEK": mk, "year": str(y - 1911), "season": f"{q:02d}"})
-                    except RuntimeError as e:
-                        print("✗", y, q, mk, api, e, flush=True)
-                        continue
-                    for t in re.findall(r"<table[^>]*hasBorder.*?</table>", page, re.S):
-                        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S)
-                        h = [x.replace(" ", "") for x in FF.cells(rows[0], "th")] if rows else []
-                        ic = FF._col(h, "公司代號")
-                        if ic is None:
-                            continue
-                        idx = {k: next((i for i, x in enumerate(h) if any(x.startswith(w) for w in ws)), None) for k, ws in want.items()}
-                        for tr in rows[1:]:
-                            c = FF.cells(tr)
-                            if len(c) >= len(h) and F0.STOCK.match(c[ic]):
-                                doc.setdefault(c[ic], {}).update({k: FF.num(c[i]) for k, i in idx.items() if i is not None})
-                    time.sleep(2)
+            doc = bs_quarter(y, q)
             have[f"{y}Q{q}"] = doc or None
             print(y, q, len(doc), doc.get("2317"), flush=True)
     dump("bs.json.gz", have)
+
+
+def bsnew(today=None):
+    from datetime import date, timedelta
+    now = date.fromisoformat(today) if today else date.today()
+    have = F0.load(OUT / "bs.json.gz", {})
+    due = [(date(y + (q == 4), *{1: (5, 15), 2: (8, 14), 3: (11, 14), 4: (3, 31)}[q]), y, q) for y in range(now.year - 1, now.year + 1) for q in range(1, 5)]
+    dl, y, q = max(x for x in due if x[0] < now)
+    k = f"{y}Q{q}"
+    old = have.get(k) or {}
+    if len(old) > 1500 and now - dl > timedelta(days=25):
+        print(k, "已經有", len(old), "檔，不用抓")
+        return
+    doc = bs_quarter(y, q)
+    new = {c: {**old.get(c, {}), **{a: b for a, b in doc.get(c, {}).items() if b is not None}} for c in {*old, *doc}}
+    print(k, "原有", len(old), "檔，這次抓到", len(doc), "檔，合併後", len(new), "檔", flush=True)
+    if doc and new != old:
+        have[k] = new
+        dump("bs.json.gz", have)
 
 
 def block(y0, y1):
@@ -281,4 +307,4 @@ def yh():
 
 
 if __name__ == "__main__":
-    {"probe": probe, "sbl": sbl, "term": term, "pb": pb, "bs": bs, "block": block, "rev0": rev0, "yh": yh}[sys.argv[1]](*sys.argv[2:])
+    {"probe": probe, "sbl": sbl, "term": term, "pb": pb, "bs": bs, "bsnew": bsnew, "block": block, "rev0": rev0, "yh": yh}[sys.argv[1]](*sys.argv[2:])
