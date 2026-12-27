@@ -304,6 +304,14 @@ def main():
         log(f"隔夜強日內弱／人氣王收紅：盯 {len(d50.codes())} 檔；當沖比暴增：" + (f"盯 {len(v1x.codes())} 檔" if v1x else "今天沒有名單"))
     except Exception as e:  # noqa: BLE001
         log(f"隔夜強日內弱／人氣王收紅／當沖比暴增沒啟動：{e}")
+    ovn = None
+    try:   # 2026-12-27 使用者上線（只推播、不下單）：鎖漲停打開低接（隔日沖）09:01 推溢價開關；開著每分鐘看股池快照，觸發即時推買
+        import ovndip_intraday
+        ovn = ovndip_intraday.OvnWatch.load(DATA / "strategy" / "ovndip_today.json", today.isoformat(), send=send, log=log,
+                                            record=DATA / "strategy" / "ovndip_fills.json")
+        log(f"鎖漲停打開低接：股池 {len(ovn.pool)} 檔" if ovn else "鎖漲停打開低接：沒有今天的股池（data/strategy/ovndip_today.json）")
+    except Exception as e:  # noqa: BLE001
+        log(f"鎖漲停打開低接沒啟動：{e}")
     mc = None
     try:   # 連跌開低（開盤前掛單版）昨晚名單：開盤前試撮檢查要訂閱
         mc = json.loads((DATA / "strategy" / "margincall_pre.json").read_text(encoding="utf-8"))
@@ -347,6 +355,8 @@ def main():
         d50.api = api
     if v1x is not None:
         v1x.api = api
+    if ovn is not None:
+        ovn.api = api
     for _ in range(120):  # 等登入後背景下載的商品檔
         try:
             if api.Contracts.Stocks["2330"] is not None:
@@ -462,6 +472,11 @@ def main():
                 v1x.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"當沖比暴增檢查失敗：{e}")
+        if ovn is not None:
+            try:
+                ovn.check(now)
+            except Exception as e:  # noqa: BLE001
+                log(f"鎖漲停打開低接檢查失敗：{e}")
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
         publish(doc, not a.no_push)
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")

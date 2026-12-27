@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-鎖漲停打開低接隔日沖（sw_ovndip）每日紙上追蹤：只記錄，不下單、不推播、不調參數；規格 docs/research/sw_ovndip_live.md
+鎖漲停打開低接隔日沖（sw_ovndip）每日紙上追蹤：只記錄，不下單、不調參數（2026-12-27 起推播由營運 ovndip_live.py／ovndip_intraday.py 另外發）；規格 docs/research/sw_ovndip_live.md
 收盤後重播當天：只讀 data/daily、data/strategy/disposition.json、data/research/disposal_hist.json 和當天的 1 分 K
   need 清單檔        列出還缺 1 分 K 的股票日（給 fetch_intraday_1m.py --need）
   run  1分K資料夾    記當天進場、結算前一天的出場 → data/strategy/ovndip_paper.json
@@ -178,7 +178,7 @@ def pending(M: dict, st: dict) -> list[int]:
 
 
 def state() -> dict:
-    return _json(OUT, None) or {"start": START, "params": {"k": K, "x": X, "gate": GATE, "delay": 1, "top": TOP}, "note": "只紙上記錄，不推播、不下單；收盤後用 1 分 K 重播",
+    return _json(OUT, None) or {"start": START, "params": {"k": K, "x": X, "gate": GATE, "delay": 1, "top": TOP}, "note": "紙上紀錄；2026-12-27 起上線推播（scripts/ovndip_live.py、ovndip_intraday.py），不下單；收盤後用 1 分 K 重播",
                                 "days": {}, "trades": []}
 
 

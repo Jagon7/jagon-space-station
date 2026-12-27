@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-隔夜強日內弱（H1+）、剛被列注意股（R2+）、當沖比暴增＋等力竭（V1X）、全市場人氣王收紅＋週轉率 ≥ 10%（HOT）每日紙上追蹤：只記錄，不下單、不推播、不調參數；規格 docs/research/dt50_live.md
+隔夜強日內弱（H1+）、剛被列注意股（R2+）、當沖比暴增＋等力竭（V1X）、全市場人氣王收紅＋週轉率 ≥ 10%（HOT）每日紙上追蹤：只記錄，不下單、不調參（推播由營運 dt50_live.py 讀名單另外發，2026-12-27 起，R2 不推）；規格 docs/research/dt50_live.md
 收盤後重播當天（T+1）：只讀 data/daily、處置與暫停先賣後買名單、注意股公告、發行股數、當天 1 分 K
   notice             抓最近 25 天注意股公告（證交所、櫃買公開網頁）→ 併進 dt50_paper.json
   need 清單檔        列出要抓 1 分 K 的股票日（給 fetch_intraday_1m.py --need）
@@ -41,7 +41,7 @@ TPE = timezone(timedelta(hours=8))
 
 
 def state() -> dict:
-    st = V._json(OUT, None) or {"start": START, "note": "只紙上記錄，不推播、不下單；收盤後用 1 分 K 重播", "notices": {}, "watch": {}, "days": {}, "trades": []}
+    st = V._json(OUT, None) or {"start": START, "note": "紙上紀錄；隔夜強日內弱、人氣王收紅、當沖比暴增 2026-12-27 起上線推播（scripts/dt50_live.py），剛被列注意股只記錄；都不下單；收盤後用 1 分 K 重播", "notices": {}, "watch": {}, "days": {}, "trades": []}
     return {**st, "names": NAMES, "backtest": BT}
 
 

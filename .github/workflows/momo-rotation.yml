@@ -115,10 +115,15 @@ jobs:
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      - name: Disposal-decline paper tracking (處置中下跌，只紙上記錄、不推播)
+      - name: Disposal-decline paper tracking + push (處置股下跌：紀錄照舊，12-27 起推明天買／賣)
         if: always() && !inputs.early
-        run: TZ=Asia/Taipei python3 -u scripts/disprule_paper.py ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          TZ=Asia/Taipei python3 -u scripts/disprule_paper.py ${{ inputs.dry_run && '--dry-run' || '' }}
+          TZ=Asia/Taipei python3 -u scripts/disprule_live.py alert ${{ inputs.dry_run && '--dry-run' || '' }}
         continue-on-error: true
+        env:   # 2026-12-27 使用者上線（推播明天買／明天賣，只推播、不下單）
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Save momentum price cache
         if: always() && hashFiles('data/research/momo_px.json.gz') != ''
         uses: actions/cache/save@v4
@@ -133,6 +138,7 @@ jobs:
           git add data/strategy/momo_rotation_live.json data/research/otc_index.json
           [ -e data/strategy/nh_lowdt_live.json ] && git add data/strategy/nh_lowdt_live.json
           [ -e data/strategy/disprule_paper.json ] && git add data/strategy/disprule_paper.json
+          [ -e data/notify/disprule-sent.json ] && git add data/notify/disprule-sent.json
           [ -e data/strategy/climb_live.json ] && git add data/strategy/climb_live.json
           [ -e data/strategy/new_high.json ] && git add data/strategy/new_high.json data/notify/
           git diff --staged --quiet && exit 0
