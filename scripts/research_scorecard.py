@@ -353,14 +353,14 @@ def daytrade_report_delay(sigs, name, m, since=None):
     return rep
 
 
-def _dt_rep(trades, byd, name, days=None):
+def _dt_rep(trades, byd, name, days=None, slots=None):
     trades.sort(key=lambda x: x["in"])
     if not trades:
         return {"name": name, "n": 0}
-    first = trades[0]["in"]
+    first = days[0] if slots else trades[0]["in"]
     alld = [x for x in (days or all_days()) if x >= first]
     per = [len(v) for v in byd.values()]
-    cap = sorted(per)[int(len(per) * 0.9)]   # 每檔固定 1 單位（100），本金＝9 成的日子夠用的檔數
+    cap = slots or sorted(per)[int(len(per) * 0.9)]   # slots：研究規則寫死「每檔 1/N 本金」的策略照 N；其他＝ 每檔固定 1 單位（100），本金＝9 成的日子夠用的檔數
     pnl = {d: sum(byd.get(d, [])) for d in alld}
     rep = M.from_daily_pnl(pnl, 100.0 * cap, trades)
     rep["perDay"] = {"avg": st.mean(per), "p90": sorted(per)[int(len(per) * 0.9)], "max": max(per), "daysWithTrade": len(per) / len(alld) * 100}
@@ -400,6 +400,88 @@ def covernext_report():
             trades.append({"in": d, "out": d, "ret": v / 100, "hold": 0, "code": r["代號"], "stopped": r["出場原因"].startswith("停損")})
             byd[d].append(v)
     return _dt_rep(trades, byd, "融券最後回補日隔天放空（用股票價格，09:00 空、收盤補，最多 10 檔）", [d for d in sorted(_twii()) if d <= max(byd)])
+
+
+def fixed10_report(fid, name):
+    """隔夜強日內弱、人氣王收紅、當沖比暴增：讀研究的 1 分 K 逐筆（2020-06 起，已扣成本 0.23%＋滑價 0.10%），每檔固定 1/10 本金，和研究報告同口徑"""
+    import csv
+    trades, byd = [], defaultdict(list)
+    with open(DATA / "research" / "reports" / f"{fid}_0905_trades.csv", encoding="utf-8-sig") as fh:
+        for r in csv.DictReader(fh):
+            d, v = r["日期"], float(r["報酬%（扣 0.33%）"])
+            trades.append({"in": d, "out": d, "ret": v / 100, "hold": 0, "code": r["代號"], "stopped": r["出場"].startswith("停損")})
+            byd[d].append(v)
+    rep = _dt_rep(trades, byd, name, [d for d in sorted(_twii()) if "2020-06-01" <= d <= "2026-12-18"], slots=10)
+    rep["slots"] = 10
+    return rep
+
+
+def bt_report(res, name, slots, note=None, exit_open=True):
+    """用研究程式（bt.Result）的結果，數值和研究報告一致：複利的（eq）直接用報告的夏普、回撤、逐年；固定本金的（pnl）照報告的本金"""
+    tr = [{**{k: t[k] for k in ("in", "out", "ret", "hold", "code")}} for t in sorted(res.trades, key=lambda t: t["in"])]
+    if res.eq:
+        ds = sorted(res.eq)
+        rep = M.report(res.eq, tr, res.expo)
+        rep["capital"], rep["compound"] = 100.0 * slots, True
+        rep["perYearPct"] = rep["cagr"] if rep["years"] >= 1 else None        # 不到 1 年不年化
+        cut = lambda a, b: M.report({d: res.eq[d] for d in ds if a <= d < b}, [t for t in tr if a <= t["in"] < b])  # noqa: E731
+    else:
+        ds, cap = sorted(res.pnl), res.capital * 100
+        pn = {d: res.pnl[d] * 100 for d in ds}
+        rep = M.from_daily_pnl(pn, cap, tr)
+        cut = lambda a, b: M.from_daily_pnl({d: pn[d] for d in ds if a <= d < b}, cap, [t for t in tr if a <= t["in"] < b])  # noqa: E731
+    ix, conc = {d: i for i, d in enumerate(ds)}, [0] * len(ds)
+    for t in tr:
+        for i in range(ix[t["in"]], ix[t["out"]] + (not exit_open)):                 # 開盤賣的，賣出那天不算持有
+            conc[i] += 1
+    act = sorted(x for x in conc if x)
+    rep["conc"] = {"avg": st.mean(conc), "p90": act[int(len(act) * 0.9)], "max": max(act), "inMarket": len(act) / len(ds) * 100}
+    rep["parts"] = {}
+    for p, a, b in PARTS:
+        if sum(a <= d < b for d in ds) > 60 and any(a <= t["in"] < b for t in tr):
+            q = cut(a, b)
+            rep["parts"][p] = {"sharpe": q["sharpe"], "avg": q["trades"]["avg"], "mdd": q["mdd"], "n": q["trades"]["n"]}
+    pick = lambda xs: [{"in": t["in"], "code": t["code"], "ret": t["ret"]} for t in xs[:3]]  # noqa: E731
+    rep["best"], rep["worst"] = pick(sorted(tr, key=lambda t: -t["ret"])), pick(sorted(tr, key=lambda t: t["ret"]))
+    rep["name"], rep["slots"] = name, slots
+    if note:
+        rep["note"] = note
+    return rep
+
+
+def ovndip_report():
+    """鎖漲停打開低接（research_sw_ovndip.py 同一套；資料都在 repo）"""
+    import research_sw_ovndip as V
+    res = V.run(V.SPEC.params)
+    return bt_report(res, "鎖漲停打開低接（隔夜溢價開關打開才做，隔天開盤賣）", int(res.capital))
+
+
+def disprule_report():
+    """處置股下跌：2026-08-10 新制、只做處置起到進場前是跌的（research_disprule.py 的候選；和紙上追蹤同規則）；要 yahoo_adj（只有 Actions 有）"""
+    import research_disprule as DR
+    ev = DR.trades(flt=lambda m: m["rin"] <= 0)
+    f = lambda q: {k: q[k] for k in ("sharpe", "mdd", "n", "avg", "win")}  # noqa: E731
+    end = json.loads((DR.OUTD / "result.json").read_text(encoding="utf-8"))["asOf"]    # 截止日跟研究報告一樣，數字才對得起來；報告重跑就會跟著更新
+    done = [m for m in ev if m["reg"] == "new" and DR.G["days"][m["x"]] <= end]       # 截止日還沒賣掉的不算，跟研究報告一樣
+    rep = bt_report(DR.port(done, 5, 1.0, DR.NEW, end), "處置股下跌（新制，出關前 3 天開盤買、最後處置日收盤賣，5 檔）", 5,
+                    "只有新制 2026-08-10 起約 4 個月，不年化；條件是從 18 個變體事後挑的", exit_open=False)
+    rep["oldRule"] = f(DR.pstat([m for m in ev if m["reg"] == "old"], None, "2026-08-07"))          # 舊制（2012～2026-08-07）同條件，只當參考
+    return rep
+
+
+def earlyrev_report():
+    """營收搶跑（sx_early_rev；research_swing51_final.py 同一套，要全部股票的日線，只有 Actions 有）"""
+    import research_swing50_final as F
+    import research_swing50_lib as L
+    from research_swing51_rebuild import CANDS
+    L.load()
+    r = next(c for c in CANDS if c.id == "sx_early_rev")
+    run = F.run_of(r)
+    x = bt_report(run(r.params), "", 10)                                         # 研究主版本：當天收盤買；名單收盤後才算得出來，推播做不到，只當參考
+    rep = bt_report(run(r.params, entry="open"), "營收搶跑（截止日後第 1 個交易日晚上出名單、隔天開盤買，抱 20 天、隔天開盤賣，10 檔）", 10,
+                    "跟推播一致：隔天開盤買；研究主版本是當天收盤買（closeBuy）")
+    rep["closeBuy"] = {**{k: x[k] for k in ("sharpe", "mdd", "cagr")}, **{k: x["trades"][k] for k in ("n", "avg", "win")}}
+    return rep
 
 
 # ---------------- 股票波段（每筆固定 1 單位、逐日按收盤計損益） ----------------
@@ -883,6 +965,12 @@ def main():
         "blackbody": lambda: blackk2_report("blackbody", "股性黑K（試行，09:05 空、收盤補，每天 Z 最高 10 檔）"),
         "weakpop": lambda: blackk2_report("weakpop", "弱勢股急漲（不建議・只記錄，09:05 空、收盤補，每天 Z 最高 10 檔）"),
         "covernext": covernext_report,
+        "overnightWeak": lambda: fixed10_report("dt50_h1", "隔夜強日內弱（09:05 空、收盤補，最多 10 檔）"),
+        "hotRed": lambda: fixed10_report("dt50b_hot", "人氣王收紅（09:05 空、收盤補，最多 10 檔）"),
+        "dtSurge": lambda: fixed10_report("dt50_v1x", "當沖比暴增（09:45 前力竭才空、收盤補，最多 10 檔）"),
+        "ovndip": ovndip_report,
+        "dispDrop": disprule_report,
+        "earlyRev": earlyrev_report,
         "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中，只做藍燈散戶擁擠）"),
         "euphoria": lambda: intraday_report(euphoria_trades(), "狂歡開盤放空（09:00 開盤空、收盤補）"),
         "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),

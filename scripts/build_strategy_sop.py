@@ -24,8 +24,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import strat_score as SS  # noqa: E402
+from site_names import LIVE  # noqa: E402
 
 REG = ROOT / "data" / "research" / "registry.json"
+SCORE = ROOT / "data" / "research" / "scorecard.json"
+NOTES = ROOT / "data" / "research" / "strategy_notes.json"   # build_strategy_doc.py 產生，要先跑
 WEEKLY = ROOT / "data" / "research" / "weekly"
 LEVELS = ROOT / "data" / "research" / "strat_score_levels.json"   # 2026-12-12 第三輪因子研究：每個分數的逐筆回測（全期、扣成本）
 OUT = ROOT / "docs" / "STRATEGY_SOP.md"
@@ -47,7 +50,7 @@ COMMON = [
 TIMELINE = [
     ("前一晚 21:00", [("live_g85", "當沖預覽：85g"), ("live_gweak", "族群弱勢"), ("live_dtfade", "高當沖比"), ("live_exhaust", "力竭候選"),
                      ("live_lulock", "漲停隔日黑K"), ("dt_margincall_pre", "連跌開低掛單名單"), ("live_theme", "族群點火")]),
-    ("前一晚資料到齊", [("dt_blackbody", "股性黑K 名單前 20 檔"), ("dt_weakpop", "弱勢股急漲名單前 20 檔（不建議・只記錄）"), ("live_exdiv", "明天除息的放空名單、要回補的部位"), ("dt_covernext", "融券最後回補日隔天放空名單（0 檔也推）"), ("dt_exday", "除息日當沖空名單"), ("live_newhigh", "明天進場／到期出場")]),
+    ("前一晚資料到齊", [("dt_blackbody", "股性黑K 名單前 20 檔"), ("dt_weakpop", "弱勢股急漲名單前 20 檔（不建議・只記錄）"), ("live_exdiv", "明天除息的放空名單、要回補的部位"), ("dt_covernext", "融券最後回補日隔天放空名單（0 檔也推）"), ("dt50_h1", "隔夜強日內弱名單"), ("dt50b_a24", "人氣王收紅名單（常常 0 檔）"), ("dt50_v1", "當沖比暴增候選"), ("dt_exday", "除息日當沖空名單"), ("live_newhigh", "明天進場／到期出場")]),
     ("平日 20:50", [("momo_rotation", "動能輪動：到期賣、補股；週二週檢查")]),
     ("07:40", [("live_bottom", "底部訊號 A（美股收盤後就確定）")]),
     ("08:30", [("live_g85", "85g 正式版＋大小型股預測"), ("live_lulock", "漲停隔日黑K 名單"), ("live_exhaust", "今天要盯的力竭候選")]),
@@ -56,9 +59,9 @@ TIMELINE = [
     ("09:00", [("live_dtfade", "開盤空"), ("dt_panic", "開盤價買"), ("dt_margincall_pre", "限價單成交"),
                ("live_exdiv", "除息日開盤空"), ("dt_exday", "個股期開盤空"), ("dt_covernext", "個股期開盤空，推定案和期貨買賣價")]),
     ("09:01～09:05", [("live_lulock", "推今日標的（開高 2～5% 才空），09:01～09:05 放空"), ("live_g85", "09:01～09:05 放空"),
-                       ("dt_blackbody", "定案 10 檔，09:05 放空（紙上）"), ("dt_weakpop", "定案 10 檔，09:05 放空（紙上・不建議）")]),
+                       ("dt_blackbody", "定案 10 檔，09:05 放空（紙上）"), ("dt_weakpop", "定案 10 檔，09:05 放空（紙上・不建議）"), ("dt50_h1", "定案最多 10 檔，09:05 放空"), ("dt50b_a24", "定案，09:05 放空")]),
     ("09:20", [("live_gweak", "09:20 放空")]),
-    ("09:00～09:45", [("live_exhaust", "盤中偵測力竭，有訊號才推，下一分鐘空")]),
+    ("09:00～09:45", [("live_exhaust", "盤中偵測力竭，有訊號才推，下一分鐘空"), ("dt50_v1", "候選出現力竭才空")]),
     ("09:15", [("live_tx_trial", "09:15 位置決定 2:1 或順勢"), ("live_tx_regime", "判斷 BO／MR"), ("dt_panic", "加權比開盤低 ≥ 0.5% 全賣")]),
     ("13:20／13:40", [("live_bottom", "底部訊號 B 預告／收盤確認")]),
     ("13:25", [("live_g85", "當沖單全部回補（停損另外算）")]),
@@ -149,6 +152,36 @@ SOP = [
          ],
          why=[("進出各多付 0.1% 滑價夏普剩 0.85，各多付 0.2% 就虧", D), ("個股期可能一開盤就先跌（逆價差），這段賺不到", P),
               ("最長回撤 515 個交易日", D)]),
+    dict(id="dt50_h1", key="overnightWeak", live="dt50_H1", score=None, group="dtshort", side="空", status="上線（2026-12-27 使用者決定；只推播、記錄，不下單）", when="隔天 09:05 空 → 收盤補",
+         use="2020-06 起夏普 1.65、每筆 +0.18%、DD −22.5%；每筆很薄，滑價平均 > 0.2% 就停下來重測。",
+         steps=[
+             "前一晚選股：成交金額 > 5000 萬、收盤 ≥ 10 元的普通股裡，近 60 日平均隔夜報酬減平均日內報酬的 Z > 1，當天收紅K、沒收漲停；Z 大的優先。",
+             "隔天扣掉不能先賣後買、除權息日、開盤漲跌停、開盤不在昨收 0～+5% 的，取前 10 檔。",
+             "09:05 放空（最晚 09:07）；之前已碰到昨收 +7.5% 就不空，也不遞補。每檔本金 1/10。",
+             "停損昨收 +7.5%；沒停損就收盤回補。",
+             "完整規格：docs/research/dt50_live.md。",
+         ],
+         why=[("2024 年起夏普 0.98，比 2023 年前的 2.24 低；2025 年虧 13%", D), ("滑價 0.20% 每筆只剩 +0.08%", D), ("同樣做法的人變多", P)]),
+    dict(id="dt50b_a24", key="hotRed", live="dt50_HOT", gate="這是報告原版（不看週轉率）的判定；上線的多一個週轉率 ≥ 10%", score=None, group="dtshort", side="空", status="上線（2026-12-27 使用者決定；只推播、記錄，不下單）", when="隔天 09:05 空 → 收盤補",
+         use="2020-06 起夏普 1.58、每筆 +0.65%、DD −5.2%；機會少，2026 年到 12-18 只有 46 筆，很多天 0 檔是正常的。",
+         steps=[
+             "前一晚選股：成交值全市場前 10 名的普通股，漲 ≥ 3%、收紅K、沒收漲停、週轉率 ≥ 10%；成交值大的優先。",
+             "隔天扣掉不能先賣後買、除權息日、開盤漲跌停、開盤不在昨收 0～+5% 的。",
+             "09:05 放空（最晚 09:07）；之前已碰到昨收 +7.5% 就不空。每檔本金 1/10。",
+             "停損昨收 +7.5%；沒停損就收盤回補。",
+             "滿 30 筆轉回研究檢討。完整規格：docs/research/dt50_live.md。",
+         ],
+         why=[("週轉率 ≥ 10% 是看過 2020 年後資料才加的；2014～2019 只有 316 筆、超額 t 1.8", D), ("成交值前 10 名愈來愈多是週轉率低的大型股，機會變少", P)]),
+    dict(id="dt50_v1", key="dtSurge", live="dt50_V1X", gate="這是報告原版（09:05 直接空）的判定；上線的是等力竭才空", score=None, group="dtshort", side="空", status="上線（2026-12-27 使用者決定；只推播、記錄，不下單）", when="盤中 09:45 前力竭空 → 收盤補",
+         use="2020-06 起夏普 1.40、每筆 +0.41%、DD −12.1%；2022、2023 年虧，滑價平均 > 0.3% 就停下來重測。",
+         steps=[
+             "前一晚選候選：當沖比減自己前 20 個交易日平均 ≥ 15 個百分點，當天收紅K、沒收漲停；差距大的優先。",
+             "隔天扣掉不能先賣後買、除權息日、開盤漲跌停、開盤不在昨收 0～+5% 的，取前 10 檔當候選。",
+             "09:45 前盤中最高比開盤高 ≥ 2%、最高漲幅 +3%～+9%，之後第一根 5 分 K 收盤跌破前一根最低 → 下一分鐘放空；沒出現就不做。",
+             "停損昨收 +7.5%；沒停損就收盤回補。每檔本金 1/10。",
+             "完整規格：docs/research/dt50_live.md。",
+         ],
+         why=[("「等力竭」是看過 2020 年後資料才加的，不是樣本外證據", D), ("最長回撤 923 個交易日", D), ("滑價 0.3% 夏普剩 0.72", D)]),
     dict(id="dt_weakpop", key="weakpop", liveFirst=True, score=None, group="dtshort", side="空", status="不建議・只記錄（2026-12-25 使用者決定試行；不下單，推播交給營運）", when="隔天 09:05 空 → 收盤補",
          use="不建議，只記錄：2020-06 起 09:05 放空夏普 0.98、每筆 +0.12%、DD −63.1%、最長回撤 1,027 個交易日；多付 0.1% 滑價幾乎沒賺。",
          steps=[
@@ -242,6 +275,36 @@ SOP = [
          ],
          why=[("+8.5% 門檻是看過結果才選的，沒有另外的樣本可驗證；混合版沒有單獨跑八步驗證（原版隔天開盤買是 8 過 1 沒過）", D),
               ("2026 年一年的報酬把全期年化拉高很多", D), ("勝率不到四成，靠少數大贏家，漏買幾檔成績就會差很多", D)]),
+    dict(id="sw_ovndip", key="ovndip", live="sw_ovndip", score=None, group="swing", side="多", status="上線（2026-12-27 使用者決定；只推播、記錄，不下單）", when="盤中漲停打開低接 → 隔天開盤賣",
+         use="2020-03 起夏普 1.42、每筆 +0.71%、DD −12.5%；新資料驗證沒過，隔夜溢價開關關著時不做。",
+         steps=[
+             "先看開關：最近 20 個晚上強勢股「收盤買、隔天開盤賣」平均 > 0.33% 才做。",
+             "股票：20 日均成交 ≥ 5000 萬、昨收 ≥ 10 元、不在處置中、沒開漲停、當天碰到漲停；除權息、減資當天不做。",
+             "鎖漲停累積 ≥ 30 分鐘後第一次跌到漲停價 −2%，下一分鐘買；13:24 後不買；一天最多 10 檔，先觸發先買。",
+             "隔天開盤賣；開盤跌停就等收盤，整天跌停就再隔天開盤。不設停損。",
+             "完整規格：docs/research/sw_ovndip_live.md。",
+         ],
+         why=[("沒看過的 92 筆每筆只有 +0.30%、t 0.9", D), ("2021 和 2026 兩年占損益 69%", D), ("人工看盤來不及，實際買價會比回測差", P)]),
+    dict(id="sw_disprule", key="dispDrop", live="sw_disprule", gate="這是報告原版（不分漲跌）的判定；上線的只做處置中下跌的", score=None, group="swing", side="多", status="上線（2026-12-27 使用者決定；只推播、記錄，不下單）", when="出關前 3 天開盤買 → 最後處置日收盤賣",
+         use="新制後約 4 個月、71 筆：夏普 2.77、每筆 +2.49%、DD −17.6%；資料太少，先看新紀錄。",
+         steps=[
+             "每天收盤後找再過 3 個交易日就是最後處置日的普通股（2026-08-10 新制、約 2 分鐘撮合）。",
+             "留下收盤不高於處置前一天、20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元、沒公布會接著再處置的；成交大的優先，最多 5 檔。",
+             "隔天開盤買（要預收款券）；開盤漲停買不到就放棄。每檔本金 1/5。",
+             "最後處置日收盤賣；跌停賣不掉就順延到不跌停那天收盤。不設停損。",
+             "完整規則：docs/research/sw_disprule.md。",
+         ],
+         why=[("條件是從 18 個變體事後挑的；拿掉最好 5 筆，超額 t 剩 1.6", D), ("跌停賣不掉：89 筆事件有 5 筆順延", D), ("處置縮成 5 天，賣壓可能還沒出完", P)]),
+    dict(id="sx_early_rev", key="earlyRev", live="sx_early_rev", gate="這是研究主版本（當天收盤買）的判定；推播是隔天開盤買", score=None, group="swing", side="多", status="上線（2026-12-27 使用者決定；只推播、記錄，不下單；第一份名單預計 2027-01-12）", when="營收截止日後第 1 個交易日晚上出名單、隔天開盤買 → 抱 20 天、隔天開盤賣",
+         use="隔天開盤買（推播版）2014-05 起夏普 1.13、每筆 +2.67%、DD −28.0%、年化 +25.8%；當天收盤買夏普 1.28，但名單收盤後才算得出來，推播做不到。",
+         steps=[
+             "每月營收截止日後第 1 個交易日選股：前 6 天漲幅前 30%、營收驚喜前 30%、現金獲利和益本比都不在後 1/3。",
+             "20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元；分數高的優先，最多 10 檔，每檔本金 1/10。",
+             "當晚推名單，隔天開盤買；開盤漲停買不到就不做。",
+             "最後一次出訊號後抱 20 個交易日，隔天開盤賣（跌停順延）。不設停損。",
+             "完整規格：docs/research/swing2_live.md。",
+         ],
+         why=[("2008～2011 年少一個條件的版本超額 −2.7%", D), ("最好 5% 的交易占總獲利 68%，漏買幾檔成績就差很多", D), ("只有現在還掛牌的股票，絕對報酬偏高", D)]),
     dict(id="sw_nh_lowdt", key=None, score=None, group="swing", side="多", status="小量試行（2026-12-17 使用者同意；推播交給營運，還沒推）", when="隔天開盤買 → 第 21 天開盤賣",
          use="小量試行：2026-12-23 起改第 21 天開盤賣，夏普 1.08、年化 +19.2%、DD −31.7%、每筆 +3.02%（含 −12% 停損；原本收盤賣 0.96、+17.0%、−33.3%）；規則是現象掃描 654 格挑出來的，樣本外不乾淨，試行紀錄才是真正的樣本外。",
          steps=[
@@ -466,6 +529,23 @@ def live_first(rows: list) -> list:
     return rows[i[1]:] + keep + [(f"開盤價口徑（參考）・{k}", v) for k, v in rows[:i[1]] if not k.startswith("預計使用資金")]
 
 
+def live_info(x: dict, info: dict) -> dict:
+    """2026-12-27 上線的 6 個：報告寫的常是原版規則，上線的是加了條件的版本 → 名稱照網站，數值和優化點照策略總表"""
+    v, t = json.loads(SCORE.read_text(encoding="utf-8"))[x["key"]], json.loads(NOTES.read_text(encoding="utf-8"))[x["key"]]
+    tr, day = v["trades"], (v.get("perDay") or v["conc"])
+    fix = lambda s: s.replace("-", "−")  # noqa: E731
+    ann = f"{v['perYearPct']:+.1f}%" if v.get("perYearPct") is not None else f"不到 1 年，不年化（期間 {v['total']:+.0f}%）"
+    rows = [("夏普（年化 √245）", f"{v['sharpe']:.2f}"),
+            ("平均損益率（每筆，扣成本）／勝率", fix(f"{tr['avg']:+.2f}%（中位 {tr['med']:+.2f}%）／{tr['win']:.0f}%")),
+            ("最大回撤／最長回撤", fix(f"{v['mdd']:.1f}%") + f"（{v['mddAt']}）／{v['mddDays']} 個交易日"),
+            ("預計使用資金", f"本金分 {v['slots']} 份、每檔 1 份；平均{'每天' if v.get('perDay') else '同時'} {day['avg']:.1f} 檔、最多 {day['max']} 檔"),
+            ("預計持倉天數", "當天" if x["group"] == "dtshort" else f"平均 {tr['holdAvg']:.1f}、中位 {tr['holdMed']:.0f}、最長 {tr['holdMax']} 個交易日"),
+            ("停損機制", t["stop"]), ("年化報酬" + ("（複利）" if v.get("compound") else "（佔本金，不複利）"), fix(ann)),
+            ("筆數", f"{tr['n']:,} 筆（{v['from']}～{v['to']}）"),
+            ("逐年報酬", "、".join(fix(f"{y} {q:+.0f}%") for y, q in v["yearly"].items()))]
+    return {**info, "name": LIVE[x["live"]][0], "rows": rows, "opts": t["opts"], "frame": [t["frame"]], "gate": x.get("gate") or info["gate"]}
+
+
 def brief(val: str) -> str:
     """總表用：去掉括號裡的中位數／日期"""
     return re.sub(r"（[^）]*）", "", val).strip()
@@ -551,6 +631,8 @@ def build() -> dict:
         info = doc_info(e["id"], reg)
         if e.get("liveFirst"):
             info["rows"] = live_first(info["rows"])
+        if e.get("live"):
+            info = live_info(e, info)
         rules, tht, bt = score_lines(e.get("score"))
         w = wk.get(e.get("key") or "", ("", ""))
         items.append({**e, **info, "rules": rules, "threshold": tht, "scorebt": bt, "levels": level_rows(e.get("score")), "wk": w, "why": e.get("why") or []})
@@ -565,7 +647,7 @@ def md(B: dict) -> str:
          f"週復盤讀 data/research/weekly（{B['wkRange'] or '不知道'}）。操作步驟是手寫的，規則改了要一起改。", ""]
     n_live = sum(1 for x in it if x["group"] != "research")
     L += [f"**結論**：上線或試行推播中 {n_live} 個、研究完成還沒上線 {sum(1 for x in it if x['group'] == 'research')} 個、"
-          f"暫停／取消 {len(PAUSED)} 個、不建議 {len(REJECTED)} 個。可用且推播中的主力是當沖空 5 個＋除權息黑K；除息日個股期當沖空、恐慌開盤、連跌開低在試行；"
+          f"暫停／取消 {len(PAUSED)} 個、不建議 {len(REJECTED)} 個。可用且推播中的主力是當沖空 5 個＋除權息黑K；2026-12-27 新上線 7 個（只推播、記錄，不下單）；除息日個股期當沖空、恐慌開盤、連跌開低在試行；"
           "台指期以試行規則為主、夜盤降部位；動能輪動在紙上試行。", ""]
     L += ["## 共同規則", ""] + [f"{i}. {x}" for i, x in enumerate(COMMON, 1)] + [""]
     L += ["## 總表", "", "| 策略 | 方向 | 狀態 | 判定 | 進出場 | 夏普 | 每筆／勝率 | 最大回撤 | 年化 | 分數門檻 |", "|---|---|---|---|---|---|---|---|---|---|"]
