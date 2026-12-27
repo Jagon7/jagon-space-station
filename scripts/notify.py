@@ -779,7 +779,13 @@ def strategy_alert(dry: bool, force: bool = False) -> int:
 TURNOVER_STATE = ROOT / "data" / "notify" / "turnover-alerted.json"
 
 
+DROPPED_DT = {"dtFade"}   # 2026-12-27 使用者「取消高當沖比反轉」：晚上預覽、08:30 名單、09:01 定案、停損、當沖復盤都不推；daytrade_lab 紀錄照留
+
+
 def turnover_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
+    if "dtFade" in DROPPED_DT and not force:
+        print("高當沖比反轉已取消（使用者 2026-12-27），不推")
+        return 0
     tv = load("turnover.json", {}) or {}
     asof, nxt = tv.get("asof"), tv.get("next")
     day = last_trading_day()
@@ -1463,7 +1469,7 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
         diff = _dt_eve_diff(draft.get("sig") or {}, new)
         if not diff:
             m = Msg("【明日預覽・定案】當沖名單沒有變動", f"{today[5:].replace('-', '/')}・依 {last[5:].replace('-', '/')} 收盤", accent="#D97706")
-            m.line(f"當沖量資料到了（已剔除暫停先賣後買）：名單跟 {draft.get('at', '')} 初版相同；高當沖比 {len(new.get('dtFade') or [])} 檔、散戶擁擠力竭 {len(new.get('exhaust') or [])} 檔", color=INK)
+            m.line(f"當沖量資料到了（已剔除暫停先賣後買）：名單跟 {draft.get('at', '')} 初版相同；散戶擁擠力竭 {len(new.get('exhaust') or [])} 檔", color=INK)
             print(m.text())
             if not dry:
                 send_telegram(m)
@@ -1510,7 +1516,7 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
             print(f"連跌開低名單推播失敗：{e}")
     # 發送順序＝strat_ev.json 的 order.daytrade（2026-12-17 起）：連跌開低、85g 那則（漲停隔日黑K／力竭／空族群弱勢／85g）、高當沖比；族群點火是波段，放最後
     sends = {"mcpre": _mcpre, "g85": lambda: g85_alert(dry, eve=True), "dtFade": lambda: turnover_alert(dry, eve=True)}
-    if EVE_STAGE == "draft":
+    if EVE_STAGE == "draft" or "dtFade" in DROPPED_DT:
         sends.pop("dtFade")   # 高當沖比要等當沖量，定案版才發
     grp = {"mcpre": ["mcpre"], "g85": ["luLock", "exhaust", "gWeak", "g85"], "dtFade": ["dtFade"]}   # 一則訊息裡最前面的策略決定這則的位置
     o = _dt_order()
@@ -1871,8 +1877,8 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     o = _dt_order()
     summ.sort(key=lambda x: o.index(x[0]) if x[0] in o else len(o))
     block = [("section", "今日總覽", ""), *[("kv", a_, f"{b_}・{c_}", INK) for _k, a_, b_, c_ in summ],
-             ("line", "停損一律昨收 +7.5%；高當沖比開高走低另一則；順序＝各策略整體預期每筆高→低", FLAT, False)]
-    if eve and EVE_STAGE == "draft":
+             ("line", "停損一律昨收 +7.5%；順序＝各策略整體預期每筆高→低", FLAT, False)]
+    if eve and EVE_STAGE == "draft" and "dtFade" not in DROPPED_DT:
         summ.append(("dtFade", "高當沖比開高走低", "等當沖量", "定案版另一則"))
         summ.sort(key=lambda x: o.index(x[0]) if x[0] in o else len(o))
     if eve and EVE_ONLY:   # 補發：只留指定策略的段落
@@ -3660,7 +3666,7 @@ def daytrade_review_alert(dry: bool, force: bool = False) -> int:
     tot = []
     for k in ("g85", "dtFade", "gWeak", "luLock"):
         rows = res.get(k)
-        if rows is None:
+        if rows is None or k in DROPPED_DT:
             continue
         trig = [r for r in rows if r.get("trig")]
         avg = sum(r["net"] for r in trig) / len(trig) if trig else None
