@@ -17,6 +17,7 @@ type Row = {
   history: { date: string; from: Record<string, number>; to: Record<string, number>; reason: string }[];
   sop: { base?: Sum; stopDetail?: { n: number; avgStopped: number | null; avgOther: number }; tests?: Record<string, Record<string, string>>;
     journal?: { n?: number; from?: string; to?: string; journal?: number; backtest?: number; both?: number; avgJournal?: number; avgBacktest?: number | null; diff03?: number; note?: string } } | null;
+  annText?: string; annNote?: string; note?: string; ref?: string[];
   live: Record<string, { n: number; avg: number | null; win: number | null; sum: number | null }> | null;
   trades: { date: string; code: string; name: string; gap: number | null; net: number | null; status: string; sim: boolean }[];
 };
@@ -57,6 +58,7 @@ function Detail({ r }: { r: Row }) {
         </div>
         {r.alert && <div className="mb-2 rounded-md border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-1.5 text-xs text-[#fbbf24]">⚠ {r.alert}{r.status ? <span className="text-[#c9a227]">・目前：{r.status}</span> : null}</div>}
         <p className="text-sm text-slate-200 leading-relaxed"><b>結論：</b>{r.conclusion}</p>
+        {(r.note || r.ref) && <ul className="mt-2 space-y-0.5 text-xs text-[#8b97ab]">{r.note && <li>⚠ {r.note}</li>}{(r.ref ?? []).map((x) => <li key={x}>・{x}</li>)}</ul>}
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
@@ -64,7 +66,7 @@ function Detail({ r }: { r: Row }) {
         <Metric label={tx ? "每天平均（佔保證金）" : "每筆平均（扣成本）"} value={<span className={tone(r.avg)}>{pct(r.avg)}</span>} sub={r.med != null ? `中位 ${pct(r.med)}` : undefined} />
         <Metric label="勝率／賺賠比" value={`${r.win ?? "—"}%／${r.payoff?.toFixed(2) ?? "—"}`} sub={r.lossStreak != null ? `最多連虧 ${r.lossStreak} 筆` : undefined} />
         <Metric label={`最大回撤（佔${r.unit}）`} value={<span className="text-[#22c55e]">{r.mdd?.toFixed(1)}%</span>} sub={`${r.mddAt ?? ""}・最長 ${r.mddDays ?? "—"} 交易日`} />
-        <Metric label={`每年報酬（佔${r.unit}）`} value={<span className={tone(r.perYearPct)}>{pct(r.perYearPct, 1)}</span>} sub={`每年 ${r.perYear ?? "—"} 筆`} />
+        <Metric label={`每年報酬（佔${r.unit}${r.annNote ? `，${r.annNote}` : ""}）`} value={r.perYearPct == null && r.annText ? <span className="text-sm text-slate-300">{r.annText}</span> : <span className={tone(r.perYearPct)}>{pct(r.perYearPct, 1)}</span>} sub={`每年 ${r.perYear ?? "—"} 筆`} />
         <Metric label="預計資金／持倉" value={tx ? "1 口" : `${r.capUnits ?? "—"} 單位`} sub={tx ? r.hold : `${r.hold}・平均 ${r.concAvg ?? "—"}、最多 ${r.concMax ?? "—"} 筆・${r.activePct ?? "—"}% 天有${r.kind === "dt" ? "訊號" : "持倉"}`} />
       </div>
 
@@ -176,7 +178,7 @@ export default function ScorecardDashboard() {
               <td className={`px-3 py-2 font-mono ${tone(r.avg)}`}>{pct(r.avg)}{r.kind === "tx" && <span className="text-[10px] text-[#7c8aa0]">保證金</span>}</td>
               <td className="px-3 py-2 font-mono">{r.win ?? "—"}%</td>
               <td className="px-3 py-2 font-mono text-[#22c55e]">{r.mdd?.toFixed(1)}%</td>
-              <td className={`px-3 py-2 font-mono ${tone(r.perYearPct)}`}>{pct(r.perYearPct, 1)}</td>
+              <td className={`px-3 py-2 font-mono ${tone(r.perYearPct)}`}>{r.perYearPct == null && r.annText ? <span className="font-sans text-[10px] text-slate-300">{r.annText}</span> : pct(r.perYearPct, 1)}{r.annNote && <span className="ml-1 font-sans text-[10px] text-[#7c8aa0]">{r.annNote}</span>}</td>
               <td className="px-3 py-2 font-mono">{r.perYear ?? "—"}</td>
               <td className="px-3 py-2">{r.hold}</td>
               <td className="px-3 py-2 font-mono">{r.kind === "tx" ? "1 口" : `${r.capUnits ?? "—"} 單位`}</td>
