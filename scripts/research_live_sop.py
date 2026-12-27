@@ -135,7 +135,7 @@ def _legs(name: str) -> tuple[list[dict], list[str] | None]:
             legs.append({"code": t["code"], "side": -1, "cost": c, "lead": 0, "raw": raw})
     elif name == "newHigh":
         legs = [{"code": t["code"], "side": 1, "cost": 0.47, "lead": 1,
-                 "raw": t["path"][:-1] + [(t["path"][-1][0], t["path"][-1][1] + 0.47)]} for t in SC.newhigh_trades()]
+                 "raw": t["path"][:-1] + [(t["path"][-1][0], t["path"][-1][1] + 0.47)]} for t in SC.newhigh_trades(slots=10)]
     elif name == "theme":
         legs = []
         for t in SC.theme_trades():

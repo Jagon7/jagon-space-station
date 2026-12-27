@@ -392,7 +392,7 @@ THEME_RULES = [
 THEME_CASES = {"8046", "3189", "3037"}   # 使用者的實例：IC 載板 2025-08-27 點火（南電、景碩、欣興）
 
 
-def theme(verbose=True):
+def theme(verbose=True, rules=None, slots=None):
     import research_scorecard as SC
     from research_scorecard import DATA
     COST = 0.47
@@ -412,7 +412,7 @@ def theme(verbose=True):
     grp = {"現行（族群等權，總表口徑）": slim(SC.swing_report(base, "族群點火現行"))}
     if verbose:
         show("現行（族群等權，總表口徑）", grp["現行（族群等權，總表口徑）"])
-    for name, r in THEME_RULES:
+    for name, r in (rules or THEME_RULES):
         legs, cases = [], []
         for t in base:
             e_day = t["path"][0][0]
@@ -451,6 +451,8 @@ def theme(verbose=True):
                             break
                 if c in THEME_CASES and t["sig"] >= "2025-08-01":
                     cases += chain
+        if slots:   # 點火先後、同一次點火照 60 天漲幅（挑檔順序）
+            legs = SC.cap_slots(legs, slots)
         rep = SC.swing_report(legs, name)
         res[name] = slim(rep)
         res[name]["cases"] = cases
@@ -684,6 +686,23 @@ def batch_lowdt(verbose=True, stop=0.12):
     return res
 
 
+# ───────── 格子上限（2026-12-27 使用者決定波段改最多 10 格） ─────────
+def slots(verbose=True):
+    import research_scorecard as SC
+    res = {"新高法：不限格（舊）": slim(SC.swing_report(SC.newhigh_trades(), "不限"))}
+    for n in (5, 10, 15):
+        res[f"新高法：最多 {n} 格"] = slim(SC.swing_report(SC.newhigh_trades(slots=n), f"{n} 格"))
+    th = theme(verbose=False, rules=THEME_RULES[:1])
+    res["族群點火：族群等權（現行總表）"] = th["現行（族群等權，總表口徑）"]
+    res["族群點火：每檔分開、不限格"] = th["現行（每檔固定 120 天）"]
+    th10 = theme(verbose=False, rules=THEME_RULES[:1], slots=10)
+    res["族群點火：每檔分開、最多 10 格"] = th10["現行（每檔固定 120 天）"]
+    if verbose:
+        for k, m in res.items():
+            show(k, m)
+    return res
+
+
 def main():
     want = sys.argv[1] if len(sys.argv) > 1 else "all"
     out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
@@ -713,6 +732,10 @@ def main():
         OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         r = batch_lowdt()
         out.setdefault("sw_nh_lowdt", {}).update(r)
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want == "slots":
+        print("== 格子上限 ==")
+        out["slots"] = slots()
         OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     if want == "theme":
         print("== live_theme 出場 ==")
@@ -757,7 +780,7 @@ def write_md(out):
          "> 程式：`scripts/research_exit_opt.py`；結果：`data/research/exit_opt.json`。收盤判斷、隔天開盤賣；成本 0.47%（波段）。",
          "> live_newhigh 用總表同一套逐筆口徑（swing_report，本金＝同時持有第 90 百分位筆數）；sw_nh_lowdt 用 10 格複利（sw_sim 口徑、停損 −12%）。", ""] + CONCLUSION
     for sid, title in (("live_newhigh", "創新高動能"), ("sw_nh_lowdt", "大型低當沖比創 60 日新高"),
-                       ("newhigh_entry", "創新高動能｜進場方式"), ("newhigh_roll", "創新高動能｜續抱"), ("newhigh_batch", "創新高動能｜整批換股"), ("live_theme", "族群點火｜出場")):
+                       ("newhigh_entry", "創新高動能｜進場方式"), ("newhigh_roll", "創新高動能｜續抱"), ("newhigh_batch", "創新高動能｜整批換股"), ("live_theme", "族群點火｜出場"), ("slots", "格子上限")):
         res = out.get(sid)
         if not res:
             continue
