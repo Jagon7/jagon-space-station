@@ -51,6 +51,7 @@ const navItems: NavItem[] = [
       { label: "恐慌開盤／連跌開低", href: "/panic-rebound" },
       { label: "股性黑K（試行）", href: "/blackbody" },
       { label: "弱勢股急漲（不建議・只記錄）", href: "/weakpop" },
+      { label: "融券最後回補日隔天放空", href: "/covernext" },
       { label: "台指期當沖", href: "/tx-daytrade" },
     ],
   },
