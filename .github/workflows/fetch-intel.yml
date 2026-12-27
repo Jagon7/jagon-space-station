@@ -70,6 +70,27 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      # 2026-12-27 補舊排程任務的缺口：商品大幅異動每次都檢查（約每 2～3 小時，同一資料日只發一次）；早鳥雷達 AI 評級 07:00 後一天一次
+      - name: Commodity big-move alert (每次執行都檢查 → Telegram)
+        continue-on-error: true
+        run: TZ=Asia/Taipei python3 scripts/notify.py --commodity-alert
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Early-bird radar AI rating (早鳥雷達 AI 分層評級 → Telegram／Notion，每天一次)
+        continue-on-error: true
+        run: |
+          h=$(TZ=Asia/Taipei date +%H)
+          if [ "$h" -ge 7 ] && [ "$h" -le 11 ]; then
+            pip install -q anthropic && TZ=Asia/Taipei python3 -u scripts/radar_ai.py
+          else echo "不是 07～11 點，略過"; fi
+        env:
+          JSS_DATA_DIR: ./data
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_PAGE_ID: ${{ secrets.NOTION_PAGE_ID }}
       - name: Alert (new reports)
         continue-on-error: true
         run: TZ=Asia/Taipei python3 scripts/notify.py --intel-alert
