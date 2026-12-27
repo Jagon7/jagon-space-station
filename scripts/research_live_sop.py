@@ -135,7 +135,7 @@ def _legs(name: str) -> tuple[list[dict], list[str] | None]:
             legs.append({"code": t["code"], "side": -1, "cost": c, "lead": 0, "raw": raw})
     elif name == "newHigh":
         legs = [{"code": t["code"], "side": 1, "cost": 0.47, "lead": 1,
-                 "raw": t["path"][:-1] + [(t["path"][-1][0], t["path"][-1][1] + 0.47)]} for t in SC.newhigh_trades()]
+                 "raw": t["path"][:-1] + [(t["path"][-1][0], t["path"][-1][1] + 0.47)]} for t in SC.newhigh_trades(slots=10)]
     elif name == "theme":
         legs = []
         for t in SC.theme_trades():
@@ -367,10 +367,10 @@ JOBS = {
                    oos_clean=False), sw_run("exdiv"), False),
     "newHigh": (Spec(id="live_newhigh", name="創新高動能（波段 11 天）", kind="swing", hypothesis="放量突破一年新高的族群龍頭，回測不破前高＝籌碼換手完成，續漲",
                      universe="族群龍頭、加權 > 60 日線", entry="放量長紅突破一年新高，1～3 天內收黑或十字星、守住前高、在 5 日線上（13:15 判斷）→ 當天收盤買",
-                     exit="訊號日 +12 個交易日開盤賣（hold 比 12 短的變體在當天收盤賣）", stop="不設停損", sizing="每筆 1 單位", execution="13:15 判斷、當天收盤成交，開盤賣出",
+                     exit="訊號日 +12 個交易日開盤賣（hold 比 12 短的變體在當天收盤賣）", stop="不設停損", sizing="最多同時 10 檔、每檔 1 單位（2026-12-27 使用者決定）；同一天超過空格照分數（20 日、5 日漲幅）排", execution="13:15 判斷、當天收盤成交，開盤賣出",
                      data=["data/research/yahoo_adj", "data/fund/revenue（營收加速濾網）"], start="2012-01-01", is_end="2019-12-31",
-                     params={"hold": 12}, grid={"hold": [5, 8, 12]}, cost="stock_swing", capital_note="每筆 1 單位，本金＝同時持有 p90 × 1 單位",
-                     live="上線（scan_new_high 推播）", script="scripts/research_live_sop.py", oos_clean=False), sw_run("newHigh"), False),
+                     params={"hold": 12}, grid={"hold": [5, 8, 12]}, cost="stock_swing", capital_note="每筆 1 單位、最多 10 檔，本金＝同時持有 p90（10）× 1 單位",
+                     live="上線（2026-12-23 使用者改買賣時點：13:15 判斷當天收盤買、到期隔天開盤賣；2026-12-27 使用者決定最多同時 10 檔，有空格才補；推播交給營運）", script="scripts/research_live_sop.py", oos_clean=False), sw_run("newHigh"), False),
     "theme": (Spec(id="live_theme", name="族群點火（波段 120 天）", kind="swing", hypothesis="族群相對強度第一次創一年新高＝資金開始輪動進來，趨勢會延續幾個月",
                    universe="一檔一個主要業務的族群（config/main_business.json，用現在的成分股，有偏差）", entry="族群 RS 第一次創 250 日新高且量比 ≥ 1.5 或站上 MA50 成員 ≥ 80% → 隔天收盤買最強 3 檔等權",
                    exit="抱滿 120 個交易日、第 121 天開盤賣（hold 比 120 短的變體在當天收盤賣）", stop="不設停損", sizing="每個族群 1 單位", execution="訊號隔天收盤成交，開盤賣出",

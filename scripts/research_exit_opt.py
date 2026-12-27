@@ -392,7 +392,7 @@ THEME_RULES = [
 THEME_CASES = {"8046", "3189", "3037"}   # 使用者的實例：IC 載板 2025-08-27 點火（南電、景碩、欣興）
 
 
-def theme(verbose=True):
+def theme(verbose=True, rules=None, slots=None):
     import research_scorecard as SC
     from research_scorecard import DATA
     COST = 0.47
@@ -412,7 +412,7 @@ def theme(verbose=True):
     grp = {"現行（族群等權，總表口徑）": slim(SC.swing_report(base, "族群點火現行"))}
     if verbose:
         show("現行（族群等權，總表口徑）", grp["現行（族群等權，總表口徑）"])
-    for name, r in THEME_RULES:
+    for name, r in (rules or THEME_RULES):
         legs, cases = [], []
         for t in base:
             e_day = t["path"][0][0]
@@ -451,6 +451,8 @@ def theme(verbose=True):
                             break
                 if c in THEME_CASES and t["sig"] >= "2025-08-01":
                     cases += chain
+        if slots:   # 點火先後、同一次點火照 60 天漲幅（挑檔順序）
+            legs = SC.cap_slots(legs, slots)
         rep = SC.swing_report(legs, name)
         res[name] = slim(rep)
         res[name]["cases"] = cases
@@ -684,6 +686,23 @@ def batch_lowdt(verbose=True, stop=0.12):
     return res
 
 
+# ───────── 格子上限（2026-12-27 使用者決定波段改最多 10 格） ─────────
+def slots(verbose=True):
+    import research_scorecard as SC
+    res = {"新高法：不限格（舊）": slim(SC.swing_report(SC.newhigh_trades(), "不限"))}
+    for n in (5, 10, 15):
+        res[f"新高法：最多 {n} 格"] = slim(SC.swing_report(SC.newhigh_trades(slots=n), f"{n} 格"))
+    th = theme(verbose=False, rules=THEME_RULES[:1])
+    res["族群點火：族群等權（現行總表）"] = th["現行（族群等權，總表口徑）"]
+    res["族群點火：每檔分開、不限格"] = th["現行（每檔固定 120 天）"]
+    th10 = theme(verbose=False, rules=THEME_RULES[:1], slots=10)
+    res["族群點火：每檔分開、最多 10 格"] = th10["現行（每檔固定 120 天）"]
+    if verbose:
+        for k, m in res.items():
+            show(k, m)
+    return res
+
+
 def main():
     want = sys.argv[1] if len(sys.argv) > 1 else "all"
     out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
@@ -713,6 +732,10 @@ def main():
         OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         r = batch_lowdt()
         out.setdefault("sw_nh_lowdt", {}).update(r)
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want == "slots":
+        print("== 格子上限 ==")
+        out["slots"] = slots()
         OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     if want == "theme":
         print("== live_theme 出場 ==")
@@ -749,6 +772,9 @@ CONCLUSION = [
     "原因（有數據支持）：這兩個是事件型訊號，每天的名單通常只有 0～2 檔，到期那天的名單幾乎是空的，整批換股會讓大部分資金閒置；整批換股適合「每天都有完整排名」的策略（例如動能輪動前 N 名）。",
     "- 舊做法的續抱（持有中又出訊號就延長、到期還是候選就續抱）也沒有改善：live_newhigh 夏普 1.24 → 1.24；sw_nh_lowdt 0.95 → 0.89～0.93。",
     "- **資金有限時建議用「最多 N 格、有空格就補」**：live_newhigh 10 格夏普 1.27（≤2019 1.09／2020+ 1.45）、5 格 1.03（年化 +23.9%、使用率 52.6%）。",
+    "- **格子上限（2026-12-27 使用者決定波段改最多 10 格）**：live_newhigh 最多 10 格夏普 1.31、每筆 +2.86%、1,241 筆、DD −29.8%（不限格 1.24、+2.76%、1,410 筆、−25.7%）；"
+    "5 格 1.06、15 格 1.29。三段 1.10／1.29／1.63 都不比不限格差 → 已改成 10 格。"
+    "族群點火每檔分開算、最多 10 格只有 0.54（不限格 1.09）：一次抱 120 天，10 格很快被占滿、擋掉後面的點火 → 族群點火不改。",
     "- 使用者舉的金居 8358 2025-07-22、合晶 6182 2026-07-13 兩筆不在目前 live_newhigh 回測的交易裡，原因不知道。", ""]
 
 
@@ -757,7 +783,7 @@ def write_md(out):
          "> 程式：`scripts/research_exit_opt.py`；結果：`data/research/exit_opt.json`。收盤判斷、隔天開盤賣；成本 0.47%（波段）。",
          "> live_newhigh 用總表同一套逐筆口徑（swing_report，本金＝同時持有第 90 百分位筆數）；sw_nh_lowdt 用 10 格複利（sw_sim 口徑、停損 −12%）。", ""] + CONCLUSION
     for sid, title in (("live_newhigh", "創新高動能"), ("sw_nh_lowdt", "大型低當沖比創 60 日新高"),
-                       ("newhigh_entry", "創新高動能｜進場方式"), ("newhigh_roll", "創新高動能｜續抱"), ("newhigh_batch", "創新高動能｜整批換股"), ("live_theme", "族群點火｜出場")):
+                       ("newhigh_entry", "創新高動能｜進場方式"), ("newhigh_roll", "創新高動能｜續抱"), ("newhigh_batch", "創新高動能｜整批換股"), ("live_theme", "族群點火｜出場"), ("slots", "格子上限")):
         res = out.get(sid)
         if not res:
             continue
