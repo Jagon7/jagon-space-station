@@ -3150,15 +3150,21 @@ def new_high_alert(dry: bool, force: bool = False) -> int:
     SS, ctx = _scorer(tmr)
     sig, _ = _rank(SS, ctx, "newHigh", sig)       # 只排序（中間分數樣本內外不一致，不設門檻）
     watch, _ = _rank(SS, ctx, "newHigh", watch)
+    import newhigh_intraday as NHI   # 最多同時 10 檔（2026-12-27 使用者決定）
+    n_tmr = len(hold) + len(sig)      # 明天 13:15 時還持有的（明天開盤賣的已扣掉）
+    free_tmr = max(0, NHI.SLOTS - n_tmr)
+    m.line(f"名額：明天 13:15 持有 {n_tmr} 檔（上限 {NHI.SLOTS}；明天開盤賣 {len(due)} 檔已扣掉）→ 空格 {free_tmr} 檔"
+           + ("，等買點的明天不買" if free_tmr == 0 and watch else f"，等買點超過空格照分數取前 {free_tmr} 檔" if watch and len(watch) > free_tmr else ""),
+           bold=free_tmr == 0)
     if sig:
         m.section("今天 13:15 符合、收盤已買（紙上）", f"{len(sig)} 檔")
         for r in sig:
             m.plan(r["name"], r["code"], "多（已買）", f"{md(r['buy'])} 收盤集合競價", f"收盤 {r['buyClose']:g}", f"{md(r['sell'])} 09:00 開盤（訊號日 +12 個交易日）", "開盤市價",
-                   "不設停損（回測不設；同時最多 3 檔）", score=_sc(r), star=r["code"] in wl, color="#10B981",
+                   "不設停損（回測不設；同時最多 10 檔）", score=_sc(r), star=r["code"] in wl, color="#10B981",
                    why=_join(f"{md(r['date'])} 突破 +{r['chg']}%・量 {r['volX']} 倍", r.get("sector") or "",
                              f"營收加速 {r['accel']:+.0f}" if r.get("accel") is not None else "沒有營收資料", _scwhy(r)))
     if watch:
-        m.section("突破龍頭、等買點（明天 13:15 判斷，符合會再推）", f"{len(watch)} 檔")
+        m.section("突破龍頭、等買點（明天 13:15 判斷，符合會再推）", f"{len(watch)} 檔" + ("・已滿 10 檔，明天不買" if free_tmr == 0 else ""))
         for r in watch:
             m.plan(r["name"], r["code"], "多（觀察）", f"{md(tmr)} 13:25～13:30 收盤集合競價（13:15 符合才買）",
                    f"漲停價（條件：13:15 現價 ≥ {r['prior']:g} 前高、> {r.get('avg4', r['needAbove']):g} 4 日均、≤ 開盤 × 1.003、沒漲停）",
@@ -3177,7 +3183,7 @@ def new_high_alert(dry: bool, force: bool = False) -> int:
             m.kv(f"{r['name']} {r['code']}", f"{md(r['buy'])} 買・第 {r['day']} 天・{r['ret']:+.1f}%・{md(r['sell'])} 開盤賣")
     m.note("規則：成交額前 50、創一年新高、站上 120 日線、放量長紅（漲 ≥ 4%、量 ≥ 2 倍）、同產業龍頭、加權指數在 60 日線上、營收沒有明顯減速；"
            "突破後 1～3 天 13:15 現價收黑／十字（≤ 開盤 × 1.003）、守住前高、站上 5 日線、沒漲停 → 收盤集合競價買；訊號日 +12 個交易日 09:00 開盤賣。"
-           "回測 2020-03 起（真實 1 分 K）672 筆：夏普 1.32、年化 +28.4%、DD −25.0%、每筆 +3.21%；約 12% 收盤後不符合也照買。同時最多 3 檔。")
+           "回測 2020-03 起（真實 1 分 K）672 筆：夏普 1.32、年化 +28.4%、DD −25.0%、每筆 +3.21%；約 12% 收盤後不符合也照買。最多同時 10 檔（2026-12-27 起）：滿了不買，有檔開盤賣出那天收盤就能補；同一天超過空格照分數（20 日、5 日漲幅大的優先）。")
     print(m.text())
     if dry:
         return 0
