@@ -1,0 +1,215 @@
+{
+ "updatedAt": "2026-12-27T17:41+08:00",
+ "events": {
+  "ces": {
+   "state": "ok",
+   "start": "2027-01-06",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "jpm": {
+   "state": "ok",
+   "start": "2027-01-11",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "semikorea": {
+   "state": "ok",
+   "start": "2027-02-17",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "mwc": {
+   "state": "unknown",
+   "start": "2027-03-01",
+   "at": null,
+   "http": "HTTP 403"
+  },
+  "satellite": {
+   "state": "ok",
+   "start": "2027-03-08",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "ofc": {
+   "state": "ok",
+   "start": "2027-03-09",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "gtc": {
+   "state": "ok",
+   "start": "2027-03-15",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "tairex": {
+   "state": "ok",
+   "start": "2027-03-18",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "semichina": {
+   "state": "unknown",
+   "start": "2027-03-24",
+   "at": null,
+   "http": "HTTP 403"
+  },
+  "semiwest": {
+   "state": "unknown",
+   "start": "2027-03-30",
+   "at": null,
+   "http": "HTTP 403"
+  },
+  "aacr": {
+   "state": "ok",
+   "start": "2027-04-02",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "hannover": {
+   "state": "ok",
+   "start": "2027-04-05",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "space": {
+   "state": "ok",
+   "start": "2027-04-12",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "cybersec": {
+   "state": "ok",
+   "start": "2027-05-04",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "pcim": {
+   "state": "ok",
+   "start": "2027-05-11",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "xpo": {
+   "state": "ok",
+   "start": "2027-05-17",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "computex": {
+   "state": "ok",
+   "start": "2027-06-01",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "asco": {
+   "state": "unknown",
+   "start": "2027-06-04",
+   "at": null,
+   "http": "ConnectionError"
+  },
+  "bio": {
+   "state": "ok",
+   "start": "2027-06-07",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "intersolar": {
+   "state": "ok",
+   "start": "2027-06-08",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "display": {
+   "state": "ok",
+   "start": "2027-06-08",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "paris": {
+   "state": "ok",
+   "start": "2027-06-14",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "bioasia": {
+   "state": "ok",
+   "start": "2027-07-27",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "tairos": {
+   "state": "ok",
+   "start": "2027-08-04",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "semitw": {
+   "state": "unknown",
+   "start": "2027-08-18",
+   "at": null,
+   "http": "HTTP 403"
+  },
+  "hotchips": {
+   "state": "ok",
+   "start": "2027-08-22",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "ifa": {
+   "state": "ok",
+   "start": "2027-09-03",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "ocp": {
+   "state": "ok",
+   "start": "2027-10-04",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "tpca": {
+   "state": "ok",
+   "start": "2027-10-19",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "energy": {
+   "state": "unknown",
+   "start": "2027-10-27",
+   "at": null,
+   "http": "HTTP 403"
+  },
+  "sc27": {
+   "state": "ok",
+   "start": "2027-11-14",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "reinvent": {
+   "state": "ok",
+   "start": "2027-11-29",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "irex": {
+   "state": "ok",
+   "start": "2027-12-01",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "ash": {
+   "state": "ok",
+   "start": "2027-12-04",
+   "at": "2026-12-27",
+   "http": "200"
+  },
+  "semijapan": {
+   "state": "unknown",
+   "start": "2027-12-15",
+   "at": null,
+   "http": "HTTP 403"
+  }
+ }
+}
