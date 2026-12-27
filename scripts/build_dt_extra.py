@@ -469,14 +469,22 @@ def build_paper_watch(data_dir: Path, out: Path):
             continue
         wd, w = _pw_latest(dt.get("watch") or {})
         lst = (w or {}).get(k)
+        td = _load(st / "dt50_today.json", None) or {}   # 營運每晚 dt-evening 寫的明天名單（推播同一份），比紙上紀錄的 watch 新就用它
+        if isinstance(td.get(k), list) and (td.get("asof") or "") >= (wd or ""):
+            ex = {"HOT": ["turn", "chg"], "V1X": ["dtrJump"]}.get(k, [])
+            tl = _pw_table(td[k], ["rank", "code", "name", "close", "stop"] + ex + ["block"],
+                           {"close": "收盤", "stop": "停損", "turn": "週轉率%", "chg": "漲幅%", "dtrJump": "當沖比增加（百分點）", "block": "不能做的原因"})
+            latest_td = {"date": td.get("date"), "label": f"{td.get('date')} 名單（{td.get('asof')} 收盤後算，推播同一份）", "why": "" if td[k] else "沒有股票符合", **tl}
+        else:
+            latest_td = None
         dd, day = _pw_latest(dt.get("days") or {})
         sday = ((day or {}).get("s") or {}).get(k) or {}
         tr = [r for r in dt.get("trades") or [] if r.get("k") == k]
         sm = (((dt.get("summary") or {}).get("strategies") or {}).get(k) or {}).get("all") or {}
         add(key=f"dt50_{k}", group="當沖", name=names[k], start=dt.get("start"), src="data/strategy/dt50_paper.json", backtest=(dt.get("backtest") or {}).get(k),
             note=dt.get("note", ""), asof=(dt.get("summary") or {}).get("asof"),
-            latest=None if lst is None else {"date": wd, "label": f"{wd} 收盤後名單（隔天 09:05 放空）", "why": "" if lst else "沒有股票符合",
-                                             **_pw_table(lst, ["代號", "名稱", "分數", "收盤", "停損（昨收 +7.5%）"])},
+            latest=latest_td or (None if lst is None else {"date": wd, "label": f"{wd} 收盤後名單（隔天 09:05 放空）", "why": "" if lst else "沒有股票符合",
+                                             **_pw_table(lst, ["代號", "名稱", "分數", "收盤", "停損（昨收 +7.5%）"])}),
             lastDay=None if not day else {"date": dd, "n": sday.get("n"), "why": sday.get("why")},
             trades=_pw_table(tr[::-1][:60]),
             summary=[["已記交易日", sm.get("days")], ["筆數", sm.get("n")], ["每筆平均%", sm.get("avg")], ["勝率%", sm.get("win")],
@@ -531,7 +539,7 @@ def build_paper_watch(data_dir: Path, out: Path):
     dd, day = _pw_latest(dp.get("days") or [])
     sm = dp.get("summary") or {}
     add(key="sw_disprule", group="波段", name="處置中下跌・出關前 3 天做多", start=((dp.get("days") or [{}])[0] or {}).get("date", "2026-12-23"), src="data/strategy/disprule_paper.json",
-        backtest="研究 sw_disprule（scripts/research_disprule.py）", note="只紙上記錄，不推播（使用者選的）", asof=sm.get("asOf"),
+        backtest="研究 sw_disprule（scripts/research_disprule.py）", note="已上線（2026-12-27 使用者決定），推播由營運負責；不下單", asof=sm.get("asOf"),
         latest=None if not day else {"date": dd, "label": f"{dd} 名單", "why": day.get("why", ""), "cols": ["代號"], "rows": [[c] for c in day.get("codes") or []]},
         open=_pw_table([t for t in tr if t.get("status") == "持有"], DPK, DPL), trades=_pw_table([t for t in tr if t.get("status") != "持有"][::-1], DPK + ["ret"], DPL),
         summary=[["持有中", sm.get("open")], ["已出場", sm.get("closed")], ["每筆平均%（扣成本）", sm.get("avgNet")], ["勝率%", sm.get("win")], ["目標筆數", sm.get("target")]])
