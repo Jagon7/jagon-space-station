@@ -348,6 +348,113 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
     return res, sim
 
 
+# ───────── 補充 1：live_newhigh 進場方式（2026-12-27） ─────────
+def entry(verbose=True):
+    import research_scorecard as SC
+    res = {}
+    runs = {m: SC.newhigh_trades(mode=m) for m in ("pullback", "breakout", "day3", "combo")}
+    names = {"pullback": "現行（突破後 1～3 天回檔才買）", "breakout": "突破當天收盤買", "day3": "沒回檔、第 3 天收盤買（被現行錯過的那批）",
+             "combo": "現行＋沒回檔第 3 天補買"}
+    for m, tr in runs.items():
+        res[names[m]] = slim(SC.swing_report(tr, names[m]))
+        if verbose:
+            show(names[m], res[names[m]])
+    tags = {"pull": "突破當天買｜之後有回檔（現行會買的）", "none": "突破當天買｜之後 3 天都沒回檔", "fell": "突破當天買｜之後跌破前高"}
+    for tg, nm in tags.items():
+        sub = [t for t in runs["breakout"] if t.get("tag") == tg]
+        if len(sub) >= 30:
+            res[nm] = slim(SC.swing_report(sub, nm))
+            if verbose:
+                show(nm, res[nm])
+    return res
+
+
+# ───────── 補充 2：族群點火（live_theme）出場（2026-12-27） ─────────
+THEME_RULES = [
+    ("現行（每檔固定 120 天）", {"ma": None, "cap": 120}),
+    ("跌破 40 日線", {"ma": 40}),
+    ("跌破 60 日線", {"ma": 60}),
+    ("跌破 120 日線", {"ma": 120}),
+    ("跌破 60 日線（最長 120 天）", {"ma": 60, "cap": 120}),
+    ("跌破 60 日線＋創一年新高買回（點火後 250 天內）", {"ma": 60, "rb": 250}),
+    ("跌破 60 日線＋創一年新高買回（點火後 750 天內）", {"ma": 60, "rb": 750}),
+    ("跌破 60 日線＋買回最多 1 次（750 天內）", {"ma": 60, "rb": 750, "rbmax": 1}),
+    ("跌破 60 日線＋買回最多 3 次（750 天內）", {"ma": 60, "rb": 750, "rbmax": 3}),
+    ("跌破 40 日線＋創一年新高買回（750 天內）", {"ma": 40, "rb": 750}),
+    ("跌破 120 日線＋創一年新高買回（750 天內）", {"ma": 120, "rb": 750}),
+]
+THEME_CASES = {"8046", "3189", "3037"}   # 使用者的實例：IC 載板 2025-08-27 點火（南電、景碩、欣興）
+
+
+def theme(verbose=True):
+    import research_scorecard as SC
+    from research_scorecard import DATA
+    COST = 0.47
+    base = [t for t in SC.theme_trades() if t.get("picks")]
+    px = {}
+
+    def load(c):
+        if c not in px:
+            f = DATA / "research" / "yahoo_adj" / f"{c}.json"
+            rows = [r for r in json.loads(f.read_text(encoding="utf-8"))["d"] if all(r[1:5]) and r[6]] if f.exists() else []
+            d = [r[0] for r in rows]
+            px[c] = {"d": d, "o": [r[1] * r[6] / r[4] for r in rows], "c": [r[6] for r in rows],
+                     "lim": [0.065 if x < "2015-06-01" else 0.095 for x in d], "ix": {x: i for i, x in enumerate(d)}}
+        return px[c]
+
+    res = {}
+    grp = {"現行（族群等權，總表口徑）": slim(SC.swing_report(base, "族群點火現行"))}
+    if verbose:
+        show("現行（族群等權，總表口徑）", grp["現行（族群等權，總表口徑）"])
+    for name, r in THEME_RULES:
+        legs, cases = [], []
+        for t in base:
+            e_day = t["path"][0][0]
+            for c in t["picks"]:
+                P = load(c)
+                e = P["ix"].get(e_day)
+                if e is None:
+                    continue
+                s0 = P["ix"].get(t["sig"], e - 1)
+                cl, op, d = P["c"], P["o"], P["d"]
+                n_rb, chain = 0, []
+                while e is not None:
+                    E = cl[e]
+                    path, sold = [(d[e], 0.0)], None
+                    for j in range(e + 1, len(d)):
+                        k = j - e
+                        if r.get("cap") and k >= r["cap"]:
+                            sold = j
+                            break
+                        path.append((d[j], (cl[j] / E - 1) * 100))
+                        if r["ma"] and j >= r["ma"] and cl[j] < sum(cl[j - r["ma"] + 1:j + 1]) / r["ma"]:
+                            sold = j + 1
+                            break
+                    if sold is not None and sold < len(d):
+                        path.append((d[sold], (op[sold] / E - 1) * 100 - COST))
+                    else:
+                        path[-1] = (path[-1][0], path[-1][1] - COST)
+                    legs.append({"code": c, "path": path})
+                    chain.append({"code": c, "in": d[e], "out": path[-1][0], "ret": round(path[-1][1], 1), "rb": len(chain) > 0})
+                    e = None
+                    if not r.get("rb") or sold is None or sold >= len(d) or (r.get("rbmax") is not None and n_rb >= r["rbmax"]):
+                        break
+                    for j in range(sold, min(len(d), s0 + r["rb"] + 1)):   # 賣出後：收盤創一年新高（收盤漲停買不到）→ 當天收盤買回
+                        if j >= 250 and cl[j] >= max(cl[j - 249:j + 1]) and cl[j] / cl[j - 1] - 1 < P["lim"][j]:
+                            e, n_rb = j, n_rb + 1
+                            break
+                if c in THEME_CASES and t["sig"] >= "2025-08-01":
+                    cases += chain
+        rep = SC.swing_report(legs, name)
+        res[name] = slim(rep)
+        res[name]["cases"] = cases
+        if verbose:
+            show(name, res[name])
+            for x in cases:
+                print("   ", x)
+    return {**grp, **res}
+
+
 def main():
     want = sys.argv[1] if len(sys.argv) > 1 else "all"
     out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
@@ -359,11 +466,19 @@ def main():
         print("== sw_nh_lowdt（10 格複利、停損 −12%）==")
         out["sw_nh_lowdt"], _ = lowdt()
         OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want == "entry":
+        print("== live_newhigh 進場方式 ==")
+        out["newhigh_entry"] = entry()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want == "theme":
+        print("== live_theme 出場 ==")
+        out["live_theme"] = theme()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     write_md(out)
 
 
 CONCLUSION = [
-    "## 結論（2026-12-27 更新：加扣大盤移動停損、最長 120 天、固定天數鄰近值、部分出場）", "",
+    "## 結論（2026-12-27 更新：加扣大盤移動停損、最長 120 天、固定天數鄰近值、部分出場、新高法進場、族群點火出場）", "",
     "- **live_newhigh：維持現行（訊號日 +12 天開盤賣）。** 34 種出場沒有一種夏普超過現行 1.24。",
     "- **固定天數不是挑到尖峰（有數據支持）**：live_newhigh 固定 6／12／20 天夏普 1.10／1.24／1.06，是平緩的高原；40、60 天降到 0.84、0.71。",
     "- **抱久賺比較多，但多出來的大多是大盤（有數據支持）**：live_newhigh 每筆從 +2.76%（12 天）升到 +6.52%（60 天），扣大盤後只從 +2.02% 升到 +2.57%；"
@@ -376,6 +491,14 @@ CONCLUSION = [
     "live_newhigh 最好的是「1/2＋破 10 日線」夏普 1.17（現行 1.24）；扣大盤移動停損版 0.98～1.06。sw_nh_lowdt 最好的是「1/2＋破 10 日線」1.02（現行 0.95，和全部續抱的 1.04 差不多），其他 0.73～0.94。",
     "- 注意：live_newhigh 的 DD 是除以「同時持有第 90 百分位筆數」的本金，抱越久本金越大，所以長抱版 DD 看起來較小（−12%～−16%）不能直接和現行 −25.7% 比，要看夏普；"
     "部分出場的「扣大盤每筆」是用整段持有期間的大盤報酬去扣，先賣掉的那部分也被扣到，會低估（不準）。",
+    "- **live_newhigh 進場方式（2026-12-27 加測）：維持現行。** 突破當天收盤買夏普 0.88（現行 1.24）；現行＋沒回檔第 3 天補買 1.18。"
+    "**被現行錯過的那批（突破後 3 天都沒回檔、第 3 天收盤買）只有 108 筆、每筆 +0.80%、夏普 0.13、DD −51.7%**。"
+    "同一批如果在突破當天就買，每筆 +12.73%（64 筆），但那是事後才知道「3 天都沒回檔」，漲幅就是那 3 天漲的，買不到（有數據支持）。",
+    "- **族群點火出場（2026-12-27 加測）：維持現行（點火後 120 天）。** 使用者提的「跌破 60 日線賣、再創一年新高買回」全樣本夏普 1.01，"
+    "比現行每檔固定 120 天的 1.09、族群等權總表口徑的 1.14 都低；只用 60 日線不買回 0.86、DD −61.5%。"
+    "唯一比現行高的是「40 日線＋買回」1.17，但 2019-22 只有 0.95（現行 1.14），60／120 日線版本都比現行差 → 不穩、不建議。",
+    "- 族群點火實例重現：IC 載板 2025-08-27 點火（挑到景碩、欣興；南電不在前 3 檔），60 日線＋買回：景碩 +17.4% → 2026-01-05 買回 +287.1% → 之後兩次買回 −12.4%、−14.2%；"
+    "欣興 +463.8% → 之後兩次買回 −19.2%、−3.8%。現行固定 120 天：景碩 +171.1%、欣興 +213.3%。這條規則是看這個案例想出來的，全樣本沒有贏（有數據支持）。",
     "- 使用者舉的金居 8358 2025-07-22、合晶 6182 2026-07-13 兩筆不在目前 live_newhigh 回測的交易裡，原因不知道。", ""]
 
 
@@ -383,7 +506,8 @@ def write_md(out):
     L = ["# 出場方式優化（live_newhigh、sw_nh_lowdt）", "",
          "> 程式：`scripts/research_exit_opt.py`；結果：`data/research/exit_opt.json`。收盤判斷、隔天開盤賣；成本 0.47%（波段）。",
          "> live_newhigh 用總表同一套逐筆口徑（swing_report，本金＝同時持有第 90 百分位筆數）；sw_nh_lowdt 用 10 格複利（sw_sim 口徑、停損 −12%）。", ""] + CONCLUSION
-    for sid, title in (("live_newhigh", "創新高動能"), ("sw_nh_lowdt", "大型低當沖比創 60 日新高")):
+    for sid, title in (("live_newhigh", "創新高動能"), ("sw_nh_lowdt", "大型低當沖比創 60 日新高"),
+                       ("newhigh_entry", "創新高動能｜進場方式"), ("live_theme", "族群點火｜出場")):
         res = out.get(sid)
         if not res:
             continue

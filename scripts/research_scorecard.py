@@ -557,7 +557,7 @@ def exdiv_trades(skip_tw_drop: float | None = -1.0):
     return out
 
 
-def newhigh_trades(keep_lu: bool = False, meta: bool = False):
+def newhigh_trades(keep_lu: bool = False, meta: bool = False, mode: str = "pullback"):
     """新高法（scan_new_high）：放量長紅突破一年新高＋龍頭＋加權 > MA60，1～3 天內 13:15 收黑／十字星、守住前高、在 5 日線上 → 當天收盤買、
     訊號日 +12 個交易日開盤賣（2026-12-23 使用者決定，原本隔天開盤買、第 11 天收盤賣）；營收加速（最新月年增 − 前 3 月平均）≥ −3.1 才買
     （沒營收資料不擋；截止日當天盤中還不算知道）；成本 0.47%
@@ -628,29 +628,45 @@ def newhigh_trades(keep_lu: bool = False, meta: bool = False):
             ps = peers.get((d[i], sec.get(c)))
             if not ps or max(ps)[1] != c:
                 continue
+            def emit(b, tag):
+                """b 天收盤買、b+12 天開盤賣；回傳有沒有買"""
+                if b + 12 >= len(cl) or b in f["bad"] or (c, b) in seen:
+                    return False
+                seen.add((c, b))
+                a = accel(c, d[b])
+                if a is not None and a < -3.1:
+                    return False
+                lu = cl[b] / cl[b - 1] - 1 >= (0.065 if d[b] < "2015-06-01" else 0.095)   # 收盤漲停買不到
+                if lu and not keep_lu:   # keep_lu 只給研究用（research_opt_fill 測漲停買不到的處理）
+                    return False
+                E = cl[b]
+                path = [(d[b], 0.0)] + [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, b + 12)]
+                path.append((d[b + 12], (o[b + 12] / E - 1) * 100 - 0.47))
+                out.append({"code": c, "path": path, "tag": tag, **({"lu": lu, "open1": o[b + 1] / E} if keep_lu else {}),
+                            **({"i": i, "b": b, "prior": prior, "f": f} if meta else {})})   # meta：給 research_exit_opt 測出場
+                return True
+
+            # 突破後 1～3 天：pull＝出現回檔買點（現行）、fell＝收盤跌破前高、none＝3 天都沒回檔、other＝資料不夠／壞價
+            res_ = "none"
             for k in (1, 2, 3):
                 b = i + k
                 if b + 12 >= len(cl) or b in f["bad"]:
+                    res_ = "other"
                     break
                 p = cl[b] * r1315.get(f"{d[b]}|{c}", 1.0)
                 if p >= prior and (p <= o[b] or abs(p / o[b] - 1) <= 0.003) and p > (sum(cl[b - 4:b]) + p) / 5:
-                    if (c, b) in seen:
-                        break
-                    seen.add((c, b))
-                    a = accel(c, d[b])
-                    if a is not None and a < -3.1:
-                        break
-                    lu = cl[b] / cl[b - 1] - 1 >= (0.065 if d[b] < "2015-06-01" else 0.095)   # 收盤漲停買不到
-                    if lu and not keep_lu:   # keep_lu 只給研究用（research_opt_fill 測漲停買不到的處理）
-                        break
-                    E = cl[b]
-                    path = [(d[b], 0.0)] + [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, b + 12)]
-                    path.append((d[b + 12], (o[b + 12] / E - 1) * 100 - 0.47))
-                    out.append({"code": c, "path": path, **({"lu": lu, "open1": o[b + 1] / E} if keep_lu else {}),
-                                **({"i": i, "b": b, "prior": prior, "f": f} if meta else {})})   # meta：給 research_exit_opt 測出場
+                    res_ = "pull"
+                    if mode in ("pullback", "combo"):
+                        emit(b, "pull")
                     break
                 if cl[b] < prior:
+                    res_ = "fell"
                     break
+            # mode（研究用，research_exit_opt entry）：breakout＝突破當天收盤買；day3＝3 天都沒回檔、第 3 天收盤買；combo＝現行＋day3
+            if mode == "breakout":
+                emit(i, res_)
+            elif mode in ("day3", "combo") and res_ == "none":
+                emit(i + 3, "none")
     return out
 
 
