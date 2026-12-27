@@ -31,10 +31,38 @@ def _row(name, s) -> str:
     return f"| {name} | {_p(s['ann'])} | {_p(s['sharpe'], 2, '')} | {_p(s['mdd'])} | {s['n'] if s['n'] is not None else '—'} | {_p(s['avg'], 2)} |"
 
 
+def _num(v) -> str:
+    v = int(v)
+    if v >= 100_000_000 and v % 10_000_000 == 0:
+        return f"{v / 100_000_000:g} 億"
+    if v >= 10_000 and v % 1_000 == 0:
+        return f"{v / 10_000:g} 萬"
+    return str(v)
+
+
+def fill_params(text: str, params: dict) -> str:
+    """規則文字裡的參數名換成實際數值（2026-12-27 使用者看不懂「第 off 個交易日」「最多 top 檔」）。
+    只換整數參數（天數、檔數、門檻金額）的獨立 token；小數參數單位不一定（0.03 可能是 3%），不換；
+    後面已經寫「＝數值」的不換。"""
+    import re
+    if not text or not params:
+        return text
+    for k, v in sorted(params.items(), key=lambda kv: -len(kv[0])):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not float(v).is_integer():
+            continue
+        text = re.sub(rf"（{re.escape(k)}(＝[^）]*)?）", "", text)  # 「≥ 30 分鐘（k）」這種已寫出數值的註記直接拿掉
+        text = re.sub(rf"(?<![A-Za-z0-9_`.]){re.escape(k)}(?![A-Za-z0-9_`(＝=]| 比)", _num(v), text)
+    return text
+
+
+RULE_FIELDS = ("capital_note", "universe", "entry", "exit", "sizing", "stop", "execution")
+
+
 def build(out: dict, conclusion: str, optimizations: list[tuple[str, str]], application: str,
           cases: list[str] | None = None, data_check: str = "", survivorship: str = "", live_check: str = "") -> str:
     """optimizations：[(項目, 結果或「未測」)]，不滿 10 個會補「未測」提醒；cases：歷史案例（實際日期、標的）"""
     sp, S, g = out["spec"], out["steps"], out["gate"]
+    sp = {**sp, **{k: fill_params(sp[k], sp.get("params") or {}) for k in RULE_FIELDS if isinstance(sp.get(k), str)}}
     f = S["full"] or {}
     t = f.get("trades") or {}
     L = [f"# {sp['name']}（{sp['id']}）", "", f"> 制式流程 docs/BACKTEST_SOP.md・產生日 {date.today().isoformat()}・程式 `{sp['script']}`", ""]
