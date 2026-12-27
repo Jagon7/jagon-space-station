@@ -59,6 +59,12 @@ RULES = [
     ("超額移動停損 20%（最長 120）", {"kind": "xtrail", "x": 0.20, "cap": 120}),
     ("超額跌破 10 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 10, "min": 3, "cap": 120}),
     ("超額跌破 20 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 20, "min": 3, "cap": 120}),
+    ("部分出場：1/2＋扣大盤移動停損 20%", {"kind": "split", "w": 0.5, "sub": {"kind": "xtrail", "x": 0.20}, "cap": 120}),
+    ("部分出場：1/2＋扣大盤移動停損 15%", {"kind": "split", "w": 0.5, "sub": {"kind": "xtrail", "x": 0.15}, "cap": 120}),
+    ("部分出場：1/2＋移動停損 15%", {"kind": "split", "w": 0.5, "sub": {"kind": "trail", "x": 0.15}, "cap": 120}),
+    ("部分出場：1/2＋破 10 日線", {"kind": "split", "w": 0.5, "sub": {"kind": "ma", "n": 10}, "cap": 120}),
+    ("部分出場：1/3＋扣大盤移動停損 20%", {"kind": "split", "w": 1 / 3, "sub": {"kind": "xtrail", "x": 0.20}, "cap": 120}),
+    ("部分出場：2/3＋扣大盤移動停損 20%", {"kind": "split", "w": 2 / 3, "sub": {"kind": "xtrail", "x": 0.20}, "cap": 120}),
     ("+20% 先賣一半＋破 10 日線", {"kind": "tp", "x": 0.20, "n": 10, "cap": 60}),
     ("+30% 先賣一半＋破 10 日線", {"kind": "tp", "x": 0.30, "n": 10, "cap": 60}),
 ]
@@ -131,6 +137,8 @@ def newhigh(rules=RULES, verbose=True):
             E = cl[b]
             cap = BASE if r["kind"] in ("base", "fake", "black2") else r["cap"]
             path, mc, mh, half, sold = [(d[b], 0.0)], E, E, None, False
+            w = r.get("w", 0.5)
+            rr = r.get("sub", r)
             rl = rel_of(f)
             rmax = rl[b]
             for j in range(b + 1, len(d)):
@@ -140,13 +148,15 @@ def newhigh(rules=RULES, verbose=True):
                 # 停利一半（盤中）
                 if r["kind"] == "tp" and half is None and h[j] >= E * (1 + r["x"]):
                     half = (max(o[j], E * (1 + r["x"])) / E - 1) * 100
+                if r["kind"] == "split" and half is None and k == BASE:   # 現行出場那天開盤先賣 w
+                    half = (o[j] / E - 1) * 100
                 mc, mh = max(mc, cl[j]), max(mh, h[j])
                 if rl[j] == rl[j]:
                     rmax = max(rmax, rl[j]) if rmax == rmax else rl[j]
                 cur = (cl[j] / E - 1) * 100
-                path.append((d[j], cur if half is None else (half + cur) / 2))
-                n = r.get("n", 10)
-                if weak(r, k, BASE, cl[j], o[j], cl[j - 1], o[j - 1], E, ma_n(cl, j, n), mc, mh, atr_of(f, j), prior,
+                path.append((d[j], cur if half is None else w * half + (1 - w) * cur))
+                n = rr.get("n", 10)
+                if (r["kind"] != "split" or k >= BASE) and weak(rr, k, BASE, cl[j], o[j], cl[j - 1], o[j - 1], E, ma_n(cl, j, n), mc, mh, atr_of(f, j), prior,
                         rl[j] if rl[j] == rl[j] else None, rmax if rmax == rmax else None, ma_n(rl, j, n)):
                     sold = j + 1
                     break
@@ -156,7 +166,7 @@ def newhigh(rules=RULES, verbose=True):
             x = sold if sold else b + cap
             if x < len(d):
                 v = (o[x] / E - 1) * 100
-                path.append((d[x], (v if half is None else (half + v) / 2) - COST))
+                path.append((d[x], (v if half is None else w * half + (1 - w) * v) - COST))
             else:
                 path[-1] = (path[-1][0], path[-1][1] - COST)   # 資料到底還沒出場：用最後收盤估
             trades.append({"code": t["code"], "path": path})
@@ -270,6 +280,11 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
                     cash += v / 2 * (1 - cst / 2)
                     p["proc"] += v / 2 * (1 - cst / 2)
                     p["val"], p["last"], p["half"] = v / 2, tpx, True
+                if exitp is None and r["kind"] == "split" and not p["half"] and k >= BASE and C[t, j] > F["ld"][t, j] + 1e-9:
+                    v = p["val"] * a / p["last"]   # 現行出場那天收盤先賣 w
+                    cash += v * r["w"] * (1 - cst / 2)
+                    p["proc"] += v * r["w"] * (1 - cst / 2)
+                    p["val"], p["last"], p["half"] = v * (1 - r["w"]), a, True
                 if exitp is None and k >= cap and C[t, j] > F["ld"][t, j] + 1e-9:
                     exitp, why = a, f"持有 {cap} 天"
                 if exitp is not None:
@@ -285,11 +300,12 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
                 p["mc"], p["mh"] = max(p["mc"], a), max(p["mh"], Ha[t, j] if np.isfinite(Ha[t, j]) else a)
                 if np.isfinite(REL[t, j]):
                     p["rmax"] = REL[t, j] if not np.isfinite(p["rmax"]) else max(p["rmax"], REL[t, j])
-                n = r.get("n", 10)
+                rr = r.get("sub", r)
+                n = rr.get("n", 10)
                 ma = MA[n][t, j]
                 rma = RELMA[n][t, j] if n in RELMA else np.nan
                 pa = A[t - 1, j]
-                if weak(r, k, BASE, a, Oa[t, j], pa, Oa[t - 1, j], p["px"], ma if np.isfinite(ma) else None, p["mc"], p["mh"],
+                if (r["kind"] != "split" or k >= BASE) and weak(rr, k, BASE, a, Oa[t, j], pa, Oa[t - 1, j], p["px"], ma if np.isfinite(ma) else None, p["mc"], p["mh"],
                         ATR[t, j] if np.isfinite(ATR[t, j]) else None, p["prior"] if np.isfinite(p["prior"]) else None,
                         REL[t, j] if np.isfinite(REL[t, j]) else None, p["rmax"] if np.isfinite(p["rmax"]) else None,
                         rma if np.isfinite(rma) else None):
