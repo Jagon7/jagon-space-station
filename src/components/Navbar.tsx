@@ -51,7 +51,7 @@ const navItems: NavItem[] = [
       { label: "空族群弱勢", href: "/group-weak" },
       { label: "漲停隔日黑K", href: "/limitup-lock" },
       { label: "恐慌開盤／連跌開低", href: "/panic-rebound" },
-      { label: "股性黑K（試行）", href: "/blackbody" },
+      { label: "股性黑K", href: "/blackbody" },
       { label: "隔夜強日內弱（紙上）", href: "/overnight-weak" },
       { label: "人氣王收紅（紙上）", href: "/hot-red" },
       { label: "當沖比暴增（紙上）", href: "/dt-surge" },
