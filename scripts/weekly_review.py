@@ -272,7 +272,7 @@ def _diag(name: str, params: dict, a: str, b: str) -> dict | None:
 DRIFT_BY_MONTH = {"theme"}
 
 # 當沖空單的重播口徑（2026-12-19 起，研究定；推播時間 PR 449）：dt_entry.py
-#   85g、漲停隔日黑K 09:05、空族群弱勢 09:20 的 1 分 K 開盤價；高當沖比 09:00 開盤；進場前已碰停損＝已噴出不空（不算交易）；
+#   85g 09:05、漲停隔日黑K 09:01（2026-12-28 起，原本 09:05）、空族群弱勢 09:20 的 1 分 K 開盤價；高當沖比 09:00 開盤；進場前已碰停損＝已噴出不空（不算交易）；
 #   沒有 1 分 K（2020-03 以前、或還沒抓到）退回開盤價並標註。偏離基準改用 docs/research/dt_besttime.md 對應時點的每筆平均。
 DT_TIMED = ("g85", "luLock", "gWeak", "dtFade")
 BESTTIME = ROOT / "data" / "research" / "dt_besttime.json"

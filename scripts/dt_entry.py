@@ -2,7 +2,8 @@
 """
 當沖空單「實際放空時點」的成交口徑（2026-12-19 起，研究定的重播口徑；推播時間 PR 449）
 
-  85g、漲停隔日黑K：09:05 那根 1 分 K 的開盤價（保守口徑；推播寫 09:01～09:05）
+  85g：09:05 那根 1 分 K 的開盤價（2026-12-28 起推播另外看進場分數、最多 7 檔，這裡是沒看分數的舊名單）
+  漲停隔日黑K：09:01 那根的開盤價（2026-12-28 起，原本 09:05）
   空族群弱勢：09:20 那根 1 分 K 的開盤價
   高當沖比開高走低：維持 09:00 開盤價
 規則：
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 M1_DIR = DATA / "research" / "intraday_1m"
 STOP_PCT = 7.5
-ENTRY_M = {"g85": 5, "luLock": 5, "gWeak": 20, "dtFade": 0}
+ENTRY_M = {"g85": 5, "luLock": 1, "gWeak": 20, "dtFade": 0}
 NO_M1 = "無 1 分 K、用開盤價"
 SPIKED = "已噴出不空"
 
