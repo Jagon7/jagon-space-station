@@ -41,6 +41,8 @@ TRIAL = DATA / "strategy" / "dt_trial.json"
 STATE = DATA / "notify" / "blackk2-sent.json"
 COST = costs.cost("stock_daytrade")
 KEYS = {"A": "blackbody", "B": "weakpop"}
+# 2026-12-27 使用者「取消弱勢股急漲」：推播全部停（晚上名單、09:01 定案、停損、收盤損益），紙上紀錄照留
+PUSH = ("blackbody",)
 NAMES = {"blackbody": "股性黑K", "weakpop": "弱勢股急漲"}
 TAG = {"blackbody": "試行・紙上", "weakpop": "不建議・只記錄"}
 TOP, SHOW = 10, 20
@@ -219,6 +221,8 @@ def alert(dry: bool) -> int:
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     msgs = []
     for k, color in (("blackbody", "#334155"), ("weakpop", "#0F766E")):
+        if k not in PUSH:
+            continue
         c = doc["cand"][k]
         rows = c["list"]
         m = Msg(f"🧪【{TAG[k]}】{NAMES[k]}：明天候選 {c['n']} 檔", f"{md(nxt)} 當沖空・依 {md(doc['asof'])} 收盤", accent=color)
@@ -334,6 +338,8 @@ def fill(push: bool, dry: bool) -> int:
         if d not in st["pnl"]:
             from line_flex import Msg
             for k, color in (("blackbody", "#334155"), ("weakpop", "#0F766E")):
+                if k not in PUSH:
+                    continue
                 ts = [t for t in new[k] if t["picked"] or (t.get("note") or "").startswith(("09:05", "⏰"))]
                 s = tr["strats"][k]["summary"]
                 done = [t for t in ts if t.get("ret") is not None]
