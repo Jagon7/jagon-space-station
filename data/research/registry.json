@@ -181,7 +181,7 @@
    "oosSharpe": 0.813596414311827,
    "script": "scripts/research_live_sop.py",
    "doc": "docs/research/live_dtfade.md",
-   "live": "上線（daytrade 推播）",
+   "live": "已取消（2026-12-27 使用者取消）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
@@ -1740,7 +1740,7 @@
    "oosSharpe": 0.9736477688903001,
    "script": "scripts/research_blackk2.py sop",
    "doc": "docs/research/dt_blackbody.md",
-   "live": "小量試行（2026-12-25 使用者決定；只記錄不下單，推播交給營運）",
+   "live": "上線（2026-12-27 使用者決定；只推播、記錄，不下正式單）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
