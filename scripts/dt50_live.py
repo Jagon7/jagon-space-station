@@ -6,7 +6,7 @@
 流程：
   晚上（dt-evening，19:00～22:20）：build → data/strategy/dt50_today.json（隔天 flow_live 用的名單；每次重算，暫停先賣後買公布後會剔除）
                                     alert → 當沖量公布（dtReady）後一則，或最後一次（≥ 22:15）也發：三個策略各一段（前 10～20 檔、停損、✅ 進場條件），0 檔寫原因
-  隔天 09:01（flow_live → dt_open_live.DT50）：H1、HOT 照名次往下扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 的取前 10 檔推定案；
+  隔天 09:01（flow_live → dt_open_live.DT50；H1 2026-12-28 起改 entry_new_live：09:00:45 推、看進場分數、09:01 放空，舊版只記錄）：H1、HOT 照名次往下扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 的取前 10 檔推定案；
                                     09:05 記進場價（最晚 09:07，之前碰停損不做）；碰昨收 +7.5% 即時推停損
   隔天 09:01～09:45（flow_live → dt50_intraday.V1XWatch）：V1X 同樣扣完取前 10 檔當候選，09:45 前出現力竭（5 分 K 收破前一根低點）即時推放空
   收盤後（dt50-paper.yml 23:10 之後）：pnl --push → 推當天三個策略的逐筆紙上損益（照研究紀錄）
@@ -43,14 +43,16 @@ COLOR = {"H1": "#7C3AED", "HOT": "#DB2777", "V1X": "#0891B2"}
 TOP, SHOW = 10, 20
 GAP = (0.0, 5.0)        # 開盤位階（開盤 ÷ 參考價 − 1）0～+5%（含）
 START = "2026-12-28"
+H1_BT = ("新版回測（09:01 放空＋進場分數，扣成本＋滑價共 0.33%）：2024 起夏普 2.01（舊版 09:05 是 0.98）、照真實滑價 1.32（舊版 0.47）；"
+         "滑價超過 0.3% 就沒賺頭；2024 起的資料策略本身看過，要看之後的實際紀錄")
 COND = {"H1": "✅ 進場條件：成交 > 5000 萬、收盤 ≥ 10 元的股票裡，近 60 日「平均隔夜報酬 − 平均日內報酬」Z > 1、今天收紅K 沒收漲停；"
-              "明早照 Z 往下扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 的，取前 10 檔（不遞補）；09:05 放空（最晚 09:07），09:05 前已碰停損不做；停損昨收 +7.5%；沒停損收盤回補",
+              "明早照 Z 往下扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 的，取前 10 檔，再拿掉進場分數最差的三成（不遞補；前一天大盤越弱、個股明早開得越高，分數越高）；09:01 放空（最晚 09:03），之前碰停損不做；停損昨收 +7.5%；沒停損收盤回補",
         "HOT": "✅ 進場條件：今天成交值全市場前 10 名、漲 ≥ 3%、收紅K 沒收漲停、週轉率（成交股數 ÷ 發行股數）≥ 10%；"
                "明早扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 的，09:05 放空（最晚 09:07），09:05 前已碰停損不做；停損昨收 +7.5%；沒停損收盤回補",
         "V1X": "✅ 進場條件：今天當沖比比自己前 20 日平均高 ≥ 15 個百分點、收紅K 沒收漲停；明早扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 的取前 10 檔當候選；"
                "要等力竭才空：09:45 前盤中最高比開盤高 ≥ 2%（昨收的 2%）、最高漲幅 +3%～+9%，且 5 分 K 收盤跌破前一根最低 → 下一分鐘放空（盤中即時推）；"
                "沒出現就不做；停損昨收 +7.5%；沒停損收盤回補"}
-BT = {"H1": "回測 2020-06 起（09:05 放空、收盤補、扣成本＋滑價共 0.33%）：夏普 1.65（2024 起 0.98）、每筆 +0.18%、勝率 57%、最大回撤 −22%；只做前一天加權收跌：夏普 2.19、每筆 +0.39%",
+BT = {"H1": H1_BT,
       "HOT": "回測 2020-06 起：夏普 1.58（2024 起 1.18）、每筆 +0.65%、勝率 60%、最大回撤 −5%；週轉率條件是看過 2020 年後資料才加的，2026 年平均一天約 0.2 檔，很多天 0 檔",
       "V1X": "回測 2020-06 起：夏普 1.41（2024 起 2.00）、每筆 +0.41%、勝率 58%、最大回撤 −12%；2022、2023 每筆是虧的；等力竭是看過 2020 年後資料才加的"}
 
@@ -97,7 +99,7 @@ def build(dry: bool) -> int:
     sig = R.signals(M, t, {})
     doc = {"date": nxt, "asof": T, "dtReady": dt_ok, "updatedAt": datetime.now(TPE).isoformat(timespec="minutes"),
            "names": NAMES, "cond": COND, "backtest": BT, "top": TOP, "gap": list(GAP), "twr": M["twr"][t],
-           "note": "只推播、不下單。H1／HOT：09:01 照名次扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 取前 10 檔，09:05 放空；"
+           "note": "只推播、不下單。H1／HOT：開盤後照名次扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 取前 10 檔；H1 再拿掉進場分數最差的三成、09:01 放空，HOT 09:05 放空；"
                    "V1X：同樣扣完取前 10 檔候選，09:45 前力竭才空。block＝前一晚已知不能做的原因（dtReady=false 時暫停先賣後買還沒公布）"}
     for k in KEYS:
         v = sig.get(k)
@@ -156,7 +158,7 @@ def alert(dry: bool) -> int:
     from line_flex import Msg
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     m = Msg(f"📉 明天當沖空：{'、'.join(NAMES[k] for k in KEYS)}", f"{md(nxt)}・依 {md(doc['asof'])} 收盤・只推播、不下單", accent="#7C3AED")
-    m.line("明早 09:01 推定案（隔夜強日內弱、人氣王收紅）；當沖比暴增要等盤中力竭，出現才即時推；碰停損即時推；收盤後推紙上損益", color="#64748B", bold=True)
+    m.line("明早 09:00:45 推隔夜強日內弱定案（09:01 放空）、09:01 推人氣王收紅定案（09:05 放空）；當沖比暴增要等盤中力竭，出現才即時推；碰停損即時推；收盤後推紙上損益", color="#64748B", bold=True)
     if not doc.get("dtReady"):
         m.line("⏰ 今晚當沖量到 22:15 還沒公布：暫停先賣後買還沒剔除（明早定案時會扣掉）；當沖比暴增明天沒有名單", color="#D97706")
     w = doc.get("twr")
@@ -177,7 +179,7 @@ def alert(dry: bool) -> int:
         for r in ok[:TOP]:
             why = [f"Z {r['z']:+.2f}" if k == "H1" else f"成交 {r['valYi']:g} 億・漲 {r.get('chg', 0):+.1f}%・週轉 {r.get('turn', 0):g}%" if k == "HOT"
                    else f"當沖比 +{r.get('dtrJump', 0):g} 個百分點", f"第 {r['rank']} 名"]
-            m.plan(r["name"], r["code"], "空（當沖）", "09:05（最晚 09:07）" if k != "V1X" else "等力竭（09:45 前）",
+            m.plan(r["name"], r["code"], "空（當沖）", "09:01（最晚 09:03，看進場分數）" if k == "H1" else "09:05（最晚 09:07）" if k == "HOT" else "等力竭（09:45 前）",
                    "限價掛當下成交價（開盤要在 0～+5%）" if k != "V1X" else "推播後下一分鐘賣出（開盤要在 0～+5%）",
                    "收盤", "收盤回補", f"{r['stop']:g}（昨收 {r['close']:g} +7.5%）", why="・".join(why), color=COLOR[k])
         if len(ok) > TOP:
@@ -194,6 +196,27 @@ def alert(dry: bool) -> int:
         st["sent"] = sorted(set(st["sent"]) | {nxt})[-60:]
         _w(STATE, st)
     return 0
+
+
+def _new_vs_old(m, d: str):
+    """換新進場規則的三個策略：新版逐筆、舊版同一天平均（dtentry_paper.py）"""
+    doc = _load(DATA / "strategy" / "dtentry_paper.json", {}) or {}
+    x, su = (doc.get("days") or {}).get(d), doc.get("summary") or {}
+    if not x:
+        m.line("漲停隔日黑K、隔夜強日內弱、85g：今天的新舊版比較沒記到（原因看執行紀錄）", color="#D97706")
+        return
+    f = lambda r: "0 筆" if not r["n"] else f"{r['n']} 筆、平均 {r['avg']:+.2f}%"  # noqa: E731
+    av = lambda L: {"n": len(L), "avg": sum(r["ret"] for r in L) / len(L) if L else None}  # noqa: E731
+    for k, s in su.items():
+        v = x[k]
+        m.section(s["name"] + "（新版）", f(av(v["new"])))
+        for r in v["new"]:
+            m.stock(r["name"], r["code"], f"空 {r['px']:g}（{r['at']}）→ {r['outPx']:g}", f"{r['ret']:+.2f}%", up=r["ret"] > 0, sub=r["why"])
+        if not v["ran"]:
+            m.line("0 筆：盤中沒有名單或沒有股票符合", color="#64748B")
+        m.line(f"今天舊版 {f(av(v['old']))}" + (f"；被進場分數擋掉的 {f(av(v['cut']))}" if v["cut"] else "") + f"｜累計：新版 {f(s['new'])}；舊版 {f(s['old'])}", color="#64748B")
+    if x.get("missing"):
+        m.note("新舊比較缺：" + "、".join(x["missing"][:6]))
 
 
 def pnl(push: bool, dry: bool) -> int:
@@ -216,9 +239,10 @@ def pnl(push: bool, dry: bool) -> int:
     from line_flex import Msg
     md = lambda x: f"{int(x[5:7])}/{int(x[8:10])}"  # noqa: E731
     tr = [r for r in doc.get("trades") or [] if r.get("d") == d and r.get("k") in KEYS]
-    m = Msg("📉 當沖空紙上損益：" + "、".join(NAMES[k] for k in KEYS), f"{md(d)}・{len(tr)} 筆・只推播、不下單", accent="#7C3AED")
+    m = Msg("📉 當沖空紙上損益", f"{md(d)}・只推播、不下單", accent="#7C3AED")
     summ = (doc.get("summary") or {}).get("strategies") or {}
-    for k in KEYS:
+    _new_vs_old(m, d)
+    for k in KEYS[1:]:   # 隔夜強日內弱看上面的新舊並排
         rows = [r for r in tr if r["k"] == k]
         s = (rec.get("s") or {}).get(k) or {}
         m.section(NAMES[k], f"{len(rows)} 筆" + (f"・平均 {sum(r['ret'] for r in rows) / len(rows):+.2f}%" if rows else ""))

@@ -57,6 +57,7 @@ jobs:
         run: |
           mkdir -p /tmp/x
           TZ=Asia/Taipei python3 -u scripts/research_dt50_live.py need /tmp/x/need.json
+          TZ=Asia/Taipei python3 -u scripts/dtentry_paper.py need /tmp/x/need.json || true
       - name: Fetch 1-minute bars and 09:05 quotes (Shioaji quotes only, no orders)
         if: steps.gate.outputs.ok == '1'
         continue-on-error: true
@@ -73,6 +74,7 @@ jobs:
         run: |
           [ -e /tmp/x/quotes.json ] || echo '{}' > /tmp/x/quotes.json
           TZ=Asia/Taipei python3 -u scripts/research_dt50_live.py run /tmp/x/research/intraday_1m /tmp/x/quotes.json
+          TZ=Asia/Taipei python3 -u scripts/dtentry_paper.py run /tmp/x/research/intraday_1m || echo "::warning::新舊版並排沒記到"
       - name: Push today's paper P&L (隔夜強日內弱／人氣王收紅／當沖比暴增，2026-12-27 上線)
         if: steps.gate.outputs.ok == '1'
         run: TZ=Asia/Taipei python3 -u scripts/dt50_live.py pnl ${{ inputs.dry_run && '--dry-run' || '--push' }}
@@ -86,6 +88,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           [ -e data/strategy/dt50_paper.json ] && git add data/strategy/dt50_paper.json || true
+          [ -e data/strategy/dtentry_paper.json ] && git add data/strategy/dtentry_paper.json || true
           [ -e data/notify/dt50-sent.json ] && git add data/notify/dt50-sent.json || true
           git diff --staged --quiet && exit 0
           git commit -m "strategy: day-trade pair paper tracking"

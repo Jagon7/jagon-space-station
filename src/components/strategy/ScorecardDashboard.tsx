@@ -156,7 +156,7 @@ export default function ScorecardDashboard() {
       <section className="rounded-xl border border-[#243247] bg-[#0d1220] p-4">
         <div className="text-sm font-semibold text-white mb-1">漲停隔日黑K：{md(lu.next)} 候選（依 {md(lu.asof)} 收盤）</div>
         <div className="text-[11px] text-[#8b97ab] mb-2">
-          條件：主鎖佔買超 ≥ {((lu.params?.top1 ?? 0) * 100).toFixed(0)}%、隔天開高 {lu.params?.gapMin}～{lu.params?.gapMax}% 才空，09:01～09:05 市價空；停損昨收 +7.5%、13:25 前回補（09:01 Telegram 推今日標的）
+          條件：主鎖佔買超 ≥ {((lu.params?.top1 ?? 0) * 100).toFixed(0)}%、隔天開高 {lu.params?.gapMin}～{lu.params?.gapMax}% 才空，09:01 市價空（最晚 09:03）；停損昨收 +7.5%、13:25 前回補（09:00:45 Telegram 推今日標的）
         </div>
         {lu.cand.length ? <div className="flex flex-wrap gap-2">{byPreview(lu.cand, prank).map((c) => (
           <span key={c.code} className="rounded-md bg-[#141c2e] px-2.5 py-1 text-xs"><span className="text-slate-200">{c.name}</span><span className="ml-1 font-mono text-[#8b97ab]">{c.code}</span>

@@ -233,6 +233,27 @@ def publish(doc, push: bool):
     subprocess.run(g + ["branch", "-m", "live"], capture_output=True)
 
 
+def fast_wait(sec: float, watch: list, clock=lambda: datetime.now(TPE), sleep=time.sleep):
+    """等 sec 秒；08:59～09:08 改成每 3 秒看一次進場（09:01 晚一分鐘每筆就少約 0.08%）。
+    快到 09:01、09:05 時先不回主迴圈，免得卡在 git 推送或其他快照"""
+    end = clock() + timedelta(seconds=sec)
+    while True:
+        now = clock()
+        hms = (now.hour, now.minute, now.second)
+        hold = (9, 0, 35) <= hms < (9, 1, 12) or (9, 4, 50) <= hms < (9, 5, 12)
+        if now >= end and not hold:
+            return
+        if not (8, 59) <= hms < (9, 8):
+            sleep(max(min((end - now).total_seconds(), 60), 0.1) if now.hour != 8 or now.minute < 58 else max(min((end - now).total_seconds(), 5), 0.1))
+            continue
+        for name, w in watch if hms >= (9, 0, 45) else []:
+            try:
+                w.check(clock())
+            except Exception as e:  # noqa: BLE001
+                log(f"{name}檢查失敗：{e}")
+        sleep(3 if hms >= (9, 0, 45) else 1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--until", default="13:35")
@@ -304,6 +325,19 @@ def main():
         log(f"隔夜強日內弱／人氣王收紅：盯 {len(d50.codes())} 檔；當沖比暴增：" + (f"盯 {len(v1x.codes())} 檔" if v1x else "今天沒有名單"))
     except Exception as e:  # noqa: BLE001
         log(f"隔夜強日內弱／人氣王收紅／當沖比暴增沒啟動：{e}")
+    new = []
+    try:   # 2026-12-27 使用者換新進場規則（只推播、不下單）：隔夜強日內弱 09:01、85g 09:05，都看進場分數；舊版 d50／dto 照樣記、不推
+        import entry_new_live
+        new = entry_new_live.load(DATA, today.isoformat(), send=send, log=log)
+        if lu is not None:
+            lu.record = lambda k, now, go: new[0]._record(k, now, go)   # 漲停隔日黑K 做的也記同一份
+    except Exception as e:  # noqa: BLE001
+        log(f"新進場規則沒啟動：{e}")
+        try:   # 換舊規則推，不要整天沒有
+            for S, ks in ((dt_open_live.STRATS, "g85"), (dt_open_live.DT50, "H1")):
+                S[ks]["push"] = True
+        except Exception as e2:  # noqa: BLE001
+            log(f"舊規則也接不上：{e2}")
     ovn = None
     try:   # 2026-12-27 使用者上線（只推播、不下單）：鎖漲停打開低接（隔日沖）09:01 推溢價開關；開著每分鐘看股池快照，觸發即時推買
         import ovndip_intraday
@@ -357,6 +391,8 @@ def main():
         v1x.api = api
     if ovn is not None:
         ovn.api = api
+    for w in new:
+        w.api = w.opens.api = api
     for _ in range(120):  # 等登入後背景下載的商品檔
         try:
             if api.Contracts.Stocks["2330"] is not None:
@@ -426,6 +462,7 @@ def main():
     next_slice = open_t
     while next_slice + timedelta(minutes=SLICE_MIN) <= datetime.now(TPE):
         next_slice += timedelta(minutes=SLICE_MIN)  # 中途啟動：之前的切片併到第一個
+    fast = [("新進場規則", w) for w in new] + [(n, w) for n, w in (("漲停隔日黑K", lu), ("當沖開盤推播", dto), ("隔夜強日內弱（舊）／人氣王收紅", d50)) if w is not None]
     while True:
         now = datetime.now(TPE)
         while now >= next_slice + timedelta(minutes=SLICE_MIN) and next_slice < open_t.replace(hour=13, minute=30):
@@ -472,6 +509,11 @@ def main():
                 v1x.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"當沖比暴增檢查失敗：{e}")
+        for w in new:
+            try:
+                w.check(now)
+            except Exception as e:  # noqa: BLE001
+                log(f"新進場規則檢查失敗：{e}")
         if ovn is not None:
             try:
                 ovn.check(now)
@@ -482,7 +524,7 @@ def main():
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")
         if done:
             break
-        time.sleep(a.interval)
+        fast_wait(a.interval, fast)
     if next_slice < open_t.replace(hour=13, minute=30):
         flow.close_slice(next_slice.strftime("%H:%M"))
     doc = flow.snapshot(cover, "closed")

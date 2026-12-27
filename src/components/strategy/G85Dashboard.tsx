@@ -194,7 +194,7 @@ export default function G85Dashboard() {
         <div className="space-y-4">
           <p className="text-xs text-[#8b97ab]">今天成交金額前 {ru.top} 名、今天漲停或近 5 日漲 ≥ {ru.run5}%{ru.extMax != null ? `、離 20 日線 < ${ru.extMax}%（漲太遠的不做）` : ""}的股票。明天開盤落在右邊的價格區間（開高 {ru.gap[0]}～{ru.gap[1]}%）就是打法 A 的標的：
             09:00～10:00 趁衝高分批賣、不追價；中午後在低檔分批買回；開盤後一路創高就停損。他一天通常只打 1～2 檔最熱、成交最大的。</p>
-          <p className="text-xs text-[#f59e0b]">我們的推播規則（2026-12-19 起）：成交值前 30{ru.extMax != null ? `、離 20 日線 < ${ru.extMax}%` : ""}、隔天開平～開高 3% 才做，<b>09:01～09:05 市價放空</b>（不掛開盤單；放空前已碰到停損價昨收 +7.5% 就不做），收盤回補。研究比較各分鐘進場，09:01 最好（docs/research/dt_besttime.md）。</p>
+          <p className="text-xs text-[#f59e0b]">我們的推播規則（2026-12-28 起）：成交值前 30{ru.extMax != null ? `、離 20 日線 < ${ru.extMax}%` : ""}、隔天開平～開高 3%，而且進場分數在前一半才做（前一天大盤越弱、個股開得越高，分數越高），一天最多 7 檔，<b>09:05 放空、最晚 09:07</b>（放空前已碰到停損價昨收 +7.5% 就不做），收盤回補。09:01 Telegram 推定案。研究 docs/research/dtentry.md；下面的回測數字還是沒有進場分數的舊規則。</p>
           {data.cand.length ? <><p className="text-[11px] text-[#7c8aa0]">{scoreNote(prank)}</p><SortTable<Cand> key={prank ? "p" : "r"} rows={data.cand} columns={cCand} rowKey={(r) => r.code} initialSort={{ key: prank ? "pscore" : "rank", desc: false }} /></>
             : <Empty>今天沒有符合條件的熱門強勢股，明天沒有 A 打法候選。</Empty>}
           <button onClick={() => setShowHot(!showHot)} className="text-xs text-[#4f8cff] hover:underline">{showHot ? "收起" : "展開"}今天成交金額前 {ru.top} 名（指數大跌開低時，打法 B 從這裡挑）</button>

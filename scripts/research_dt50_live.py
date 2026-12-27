@@ -170,8 +170,8 @@ def exhaust(a: np.ndarray, ref: float) -> int | None:
     return None
 
 
-def replay(M: dict, t: int, j: int, v, exh: bool = False) -> dict | None:
-    """進場那根 1 分 K 的開盤放空（09:05；exh＝力竭後下一分鐘）；昨收 +7.5% 停損；沒停損收盤補 → 欄位；None＝不能算（1 分 K 不完整）"""
+def replay(M: dict, t: int, j: int, v, exh: bool = False, entry: int = ENTRY) -> dict | None:
+    """entry＝09:00 起第幾分鐘。進場那根 1 分 K 的開盤放空（09:05；exh＝力竭後下一分鐘）；昨收 +7.5% 停損；沒停損收盤補 → 欄位；None＝不能算（1 分 K 不完整）"""
     if not v or not v[1] or v[1][0][0] != 0:
         return None
     a = np.array(v[1], float)
@@ -182,9 +182,9 @@ def replay(M: dict, t: int, j: int, v, exh: bool = False) -> dict | None:
         if i is None:
             return {"skip": "09:45 前沒有力竭"}
     else:
-        i = int(np.searchsorted(a[:, 0], ENTRY))
-        if i >= len(a) or a[i, 0] > ENTRY + 2:
-            return {"skip": "09:05～09:07 沒有成交"}
+        i = int(np.searchsorted(a[:, 0], entry))
+        if i >= len(a) or a[i, 0] > entry + 2:
+            return {"skip": f"09:{entry:02d}～09:{entry + 2:02d} 沒有成交"}
     e, hm = a[i, 1], lambda m: f"{9 + int(m) // 60:02d}:{int(m) % 60:02d}"
     if a[:i, 2].max() >= sp or e >= sp:
         return {"skip": "進場前已到停損價"}
