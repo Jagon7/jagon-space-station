@@ -59,6 +59,9 @@ RULES = [
     ("超額移動停損 20%（最長 120）", {"kind": "xtrail", "x": 0.20, "cap": 120}),
     ("超額跌破 10 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 10, "min": 3, "cap": 120}),
     ("超額跌破 20 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 20, "min": 3, "cap": 120}),
+    ("到期還是候選就續抱（到期當天有訊號）", {"kind": "roll", "look": 1, "newhigh": False}),
+    ("到期還是候選就續抱（近 5 天有訊號）", {"kind": "roll", "look": 5, "newhigh": False}),
+    ("到期還是候選就續抱（持有期間有訊號）", {"kind": "roll", "look": 20, "newhigh": False}),
     ("部分出場：1/2＋扣大盤移動停損 20%", {"kind": "split", "w": 0.5, "sub": {"kind": "xtrail", "x": 0.20}, "cap": 120}),
     ("部分出場：1/2＋扣大盤移動停損 15%", {"kind": "split", "w": 0.5, "sub": {"kind": "xtrail", "x": 0.15}, "cap": 120}),
     ("部分出場：1/2＋移動停損 15%", {"kind": "split", "w": 0.5, "sub": {"kind": "trail", "x": 0.15}, "cap": 120}),
@@ -135,7 +138,7 @@ def newhigh(rules=RULES, verbose=True):
             f, b, prior = t["f"], t["b"], t["prior"]
             d, o, h, cl = f["d"], f["o"], f["h"], f["c"]
             E = cl[b]
-            cap = BASE if r["kind"] in ("base", "fake", "black2") else r["cap"]
+            cap = BASE if r["kind"] in ("base", "fake", "black2", "roll") else r["cap"]
             path, mc, mh, half, sold = [(d[b], 0.0)], E, E, None, False
             w = r.get("w", 0.5)
             rr = r.get("sub", r)
@@ -226,7 +229,7 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
         t0 = next(i for i, d in enumerate(days) if d >= start)
         cash, pos, eq, trades, expo, pend = 1.0, {}, {}, [], {}, []
         rng = np.random.default_rng(seed) if seed is not None else None
-        cap = BASE if r["kind"] in ("base", "fake", "black2") else r["cap"]
+        cap = BASE if r["kind"] in ("base", "fake", "black2", "roll") else r["cap"]
         for t in range(t0, len(days)):
             # 1 前一天收盤觸發 → 今天開盤先賣
             for j in [j for j, p in pos.items() if p.get("go")]:
@@ -285,7 +288,10 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
                     cash += v * r["w"] * (1 - cst / 2)
                     p["proc"] += v * r["w"] * (1 - cst / 2)
                     p["val"], p["last"], p["half"] = v * (1 - r["w"]), a, True
-                if exitp is None and k >= cap and C[t, j] > F["ld"][t, j] + 1e-9:
+                if r["kind"] == "roll" and t - p.get("rt", p["t"]) + 1 >= cap and sig[max(0, t - r["look"] + 1):t + 1, j].any():
+                    p["rt"] = t + 1   # 到期前又出訊號（還是候選）→ 不賣，從明天起再抱一輪
+                    p["rolls"] = p.get("rolls", 0) + 1
+                if exitp is None and t - p.get("rt", p["t"]) + 1 >= cap and C[t, j] > F["ld"][t, j] + 1e-9:
                     exitp, why = a, f"持有 {cap} 天"
                 if exitp is not None:
                     v = p["val"] * exitp / p["last"]
@@ -455,6 +461,47 @@ def theme(verbose=True):
     return {**grp, **res}
 
 
+# ───────── 續抱：持有中同一檔又出訊號 → 不另外買一筆，延長原本那筆（2026-12-27） ─────────
+def roll_newhigh(verbose=True):
+    import research_scorecard as SC
+    COST = 0.47
+    tr = SC.newhigh_trades(meta=True)
+    res = {"現行（各筆獨立，重疊時部位疊加）": slim(SC.swing_report(tr, "現行"))}
+    by = {}
+    for t in tr:
+        by.setdefault(t["code"], []).append(t)
+    for look, nm in ((12, "持有中又出訊號就延長（不另外買）"), (3, "到期前 3 天內又出訊號才延長")):
+        out, n_roll, saved = [], 0, 0
+        for c, ts in by.items():
+            ts.sort(key=lambda x: x["b"])
+            k = 0
+            while k < len(ts):
+                t0 = ts[k]
+                f, b = t0["f"], t0["b"]
+                end = b + 12
+                k += 1
+                while k < len(ts) and ts[k]["b"] <= end - 1 and ts[k]["b"] >= end - look:
+                    end = ts[k]["b"] + 12
+                    k += 1
+                    n_roll += 1
+                while k < len(ts) and ts[k]["b"] < end:   # 持有中但不在延長窗內的訊號：照現行另買一筆
+                    out.append(ts[k])
+                    k += 1
+                d, o, cl = f["d"], f["o"], f["c"]
+                E = cl[b]
+                end = min(end, len(d) - 1)
+                path = [(d[b], 0.0)] + [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, end)]
+                path.append((d[end], (o[end] / E - 1) * 100 - COST))
+                out.append({"code": c, "path": path})
+        rep = slim(SC.swing_report(out, nm))
+        rep["rolls"] = n_roll
+        res[nm] = rep
+        if verbose:
+            show(nm, rep)
+            print("    延長次數", n_roll)
+    return res
+
+
 def main():
     want = sys.argv[1] if len(sys.argv) > 1 else "all"
     out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
@@ -469,6 +516,14 @@ def main():
     if want == "entry":
         print("== live_newhigh 進場方式 ==")
         out["newhigh_entry"] = entry()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want == "roll":
+        print("== live_newhigh 續抱 ==")
+        out["newhigh_roll"] = roll_newhigh()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        print("== sw_nh_lowdt 續抱 ==")
+        res, _ = lowdt([x for x in RULES if x[1]["kind"] in ("base", "roll")])
+        out.setdefault("sw_nh_lowdt", {}).update(res)
         OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     if want == "theme":
         print("== live_theme 出場 ==")
@@ -507,7 +562,7 @@ def write_md(out):
          "> 程式：`scripts/research_exit_opt.py`；結果：`data/research/exit_opt.json`。收盤判斷、隔天開盤賣；成本 0.47%（波段）。",
          "> live_newhigh 用總表同一套逐筆口徑（swing_report，本金＝同時持有第 90 百分位筆數）；sw_nh_lowdt 用 10 格複利（sw_sim 口徑、停損 −12%）。", ""] + CONCLUSION
     for sid, title in (("live_newhigh", "創新高動能"), ("sw_nh_lowdt", "大型低當沖比創 60 日新高"),
-                       ("newhigh_entry", "創新高動能｜進場方式"), ("live_theme", "族群點火｜出場")):
+                       ("newhigh_entry", "創新高動能｜進場方式"), ("newhigh_roll", "創新高動能｜續抱"), ("live_theme", "族群點火｜出場")):
         res = out.get(sid)
         if not res:
             continue
