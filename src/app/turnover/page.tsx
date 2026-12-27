@@ -6,8 +6,8 @@ import TurnoverDashboard from "@/components/strategy/TurnoverDashboard";
 
 export default function Page() {
   return (
-    <PageShell title="散戶擁擠力竭反轉" subtitle="週轉率高、當沖比高（散戶擁擠）的股票，隔天早盤拉高後力竭轉弱就放空；下面附全市場週轉率排行、高當沖比開高走低名單與「週轉率越高、隔天越容易開高走低」的歷史回測。" badge="Crowd Exhaustion">
-      <DtPreview only={["exhaust", "dtFade"]} />
+    <PageShell title="散戶擁擠力竭反轉" subtitle="週轉率高、當沖比高（散戶擁擠）的股票，隔天早盤拉高後力竭轉弱就放空；下面附全市場週轉率排行與「週轉率越高、隔天越容易開高走低」的歷史回測。" badge="Crowd Exhaustion">
+      <DtPreview only={["exhaust"]} />
       <ExhaustSection />
       <ExhaustHistory />
       <TurnoverDashboard />
