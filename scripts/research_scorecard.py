@@ -963,7 +963,7 @@ def main():
         "luLock": lambda: (lambda s: daytrade_report_delay(s[0], "漲停隔日黑K（一家主鎖，09:05 空）", DELAY["luLock"], s[1]))(sig_lulock(P)),
         "gWeak": lambda: daytrade_report_delay(sig_gweak(P), "空族群弱勢（09:20 空）", DELAY["gWeak"]),
         "blackbody": lambda: blackk2_report("blackbody", "股性黑K（試行，09:05 空、收盤補，每天 Z 最高 10 檔）"),
-        "weakpop": lambda: blackk2_report("weakpop", "弱勢股急漲（不建議・只記錄，09:05 空、收盤補，每天 Z 最高 10 檔）"),
+        "weakpop": lambda: blackk2_report("weakpop", "弱勢股急漲（2026-12-27 已取消，09:05 空、收盤補，每天 Z 最高 10 檔）"),
         "covernext": covernext_report,
         "overnightWeak": lambda: fixed10_report("dt50_h1", "隔夜強日內弱（09:05 空、收盤補，最多 10 檔）"),
         "hotRed": lambda: fixed10_report("dt50b_hot", "人氣王收紅（09:05 空、收盤補，最多 10 檔）"),
