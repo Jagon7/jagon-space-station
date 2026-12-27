@@ -390,6 +390,18 @@ def blackk2_report(fid, name):
     return _dt_rep(trades, byd, name, [d for d in sorted(_twii()) if d <= max(byd)])
 
 
+def covernext_report():
+    """融券最後回補日隔天放空：讀研究的逐筆明細（2015 起，股票開盤空、收盤補，已扣 0.23% 成本；個股期價差沒算）"""
+    import csv
+    trades, byd = [], defaultdict(list)
+    with open(DATA / "research" / "reports" / "dt_covernext_trades.csv", encoding="utf-8-sig") as fh:
+        for r in csv.DictReader(fh):
+            d, v = r["進場日"], float(r["報酬%（扣成本）"])
+            trades.append({"in": d, "out": d, "ret": v / 100, "hold": 0, "code": r["代號"], "stopped": r["出場原因"].startswith("停損")})
+            byd[d].append(v)
+    return _dt_rep(trades, byd, "融券最後回補日隔天放空（用股票價格，09:00 空、收盤補，最多 10 檔）", [d for d in sorted(_twii()) if d <= max(byd)])
+
+
 # ---------------- 股票波段（每筆固定 1 單位、逐日按收盤計損益） ----------------
 
 def swing_report(trades, name, extra=None, days=None):
@@ -870,6 +882,7 @@ def main():
         "gWeak": lambda: daytrade_report_delay(sig_gweak(P), "空族群弱勢（09:20 空）", DELAY["gWeak"]),
         "blackbody": lambda: blackk2_report("blackbody", "股性黑K（試行，09:05 空、收盤補，每天 Z 最高 10 檔）"),
         "weakpop": lambda: blackk2_report("weakpop", "弱勢股急漲（不建議・只記錄，09:05 空、收盤補，每天 Z 最高 10 檔）"),
+        "covernext": covernext_report,
         "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中，只做藍燈散戶擁擠）"),
         "euphoria": lambda: intraday_report(euphoria_trades(), "狂歡開盤放空（09:00 開盤空、收盤補）"),
         "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),

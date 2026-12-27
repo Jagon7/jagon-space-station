@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-測試觀察（紙上、不下單）：融券最後回補日隔天放空（dt_covernext，報告 docs/research/dt_covernext.md，規格 docs/research/dt_covernext_live.md）
-2026-12-27 使用者：「可以上測試觀察，網頁及推播」。
+上線（只推播、記錄，不下單）：融券最後回補日隔天放空（dt_covernext，報告 docs/research/dt_covernext.md，規格 docs/research/dt_covernext_live.md）
+2026-12-27 使用者：先說「可以上測試觀察，網頁及推播」，同日把它列入上線的當沖策略。
 規則：今天是停券預告的「最後回補日」、有個股期、20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元 → 下一個交易日開盤空、收盤補；
       成交大的優先，最多 10 檔；開盤漲停或跌停不空；停損＝股票碰到昨收 +7.5%。減資的停券不算（同回測）。
 要回答的問題：回測用股票價格，實際只能用個股期。所以每筆同時記「股票價」和「個股期買賣價」（盤中 covernext_intraday.py 記），滿 30 筆比較。
@@ -28,7 +28,7 @@ OUT = DATA / "strategy" / "covernext_live.json"
 TERM = DATA / "strategy" / "cover_term.json"
 FILLS = DATA / "strategy" / "covernext_fills.json"
 STATE = DATA / "notify" / "covernext-sent.json"
-NAME, TAG, COLOR = "融券最後回補隔日放空", "測試觀察・紙上", "#0369A1"
+NAME, TAG, COLOR = "融券最後回補日隔天放空", "上線・紙上記錄", "#0369A1"
 START = "2026-12-28"
 TOP, MIN_VAL, MIN_PX = 10, 5e7, 10.0
 COST = costs.cost("stock_daytrade")     # 股票口徑，和回測相同（來回 0.23%）
@@ -190,15 +190,15 @@ def alert(dry: bool) -> int:
         print("今天的名單已發過")
         return 0
     c = doc["cand"]
-    m = _msg(f"🧪【{TAG}】{NAME}：明天 {len(c)} 檔", f"{md(nxt)} 當沖空・今天（{md(doc['asof'])}）是最後回補日")
-    m.line("只記錄、不下單。明早 09:00 開盤後推定案，碰停損即時推，收盤後推損益", color="#64748B", bold=True)
+    m = _msg(f"📉【{TAG}】{NAME}：明天 {len(c)} 檔", f"{md(nxt)} 當沖空・今天（{md(doc['asof'])}）是最後回補日")
+    m.line("程式只推播和記錄，不會下單。明早 09:00 開盤後推定案，碰停損即時推，收盤後推損益", color="#64748B", bold=True)
     for s in doc.get("stale") or []:
         m.line(f"⚠️ {s}，名單可能不完整", color="#DC2626", bold=True)
     if c:
         m.line(COND, bold=True)
         m.section("做空（個股期）", f"{len(c)} 檔")
         for x in c:
-            m.plan(x["name"], x["code"], "空（個股期・紙上）", "09:00 開盤", "限價掛個股期當下買價", "13:30 收盤後", "限價掛個股期當下賣價",
+            m.plan(x["name"], x["code"], "空（個股期）", "09:00 開盤", "限價掛個股期當下買價", "13:30 收盤後", "限價掛個股期當下賣價",
                    f"股票碰到 {x['stop']:g}（昨收 {x['close']:g} +7.5%）",
                    why=f"{x['why']}・20 日均成交 {x['valYi']:g} 億" + (f"・5 天前券資比 {x['shortRatio']:g}%" if x.get("shortRatio") is not None else ""), color=COLOR)
         m.note("個股期今晚沒有明早的價格，實際限價以明早 09:00 推播為準")
@@ -215,6 +215,7 @@ def alert(dry: bool) -> int:
         for x in doc["upcoming"][:8]:
             m.stock(x["name"], x["code"], x["why"], f"{md(x['short'])} 放空", color="#64748B")
     m.note(BT)
+    m.note("還不知道：用個股期能不能賺到一樣多，正在逐筆記錄期貨買賣價，滿 30 筆比較")
     print(m.text())
     if dry:
         return 0
@@ -325,7 +326,7 @@ def fill(push: bool, dry: bool) -> int:
 def pnl_msg(new: list, s: dict):
     d = new[-1]["date"]
     ok = [t for t in new if t["ret"] is not None]
-    m = _msg(f"🧪【{TAG}】{NAME}：{md(d)} 紙上損益", f"做 {len(ok)} 筆" + (f"・用股票價平均 {mean(t['ret'] for t in ok):+.2f}%" if ok else ""))
+    m = _msg(f"📉【{TAG}】{NAME}：{md(d)} 紙上損益", f"做 {len(ok)} 筆" + (f"・用股票價平均 {mean(t['ret'] for t in ok):+.2f}%" if ok else ""))
     for t in new:
         if t["ret"] is None:
             m.stock(t["name"], t["code"], "—", "等隔天" if t.get("pending") else "沒做", sub=t["note"], color="#64748B")

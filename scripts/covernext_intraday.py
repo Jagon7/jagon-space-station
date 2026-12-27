@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-融券最後回補隔日放空（測試觀察）盤中紀錄：只看報價、不下單。flow_live.py 啟動後呼叫 start()，自己一條執行緒。
+融券最後回補日隔天放空盤中紀錄：只看報價、不下單。flow_live.py 啟動後呼叫 start()，自己一條執行緒。
 名單：data/strategy/covernext_live.json（前一晚 covernext_live.py build；next＝今天才用）→ 紀錄 data/strategy/covernext_fills.json
   09:00 起每 5 秒看一次，股票一開盤就記：股票開盤價、個股期買一賣一（進場用買一）→ 推「今天定案」
   之後每 10 秒：股票最高碰到昨收 +7.5% → 記個股期賣一（停損回補）並即時推
@@ -38,15 +38,18 @@ def opened(s, today: str) -> bool:
     return d.date().isoformat() == today and (d.hour >= 9 or 1 <= d.hour <= 5) and bool(s.open)
 
 
-def contracts(api, codes, today: str) -> dict:
+def contracts(api, codes, today: str, log=print) -> dict:
     """{股票代號: {"std": 契約, "mini": 契約}}；data/settlement/contracts.json 對照期交所契約代號"""
     ref = json.loads((DATA / "settlement" / "contracts.json").read_text(encoding="utf-8"))["contracts"]
     want = {k: (v[0], "std" if v[1] == 2000 else "mini") for k, v in ref.items() if v[0] in codes and v[1] in (2000, 100)}
     out: dict = {}
     for k, (code, kind) in want.items():
         try:
-            items = [c for c in api.Contracts.Futures[f"{k}F"] if not str(c.code).endswith(("R1", "R2"))]
-        except Exception:  # noqa: BLE001
+            cat = api.Contracts.Futures[f"{k}F"]
+            items = [cat[c] if isinstance(c, str) else c for c in cat]   # 永豐的類別逐項取出來可能是代號字串
+            items = [c for c in items if c is not None and not str(c.code).endswith(("R1", "R2"))]
+        except Exception as e:  # noqa: BLE001
+            log(f"{NAME}：{code} 個股期契約 {k}F 讀不到（{type(e).__name__}：{e}）")
             continue
         live = [(str(c.delivery_date).replace("/", "-"), c) for c in items]
         live = sorted(((d, c) for d, c in live if d > today), key=lambda x: x[0])   # 今天到期的不用
@@ -75,7 +78,7 @@ class Watch:
         for c, k in self.stk.items():
             if k is not None and k.limit_up:
                 self.rows[c]["lu"], self.rows[c]["ld"] = float(k.limit_up), float(k.limit_down)
-        self.fut = contracts(api, set(self.rows), self.today)
+        self.fut = contracts(api, set(self.rows), self.today, self.log)
 
     def snap(self) -> dict:
         ks = [k for k in self.stk.values() if k is not None] + [k for v in self.fut.values() for k in v.values()]
@@ -159,13 +162,13 @@ class Watch:
     def open_msg(self, now):
         go = [(x, self.rec[c]) for c, x in self.rows.items() if self.rec[c].get("open") and not self.rec[c].get("skip")]
         late = (now.hour, now.minute) >= LATE
-        m = self._msg(("⏰ 補發 " if late else "") + f"🧪【{TAG}】{NAME}：今天 {len(go)} 檔", f"{md(self.today)} {now:%H:%M}・開盤後確認")
-        m.line("⏰ 已過進場時間，不要追" if late else "只記錄、不下單", color="#DC2626" if late else "#64748B", bold=True)
+        m = self._msg(("⏰ 補發 " if late else "") + f"📉【{TAG}】{NAME}：今天 {len(go)} 檔", f"{md(self.today)} {now:%H:%M}・開盤後確認")
+        m.line("⏰ 已過進場時間，不要追" if late else "程式只推播和記錄，不會下單", color="#DC2626" if late else "#64748B", bold=True)
         for x, r in go:
             fq = (r.get("futOpen") or {}).get(r.get("kind")) or {}
             px = f"限價 {r['futIn']:g}（{r['contract']} 買價；賣價 {fq['ask']:g}）" if r.get("futIn") and fq.get("ask") else \
                 f"限價 {r['futIn']:g}（{r['contract']} 買價）" if r.get("futIn") else f"限價：不知道（{r.get('futWhy')}）"
-            m.plan(x["name"], x["code"], "空（個股期・紙上）", "09:00 開盤", px, "13:30 收盤後", "限價掛個股期當下賣價",
+            m.plan(x["name"], x["code"], "空（個股期）", "09:00 開盤", px, "13:30 收盤後", "限價掛個股期當下賣價",
                    f"股票碰到 {x['stop']:g}（昨收 {x['close']:g} +7.5%）", why=f"股票開盤 {r['open']:g}（{(r['open'] / x['close'] - 1) * 100:+.1f}%）", color=COLOR)
         no = [(x, self.rec[c].get("skip") or "還沒開盤") for c, x in self.rows.items() if not self.rec[c].get("open") or self.rec[c].get("skip")]
         if not go:
@@ -231,6 +234,8 @@ def check(codes: list[str]) -> int:
         time.sleep(1)
     w = Watch([{"code": c, "name": c, "close": 1.0, "stop": 1e9, "lu": 1e9, "ld": 0.0} for c in codes], datetime.now(TPE).date().isoformat())
     w.attach(api)
+    root = api.Contracts.Futures
+    print("期貨類別", type(root).__name__, [str(x)[:60] for x in list(root)[:3]], "DVF:", [str(x)[:120] for x in list(root["DVF"])[:3]] if root["DVF"] is not None else None)
     sn = w.snap()
     for c in codes:
         s = sn.get(c)

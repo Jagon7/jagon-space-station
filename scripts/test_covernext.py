@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""融券最後回補隔日放空（測試觀察）自我測試：python3 scripts/test_covernext.py（假報價、不登入、不推播）
+"""融券最後回補日隔天放空自我測試：python3 scripts/test_covernext.py（假報價、不登入、不推播）
 test_replay 用歷史停券預告重跑名單和用股票價的損益，和研究逐筆明細比對。"""
 import csv
 import gzip

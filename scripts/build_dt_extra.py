@@ -244,7 +244,7 @@ def build_climb(data_dir: Path, out: Path):
     print(f"量價齊揚：{'有資料' if m is not None else '營運還沒產生 climb_live.json'}，觀察 {len(watch)}、收盤名單 {len(cand)}、持倉 {len(pos)}；回測逐筆 {len(bt_tr)} 筆 → public/data/climb.json")
 
 
-TRIAL_NAMES = {"blackbody": "股性黑K（試行）", "weakpop": "弱勢股急漲（不建議・只記錄）", "covernext": "融券最後回補隔日放空（測試觀察）"}
+TRIAL_NAMES = {"blackbody": "股性黑K（試行）", "weakpop": "弱勢股急漲（不建議・只記錄）", "covernext": "融券最後回補日隔天放空"}
 
 
 def build_preview(data_dir: Path, out: Path):
@@ -379,6 +379,39 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
     print(f"股性黑K／弱勢股急漲：紙上紀錄{'有' if live else '還沒有（營運未產生 dt_trial.json）'} → public/data/dt_trial.json")
 
 
+def build_covernext(data_dir: Path, out: Path, recent: int = 30):
+    """融券最後回補日隔天放空（/covernext）：營運 data/strategy/covernext_live.json（名單、預告、紀錄）＋研究報告的數值表（照抄、不重算）"""
+    import csv, shutil
+    live = _load(data_dir / "strategy" / "covernext_live.json", None)
+    reg = ((_load(data_dir / "research" / "registry.json", {}) or {}).get("items") or {}).get("dt_covernext") or {}
+    root = data_dir.parent
+    md = root / "docs" / "research" / "dt_covernext.md"
+    sec = _md_sections(md.read_text(encoding="utf-8")) if md.exists() else {}
+    def pick(prefix):
+        return next((v for k, v in sec.items() if k.startswith(prefix)), [])
+    table = []
+    for x in pick("2. 關鍵數值"):
+        c = [_plain(y) for y in x.strip().strip("|").split("|")]
+        if len(c) == 2 and c[0] != "項目" and not set(c[0]) <= set("-: "):
+            table.append(c)
+    img = root / "docs" / "research" / "img" / "dt_covernext.png"
+    if img.exists():
+        (out / "research_img").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(img, out / "research_img" / img.name)
+    bt = []
+    f = data_dir / "research" / "reports" / "dt_covernext_trades.csv"
+    if f.exists():
+        with f.open(encoding="utf-8-sig") as fh:
+            for r in list(csv.DictReader(fh))[-recent:][::-1]:
+                bt.append({"date": r["進場日"], "code": r["代號"], "name": r["名稱"], "ret": _r(float(r["報酬%（扣成本）"])), "exit": r["出場原因"]})
+    keys = ("asof", "next", "updatedAt", "start", "cand", "excluded", "upcoming", "stale", "trades", "summary")
+    doc = {"ready": live is not None, **{k: (live or {}).get(k) for k in keys}, "live": reg.get("live"), "table": table,
+           "img": f"research_img/{img.name}" if img.exists() else None, "btRecent": bt,
+           "cases": [_plain(x.lstrip("- ")) for x in pick("7. 怎麼應用") if x.startswith(("- 最好", "- 最差"))]}
+    _dump(out / "covernext.json", doc)
+    print(f"融券最後回補日隔天放空：{'名單 ' + str(doc['next']) + ' ' + str(len(doc['cand'] or [])) + ' 檔' if live else '還沒有 covernext_live.json'} → public/data/covernext.json")
+
+
 def build_trade_picks(data_dir: Path, out: Path):
     """首頁「交易推薦」：照抄 data/strategy/trade_picks.json（2026-12-25 使用者要求；計算在另一個 thread），沒有就寫 ready=false"""
     doc = _load(data_dir / "strategy" / "trade_picks.json", None)
@@ -397,4 +430,5 @@ def build(data_dir: Path, out: Path):
     build_euphoria(data_dir, out)
     build_wap(data_dir, out)
     build_dt_trial(data_dir, out)
+    build_covernext(data_dir, out)
     build_trade_picks(data_dir, out)
