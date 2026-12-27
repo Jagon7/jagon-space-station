@@ -38,19 +38,15 @@ def opened(s, today: str) -> bool:
     return d.date().isoformat() == today and (d.hour >= 9 or 1 <= d.hour <= 5) and bool(s.open)
 
 
-def contracts(api, codes, today: str, log=print) -> dict:
+def contracts(api, codes, today: str) -> dict:
     """{股票代號: {"std": 契約, "mini": 契約}}；data/settlement/contracts.json 對照期交所契約代號"""
     ref = json.loads((DATA / "settlement" / "contracts.json").read_text(encoding="utf-8"))["contracts"]
     want = {k: (v[0], "std" if v[1] == 2000 else "mini") for k, v in ref.items() if v[0] in codes and v[1] in (2000, 100)}
     out: dict = {}
     for k, (code, kind) in want.items():
-        try:
-            cat = api.Contracts.Futures[f"{k}F"]
-            items = [cat[c] if isinstance(c, str) else c for c in cat]   # 永豐的類別逐項取出來可能是代號字串
-            items = [c for c in items if c is not None and not str(c.code).endswith(("R1", "R2"))]
-        except Exception as e:  # noqa: BLE001
-            log(f"{NAME}：{code} 個股期契約 {k}F 讀不到（{type(e).__name__}：{e}）")
-            continue
+        cat = getattr(api.Contracts.Futures, f"{k}F", None)   # 只能用屬性取，用 ["DVF"] 會 KeyError（1.7.9 實測）
+        items = [cat[c] if isinstance(c, str) else c for c in (cat if cat is not None else [])]
+        items = [c for c in items if not str(c.code).endswith(("R1", "R2"))]
         live = [(str(c.delivery_date).replace("/", "-"), c) for c in items]
         live = sorted(((d, c) for d, c in live if d > today), key=lambda x: x[0])   # 今天到期的不用
         if live:
@@ -78,7 +74,7 @@ class Watch:
         for c, k in self.stk.items():
             if k is not None and k.limit_up:
                 self.rows[c]["lu"], self.rows[c]["ld"] = float(k.limit_up), float(k.limit_down)
-        self.fut = contracts(api, set(self.rows), self.today, self.log)
+        self.fut = contracts(api, set(self.rows), self.today)
 
     def snap(self) -> dict:
         ks = [k for k in self.stk.values() if k is not None] + [k for v in self.fut.values() for k in v.values()]
@@ -197,6 +193,11 @@ class Watch:
             hm = (now.hour, now.minute)
             if hm >= (13, 34) or all("closeAt" in r or r.get("skip") for r in self.rec.values()):
                 break
+            if hm < (9, 0) and len(self.fut) < len(self.rows):   # 期貨商品檔登入後才在背景下載，還沒到就再對一次
+                try:
+                    self.attach(self.api)
+                except Exception as e:  # noqa: BLE001
+                    self.log(f"{NAME}契約讀取失敗：{e}")
             if hm >= (9, 0):
                 try:
                     self.step(now, self.snap())
@@ -207,7 +208,7 @@ class Watch:
                         self.log(f"{NAME}快照失敗：{e}")
             time.sleep(5 if hm < (9, 5) or hm >= (13, 29) else 10)
         self.save()
-        self.log(f"{NAME}：盤中紀錄結束")
+        self.log(f"{NAME}：盤中紀錄結束，對到個股期 {len(self.fut)}／{len(self.rows)} 檔")
 
 
 def start(api, today: str, send=None, log=print):
@@ -227,23 +228,13 @@ def check(codes: list[str]) -> int:
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     for _ in range(60):
         try:
-            if api.Contracts.Stocks["2330"] is not None and api.Contracts.Futures["CDF"] is not None:
+            if api.Contracts.Stocks["2330"] is not None and list(api.Contracts.Futures.CDF):
                 break
         except Exception:  # noqa: BLE001
             pass
         time.sleep(1)
     w = Watch([{"code": c, "name": c, "close": 1.0, "stop": 1e9, "lu": 1e9, "ld": 0.0} for c in codes], datetime.now(TPE).date().isoformat())
     w.attach(api)
-    root = api.Contracts.Futures
-    ks = [x if isinstance(x, str) else type(x).__name__ + ":" + str(x)[:150] for x in list(root)]
-    print("期貨類別", type(root).__name__, len(ks), ks[:8], ks[-3:], [n for n in dir(root) if not n.startswith("__")][:40], flush=True)
-    for q in ("DVF", "DV", "TXF", "CDF"):
-        try:
-            v = getattr(root, q, None)
-            v = v if v is not None else root[q]
-            print(q, type(v).__name__, [str(x)[:260] for x in list(v)[:2]], flush=True)
-        except Exception as e:  # noqa: BLE001
-            print(q, type(e).__name__, e, flush=True)
     sn = w.snap()
     for c in codes:
         s = sn.get(c)

@@ -84,7 +84,7 @@ def test_late_and_missing():
 
 def test_contracts():
     c = lambda code, d: NS(code=code, delivery_date=d)  # noqa: E731
-    api = NS(Contracts=NS(Futures={"DVF": [c("DVFR1", "2027/01/20"), c("DVFB7", "2027/02/17"), c("DVFA7", "2027/01/20")], "PUF": [c("PUFA7", "2027/01/20")]}))
+    api = NS(Contracts=NS(Futures=NS(DVF=[c("DVFR1", "2027-01-20"), c("DVFB7", "2027-02-17"), c("DVFA7", "2027-01-20")], PUF=[c("PUFA7", "2027-01-20")])))
     f = I.contracts(api, {"2454"}, "2026-12-30")
     assert f["2454"]["std"].code == "DVFA7" and f["2454"]["mini"].code == "PUFA7"
     assert I.contracts(api, {"2454"}, "2027-01-20")["2454"]["std"].code == "DVFB7"   # 今天到期換下個月
