@@ -53,6 +53,8 @@ US_TICKERS = {
     "SI=F": "白銀", "PL=F": "白金", "^XAU": "費城金銀指數", "^HUI": "金蟲指數",
     # 航運：乾散貨運價期貨 ETF、全球航運 ETF、散裝與貨櫃船公司
     "BDRY": "乾散貨運價 ETF", "BOAT": "全球航運 ETF", "SBLK": "Star Bulk", "MATX": "Matson",
+    # 材料替代指標（2026-12-27 補舊「商品報價」任務的缺口）：鋰電 ETF、塑化 LyondellBasell、玻纖布中國巨石（上海）
+    "LIT": "鋰電 ETF", "LYB": "LyondellBasell", "600176.SS": "中國巨石",
 }
 
 

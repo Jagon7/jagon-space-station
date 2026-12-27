@@ -1031,6 +1031,24 @@ def morning_brief(dry: bool, force: bool = False) -> int:
             fmt = f"{q['close']:,.2f}" if q["close"] < 100 else f"{q['close']:,.0f}"
             m.kv(name, f"{fmt}（{q['chg']:+.2f}%）", color=sign_tone(q["chg"]) if sym != "TWD=X" else "#0F172A")
 
+    # 2.5) 商品報價日報（2026-12-27 補舊「商品報價-每日日報」任務）：每天列全部品項，大幅異動另外由 commodity_alert 推
+    try:
+        ser = (load_data("intel/us.json", {}) or {}).get("series") or {}
+        rows_c = []
+        for sym, (cname, _fl, _sect) in COMMODITIES.items():
+            s_ = [x for x in ser.get(sym) or [] if x[1]]
+            if len(s_) >= 2:
+                rows_c.append((cname, s_[-1][0], s_[-1][1], (s_[-1][1] / s_[-2][1] - 1) * 100))
+        miss = [n for sym, (n, _a, _b) in COMMODITIES.items() if n not in {r[0] for r in rows_c}]
+        if rows_c:
+            m.section("商品報價", f"{len(rows_c)} 項")
+            for cname, d_, px, ch in rows_c:
+                m.kv(f"{cname}（{md(d_)}）", f"{px:,.2f}（{ch:+.2f}%）", color=sign_tone(ch))
+            if miss:
+                m.note("抓不到：" + "、".join(miss))
+    except Exception as e:  # noqa: BLE001
+        print(f"商品報價日報失敗：{e}")
+
     # 3) 市場風險
     rk = load("risk.json", {}) or {}
     if rk.get("temp") is not None:
@@ -3177,12 +3195,15 @@ COMMODITIES = {
     "CL=F": ("原油", 4.0, "塑化、油電燃氣、航空"), "HG=F": ("銅", 3.0, "電線電纜、PCB 銅箔基板"),
     "GC=F": ("黃金", 2.5, "金銀珠寶、避險"), "SI=F": ("白銀", 4.0, "金屬、太陽能銀漿"), "PL=F": ("白金", 4.0, "汽車觸媒"),
     "BDI": ("BDI 散裝運價", 6.0, "散裝航運"), "SCFI": ("SCFI 貨櫃運價（週）", 5.0, "貨櫃航運"), "BDRY": ("乾散貨運價 ETF", 6.0, "散裝航運"),
+    # 2026-12-27 補舊「商品報價」任務的缺口：材料價格的替代指標（股價／ETF，不是報價本身）
+    "MU": ("美光（DRAM 指標）", 5.0, "記憶體"), "LIT": ("鋰電 ETF（碳酸鋰指標）", 4.0, "電池材料"),
+    "LYB": ("LyondellBasell（塑化指標）", 4.0, "塑化"), "600176.SS": ("中國巨石（玻纖布指標）", 4.0, "玻纖布、CCL"),
 }
 
 
 def commodity_alert(dry: bool, force: bool = False) -> int:
     """商品報價大幅異動：最新一天（SCFI 為一週）漲跌 ≥ max(門檻, 2.5 倍近 20 期波動)，或 5 期累積 ≥ max(門檻×2, 2.5×波動×√5)；
-    同一個代號同一個資料日只發一次（併入 08:00 盤前推送）。資料：data/intel/us.json（fetch_intel.py）"""
+    同一個代號同一個資料日只發一次（08:00 盤前推送，另外 fetch-intel 每次執行也檢查，約每 2～3 小時）。資料：data/intel/us.json（fetch_intel.py）"""
     import math
     import statistics as st_
     data = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
@@ -3222,7 +3243,7 @@ def commodity_alert(dry: bool, force: bool = False) -> int:
     print(m.text())
     if dry:
         return 0
-    if not send(m):
+    if not send_telegram(m):   # 只發 Telegram（2026-12-27 起）
         print("（沒有設定任何推播管道，只印出內容）")
     if not force:
         state["sent"] = (state["sent"] + [h["key"] for h in hits])[-300:]
