@@ -462,9 +462,10 @@ def disprule_report():
     ev = DR.trades(flt=lambda m: m["rin"] <= 0)
     f = lambda q: {k: q[k] for k in ("sharpe", "mdd", "n", "avg", "win")}  # noqa: E731
     end = json.loads((DR.OUTD / "result.json").read_text(encoding="utf-8"))["asOf"]    # 截止日跟研究報告一樣，數字才對得起來；報告重跑就會跟著更新
-    rep = bt_report(DR.port([m for m in ev if m["reg"] == "new"], 5, 1.0, DR.NEW, end), "處置股下跌（新制，出關前 3 天開盤買、最後處置日收盤賣，5 檔）", 5,
+    done = [m for m in ev if m["reg"] == "new" and DR.G["days"][m["x"]] <= end]       # 截止日還沒賣掉的不算，跟研究報告一樣
+    rep = bt_report(DR.port(done, 5, 1.0, DR.NEW, end), "處置股下跌（新制，出關前 3 天開盤買、最後處置日收盤賣，5 檔）", 5,
                     "只有新制 2026-08-10 起約 4 個月，不年化；條件是從 18 個變體事後挑的", exit_open=False)
-    rep["oldRule"] = f(DR.pstat([m for m in ev if m["reg"] == "old"]))          # 舊制（2012～2026-08-07）同條件，只當參考
+    rep["oldRule"] = f(DR.pstat([m for m in ev if m["reg"] == "old"], None, "2026-08-07"))          # 舊制（2012～2026-08-07）同條件，只當參考
     return rep
 
 
