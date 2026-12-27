@@ -69,6 +69,7 @@ class Flow:
         self.dto = None  # 85g／高當沖比／空族群弱勢 開盤即時通知（dt_open_live.OpenWatch）
         self.pre = None  # 開盤前試撮判斷：恐慌開盤、連跌開低（preopen_live.PreopenLive）
         self.nh = None   # 大型低當沖比新高（試行）盤中停損（nh_lowdt_live.StopWatch）
+        self.v1x = None  # 當沖比暴增等力竭（dt50_intraday.V1XWatch）
         self.wap = None  # 疑似投信連續賣（wap_live.WapWatch）：每 5 分鐘主動買賣金額，11:30 推參考名單
 
     def on_tick(self, _exchange, t):
@@ -86,6 +87,11 @@ class Flow:
         if self.ex is not None:
             try:
                 self.ex.feed(code, t.datetime, float(t.close or 0))
+            except Exception:  # noqa: BLE001
+                pass
+        if self.v1x is not None:
+            try:
+                self.v1x.feed(code, t.datetime, float(t.close or 0))
             except Exception:  # noqa: BLE001
                 pass
         if self.wap is not None:
@@ -287,6 +293,17 @@ def main():
         log(f"股性黑K／弱勢股急漲試行：盯 {len(bko.codes())} 檔")
     except Exception as e:  # noqa: BLE001
         log(f"股性黑K／弱勢股急漲試行沒啟動：{e}")
+    d50 = v1x = None
+    try:   # 2026-12-27 使用者上線（只推播、不下單）：隔夜強日內弱、人氣王收紅 09:01 推定案、09:05 放空、碰停損推；當沖比暴增等力竭（09:45 前）即時推
+        import dt_open_live
+        import dt50_intraday
+        rec = DATA / "strategy" / "dt50_fills.json"
+        d50 = dt_open_live.OpenWatch.load(DATA / "strategy" / "dt50_today.json", today.isoformat(), send=send, log=log, strats=dt_open_live.DT50, record=rec)
+        d50.path = None
+        v1x = dt50_intraday.V1XWatch.load(DATA / "strategy" / "dt50_today.json", today.isoformat(), send=send, log=log, record=rec)
+        log(f"隔夜強日內弱／人氣王收紅：盯 {len(d50.codes())} 檔；當沖比暴增：" + (f"盯 {len(v1x.codes())} 檔" if v1x else "今天沒有名單"))
+    except Exception as e:  # noqa: BLE001
+        log(f"隔夜強日內弱／人氣王收紅／當沖比暴增沒啟動：{e}")
     mc = None
     try:   # 連跌開低（開盤前掛單版）昨晚名單：開盤前試撮檢查要訂閱
         mc = json.loads((DATA / "strategy" / "margincall_pre.json").read_text(encoding="utf-8"))
@@ -302,13 +319,14 @@ def main():
         log(f"大型低當沖比新高停損監控：{len(nh.codes())} 檔" if nh else "大型低當沖比新高：沒有持倉或今天要買的")
     except Exception as e:  # noqa: BLE001
         log(f"大型低當沖比新高停損監控沒啟動：{e}")
-    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []) + (dto.codes() if dto else []) + (bko.codes() if bko else []) + mc_codes + (nh.codes() if nh else []))
+    codes, names, sectors, cover = universe((ex.codes() if ex else []) + (lu.codes() if lu else []) + (dto.codes() if dto else []) + (bko.codes() if bko else []) + (d50.codes() if d50 else []) + (v1x.codes() if v1x else []) + mc_codes + (nh.codes() if nh else []))
     log(f"訂閱成交金額前 {len(codes)} 名，約占全市場成交 {cover * 100:.0f}%")
     flow = Flow(names, sectors)
     flow.ex = ex
     flow.lu = lu
     flow.dto = dto
     flow.nh = nh
+    flow.v1x = v1x
     wap = None
     try:
         import wap_live
@@ -325,6 +343,10 @@ def main():
         dto.api = api
     if bko is not None:
         bko.api = api
+    if d50 is not None:
+        d50.api = api
+    if v1x is not None:
+        v1x.api = api
     for _ in range(120):  # 等登入後背景下載的商品檔
         try:
             if api.Contracts.Stocks["2330"] is not None:
@@ -430,6 +452,16 @@ def main():
                 bko.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"試行開盤推播檢查失敗：{e}")
+        if d50 is not None:
+            try:
+                d50.check(now)
+            except Exception as e:  # noqa: BLE001
+                log(f"隔夜強日內弱／人氣王收紅檢查失敗：{e}")
+        if v1x is not None:
+            try:
+                v1x.check(now)
+            except Exception as e:  # noqa: BLE001
+                log(f"當沖比暴增檢查失敗：{e}")
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
         publish(doc, not a.no_push)
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")

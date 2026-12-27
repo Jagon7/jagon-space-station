@@ -18,7 +18,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from covernext_live import COLOR, DATA, FILLS, NAME, OUT, TAG, TPE, md
+from covernext_live import COLOR, DATA, FILLS, NAME, OUT, TPE, md
 
 LATE = (9, 5)      # 09:05 以後才看到開盤 → 期貨進場價不算
 
@@ -158,7 +158,7 @@ class Watch:
     def open_msg(self, now):
         go = [(x, self.rec[c]) for c, x in self.rows.items() if self.rec[c].get("open") and not self.rec[c].get("skip")]
         late = (now.hour, now.minute) >= LATE
-        m = self._msg(("⏰ 補發 " if late else "") + f"📉【{TAG}】{NAME}：今天 {len(go)} 檔", f"{md(self.today)} {now:%H:%M}・開盤後確認")
+        m = self._msg(("⏰ 補發 " if late else "") + f"📉 當沖空：{NAME} 今天 {len(go)} 檔", f"{md(self.today)} {now:%H:%M}・開盤後確認")
         m.line("⏰ 已過進場時間，不要追" if late else "程式只推播和記錄，不會下單", color="#DC2626" if late else "#64748B", bold=True)
         for x, r in go:
             fq = (r.get("futOpen") or {}).get(r.get("kind")) or {}
@@ -180,7 +180,7 @@ class Watch:
         self._send(self.open_msg(now))
 
     def push_stop(self, stops):
-        m = self._msg(f"❌【{TAG}】{NAME}：停損", f"{stops[0][1]['stopAt'][:5]}・{len(stops)} 檔")
+        m = self._msg(f"❌ 當沖空停損：{NAME}", f"{stops[0][1]['stopAt'][:5]}・{len(stops)} 檔")
         for x, r in stops:
             m.stock(x["name"], x["code"], f"股票碰到 {x['stop']:g}", f"個股期 {r['futIn']:g} → {r['futStop']:g}" if r.get("futIn") and r.get("futStop") else "個股期：不知道", color="#E5484D")
         self._send(m)

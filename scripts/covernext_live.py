@@ -28,7 +28,7 @@ OUT = DATA / "strategy" / "covernext_live.json"
 TERM = DATA / "strategy" / "cover_term.json"
 FILLS = DATA / "strategy" / "covernext_fills.json"
 STATE = DATA / "notify" / "covernext-sent.json"
-NAME, TAG, COLOR = "融券最後回補日隔天放空", "上線・紙上記錄", "#0369A1"
+NAME, COLOR = "融券最後回補日隔天放空", "#0369A1"
 START = "2026-12-28"
 TOP, MIN_VAL, MIN_PX = 10, 5e7, 10.0
 COST = costs.cost("stock_daytrade")     # 股票口徑，和回測相同（來回 0.23%）
@@ -190,7 +190,7 @@ def alert(dry: bool) -> int:
         print("今天的名單已發過")
         return 0
     c = doc["cand"]
-    m = _msg(f"📉【{TAG}】{NAME}：明天 {len(c)} 檔", f"{md(nxt)} 當沖空・今天（{md(doc['asof'])}）是最後回補日")
+    m = _msg(f"📉 明天當沖空：{NAME} {len(c)} 檔", f"{md(nxt)} 當沖空・依 {md(doc['asof'])} 收盤・只推播、不下單")
     m.line("程式只推播和記錄，不會下單。明早 09:00 開盤後推定案，碰停損即時推，收盤後推損益", color="#64748B", bold=True)
     for s in doc.get("stale") or []:
         m.line(f"⚠️ {s}，名單可能不完整", color="#DC2626", bold=True)
@@ -326,7 +326,7 @@ def fill(push: bool, dry: bool) -> int:
 def pnl_msg(new: list, s: dict):
     d = new[-1]["date"]
     ok = [t for t in new if t["ret"] is not None]
-    m = _msg(f"📉【{TAG}】{NAME}：{md(d)} 紙上損益", f"做 {len(ok)} 筆" + (f"・用股票價平均 {mean(t['ret'] for t in ok):+.2f}%" if ok else ""))
+    m = _msg(f"📉 當沖空紙上損益：{NAME}（{md(d)}）", f"做 {len(ok)} 筆" + (f"・用股票價平均 {mean(t['ret'] for t in ok):+.2f}%" if ok else ""))
     for t in new:
         if t["ret"] is None:
             m.stock(t["name"], t["code"], "—", "等隔天" if t.get("pending") else "沒做", sub=t["note"], color="#64748B")

@@ -39,6 +39,20 @@ TRIAL = {
                         "09:05 限價掛當下成交價放空；沒停損收盤回補。回測不建議，只記錄、不會下單"},
 }
 
+# 2026-12-27 使用者上線（只推播、不下單）：隔夜強日內弱（H1）、人氣王收紅（HOT）（規格 docs/research/dt50_live.md；前一晚名單 data/strategy/dt50_today.json，dt50_live.py build）
+#   09:01 照名次往下扣掉不能先賣後買／開盤漲跌停／開盤不在 0～+5%（含）取前 10 檔推定案；09:05 記進場（最晚 09:07，之前碰停損不做）；碰停損即時推
+#   當沖比暴增（V1X）要等力竭，另由 dt50_intraday.V1XWatch 處理
+DT50 = {
+    "H1": {"title": "🌗 隔夜強日內弱", "at": (9, 1), "entry_at": (9, 5), "late": (9, 7), "top": 10, "gapOpen": True, "gapIncl": True,
+           "entry": "09:05 放空・最晚 09:07", "color": "#7C3AED", "side": "空（當沖）",
+           "cond": "✅ 進場條件：昨晚名單照 Z 往下，扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 的取前 10 檔（不遞補）；"
+                   "09:05 限價掛當下成交價放空，09:05 前已碰停損不做；停損昨收 +7.5%；沒停損收盤回補。只推播、不下單"},
+    "HOT": {"title": "🔥 人氣王收紅", "at": (9, 1), "entry_at": (9, 5), "late": (9, 7), "top": 10, "gapOpen": True, "gapIncl": True,
+            "entry": "09:05 放空・最晚 09:07", "color": "#DB2777", "side": "空（當沖）", "zlab": False,
+            "cond": "✅ 進場條件：昨天成交值前 10 名、漲 ≥ 3%、收紅、週轉率 ≥ 10%；扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 的，"
+                    "09:05 限價掛當下成交價放空，09:05 前已碰停損不做；停損昨收 +7.5%；沒停損收盤回補。只推播、不下單"},
+}
+
 
 class OpenWatch:
     def __init__(self, doc: dict | None, send=None, log=print, path: Path | None = None, today: str = "", strats: dict | None = None,
@@ -175,7 +189,8 @@ class OpenWatch:
         if o >= stop - 1e-6:
             return gap, "開盤已過停損價"
         if self.S[k].get("entry_at"):   # 試行
-            if self.S[k].get("gapOpen") and not (x["gapMin"] < gap < x["gapMax"]):
+            ok = (x["gapMin"] - 1e-9 <= gap <= x["gapMax"] + 1e-9) if self.S[k].get("gapIncl") else (x["gapMin"] < gap < x["gapMax"])
+            if self.S[k].get("gapOpen") and not ok:
                 return gap, f"開盤位階 {gap:+.1f}% 不在 {x['gapMin']:+g}%～{x['gapMax']:+g}%"
             return gap, ""
         if k == "g85":
@@ -225,15 +240,15 @@ class OpenWatch:
                 m.section(f"放空（{cfg['entry']}）", f"{len(go)} 檔")
                 for x, o, gap, last in go:
                     if cfg.get("entry_at"):
-                        m.plan(x["name"], x["code"], "空（當沖・紙上）", "09:05（最晚 09:07）", f"限價掛 09:05 當下成交價（開盤 {o:g}，{gap:+.1f}%）",
+                        m.plan(x["name"], x["code"], cfg.get("side", "空（當沖・紙上）"), "09:05（最晚 09:07）", f"限價掛 09:05 當下成交價（開盤 {o:g}，{gap:+.1f}%）",
                                "收盤", "收盤回補", f"{x['stop']:g}（昨收 {x['close']:g} +7.5%；09:05 前碰到就不做）",
-                               why=f"Z {x.get('z', 0):+.2f}・第 {x.get('rank', '?')} 名", color=cfg["color"])
+                               why=(f"Z {x.get('z', 0):+.2f}・" if cfg.get("zlab", True) else "") + f"第 {x.get('rank', '?')} 名", color=cfg["color"])
                         continue
                     m.plan(x["name"], x["code"], "空 1 單位（當沖）", cfg["entry"].split("（")[0], f"市價（開盤 {o:g}，{gap:+.1f}%" + (f"、現價 {last:g}" if last else "") + "）",
                            "13:25 前", "市價回補", f"{x['stop']:g}（昨收 {x['close']:g} +7.5%）", color=cfg["color"])
             else:
                 src = "昨晚" if cfg.get("entry_at") else "08:30"
-                m.line(f"0 檔：{src}名單 {len(self.c[k])} 檔都不符合開盤條件（原因見下）" if self.c[k] else f"0 檔：{src}沒有名單", color="#64748B")
+                m.line(f"0 檔：{src}名單 {len(self.c[k])} 檔都不符合開盤條件（原因見下）" if self.c[k] else (f"0 檔：{src}名單就是 0 檔（原因見昨晚推播）" if self.doc is not None and cfg.get("entry_at") else f"0 檔：{src}沒有名單"), color="#64748B")
             if skip:
                 shown = [z for z in skip if not z[2].startswith("已滿")][:15]
                 m.section("不做", f"{len(skip)} 檔" + ("（只列前 15 檔）" if len(shown) < len(skip) else ""))

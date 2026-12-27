@@ -29,6 +29,8 @@ const navItems: NavItem[] = [
     children: [
       { label: "十日波段策略", href: "/strategy" },
       { label: "族群點火", href: "/theme-ignite" },
+      { label: "營收搶跑（紙上）", href: "/rev-early" },
+      { label: "處置股下跌（紙上）", href: "/disp-drop" },
       { label: "分點買賣超", href: "/broker" },
       { label: "分點分價（上傳 CSV）", href: "/broker-price" },
       { label: "公司事件（內部人・庫藏股）", href: "/insider" },
@@ -50,8 +52,11 @@ const navItems: NavItem[] = [
       { label: "漲停隔日黑K", href: "/limitup-lock" },
       { label: "恐慌開盤／連跌開低", href: "/panic-rebound" },
       { label: "股性黑K（試行）", href: "/blackbody" },
+      { label: "隔夜強日內弱（紙上）", href: "/overnight-weak" },
+      { label: "人氣王收紅（紙上）", href: "/hot-red" },
+      { label: "當沖比暴增（紙上）", href: "/dt-surge" },
+      { label: "融券最後回補日隔天放空（紙上）", href: "/covernext" },
       { label: "弱勢股急漲（不建議・只記錄）", href: "/weakpop" },
-      { label: "融券最後回補日隔天放空", href: "/covernext" },
       { label: "台指期當沖", href: "/tx-daytrade" },
     ],
   },
@@ -61,6 +66,7 @@ const navItems: NavItem[] = [
       { label: "策略總表", href: "/scorecard" },
       { label: "復盤檢討", href: "/weekly-review" },
       { label: "每日研究", href: "/daily-research" },
+      { label: "測試觀察（紙上追蹤）", href: "/paper-watch" },
     ],
   },
   {
@@ -68,6 +74,7 @@ const navItems: NavItem[] = [
     children: [
       { label: "漲停訊號", href: "/limit-up" },
       { label: "隔日追蹤", href: "/next-day" },
+      { label: "鎖漲停打開低接（紙上）", href: "/ovndip" },
     ],
   },
   {

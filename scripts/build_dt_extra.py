@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 
 def _load(p: Path, default=None):
@@ -419,6 +420,148 @@ def build_trade_picks(data_dir: Path, out: Path):
     print(f"交易推薦：{'有資料 ' + str(doc.get('for')) if doc else '還沒有 trade_picks.json'} → public/data/trade_picks.json")
 
 
+# ── 測試觀察（紙上追蹤）總頁：2026-12-27 使用者「前幾天說可以測試觀察的也都上網頁了嗎」──────────────
+# 各策略的紙上紀錄由研究／營運的程式寫在 data/strategy/*_paper.json，格式各不相同；這裡只整理成同一種表格給 /paper-watch 顯示，不重算。
+_PW_LABEL = {"d": "日期", "date": "日期", "k": "版本", "code": "代號", "name": "名稱", "rank": "排名", "score": "分數", "close": "收盤", "stop": "停損",
+             "px": "進場價", "entry": "進場價", "in": "進場價", "outPx": "出場價", "exit": "出場價", "out": "出場價", "ret": "報酬%（扣成本）",
+             "retNoSlip": "報酬%（不含滑價）", "at": "進場時間", "time": "時間", "outTime": "出場時間", "hold": "持有天數", "start": "處置起", "end": "處置迄",
+             "inDisp": "處置中漲跌%", "valYi": "前一天成交（億）", "val20Yi": "20 日均成交（億）", "twii": "同期加權%", "why": "說明", "side": "方向"}
+_PW_PREF = ["d", "date", "k", "code", "name", "rank", "score", "start", "end", "at", "time", "px", "entry", "in", "close", "stop", "outTime", "outPx", "exit", "out",
+            "hold", "ret", "retNoSlip", "twii", "inDisp", "valYi", "val20Yi", "why"]
+
+
+def _pw_table(rows, cols=None, labels=None):
+    """list[dict] 或 list[list] → {"cols": [中文欄名], "rows": [[值]]}；dict 只留常見欄位（照 _PW_PREF 排）"""
+    rows = rows or []
+    if not rows:
+        return {"cols": [], "rows": []}
+    if isinstance(rows[0], dict):
+        keys = cols or [k for k in _PW_PREF if any(k in r for r in rows)] or list(rows[0])[:10]
+        lab = {**_PW_LABEL, **(labels or {})}
+        return {"cols": [lab.get(k, k) for k in keys], "rows": [[r.get(k) for k in keys] for r in rows]}
+    return {"cols": cols or [], "rows": [list(r) for r in rows]}
+
+
+def _pw_latest(days):
+    """days 是 {日期: {...}} 或 [{date: ...}]：回傳最新一天 (日期, 內容)"""
+    if isinstance(days, dict) and days:
+        d = max(days)
+        return d, days[d]
+    if isinstance(days, list) and days:
+        x = days[-1]
+        return x.get("date"), x
+    return None, None
+
+
+def build_paper_watch(data_dir: Path, out: Path):
+    S, st = [], data_dir / "strategy"
+
+    def add(**kw):
+        base = {"latest": None, "open": {"cols": [], "rows": []}, "trades": {"cols": [], "rows": []}, "summary": [], "note": "", "asof": None}
+        S.append({**base, **kw})
+
+    # 1. 當沖 4 個（research_dt50_live.py → dt50_paper.json；23:10 收盤後用 1 分 K 重播）
+    dt = _load(st / "dt50_paper.json", None)
+    names = {"H1": "隔夜強、日內弱的股性", "R2": "剛被列注意股", "V1X": "當沖比突然暴增＋等力竭", "HOT": "全市場人氣王收紅＋週轉率 ≥ 10%", **((dt or {}).get("names") or {})}
+    for k in ("H1", "R2", "V1X", "HOT"):
+        if not dt:
+            add(key=f"dt50_{k}", group="當沖", name=names[k], start="2026-12-28", src="data/strategy/dt50_paper.json", note="還沒有紀錄檔")
+            continue
+        wd, w = _pw_latest(dt.get("watch") or {})
+        lst = (w or {}).get(k)
+        dd, day = _pw_latest(dt.get("days") or {})
+        sday = ((day or {}).get("s") or {}).get(k) or {}
+        tr = [r for r in dt.get("trades") or [] if r.get("k") == k]
+        sm = (((dt.get("summary") or {}).get("strategies") or {}).get(k) or {}).get("all") or {}
+        add(key=f"dt50_{k}", group="當沖", name=names[k], start=dt.get("start"), src="data/strategy/dt50_paper.json", backtest=(dt.get("backtest") or {}).get(k),
+            note=dt.get("note", ""), asof=(dt.get("summary") or {}).get("asof"),
+            latest=None if lst is None else {"date": wd, "label": f"{wd} 收盤後名單（隔天 09:05 放空）", "why": "" if lst else "沒有股票符合",
+                                             **_pw_table(lst, ["代號", "名稱", "分數", "收盤", "停損（昨收 +7.5%）"])},
+            lastDay=None if not day else {"date": dd, "n": sday.get("n"), "why": sday.get("why")},
+            trades=_pw_table(tr[::-1][:60]),
+            summary=[["已記交易日", sm.get("days")], ["筆數", sm.get("n")], ["每筆平均%", sm.get("avg")], ["勝率%", sm.get("win")],
+                     ["目標", (dt.get("summary") or {}).get("note")]])
+
+    # 2. 波段 6 個（research_swing2_live.py → swing2_paper.json；21:10 記；評估用 open 版＝隔天開盤買）
+    sw = _load(st / "swing2_paper.json", None) or {}
+    order = ["sw_month_start", "sw_month_start_early", "sw_slow_climb", "sx_early_rev", "sx_low_accrual", "sx_low_accrual_20"]
+    for k in order:
+        x = (sw.get("strategies") or {}).get(k)
+        if not x:
+            continue
+        b = x.get("backtest") or {}
+        bt = f"回測：夏普 {b.get('sharpe')}（同訊號隨機挑中位 {b.get('luckSharpe') if b.get('luckSharpe') is not None else '不知道'}）、每筆 {b.get('avg')}%、勝率 {b.get('win')}%、最大回撤 {b.get('mdd')}%、平均抱 {b.get('hold')} 個交易日" + (f"；{b['note']}" if b.get("note") else "")
+        dd, day = _pw_latest(x.get("days") or {})
+        po = (x.get("portfolio") or {}).get("open") or {}
+        sm = (x.get("summary") or {}).get("open") or {}
+        add(key=k, group="波段", name=x.get("name", k), start=sw.get("start"), src="data/strategy/swing2_paper.json", backtest=bt, note=sw.get("note", ""),
+            firstList="2027-01-12（營收截止日 1/10 是週日，順延）",
+            asof=(x.get("summary") or {}).get("asof"),
+            latest=None if not day else {"date": dd, "label": f"{dd} 名單", "why": day.get("why", ""), **_pw_table(day.get("rows"))},
+            open=_pw_table(po.get("open")), trades=_pw_table((po.get("trades") or [])[::-1][:60]),
+            summary=[["持有中", sm.get("open")], ["已出場", sm.get("closed")], ["每筆平均%", sm.get("avg")], ["勝率%", sm.get("win")],
+                     ["淨值", sm.get("nav")], ["最大回撤%", sm.get("mdd")], ["目標", (x.get("summary") or {}).get("note")]])
+
+    # 3. 隔日沖：鎖漲停打開低接（research_ovndip_live.py → ovndip_paper.json，21:20 記）
+    ov = _load(st / "ovndip_paper.json", None)
+    dd, day = _pw_latest((ov or {}).get("days") or {})
+    add(key="sw_ovndip", group="隔日沖", name="鎖漲停打開低接隔日沖（隔夜溢價開關）", start=(ov or {}).get("start", "2026-12-28"), src="data/strategy/ovndip_paper.json",
+        backtest="回測 2020-06 起：夏普 1.42、每筆 +0.71%、勝率 59%、最大回撤 −12.5%（報告 docs/research/sw_ovndip.md）",
+        note=(ov or {}).get("note", "還沒有紀錄檔，12-28 起每天 21:20 記"),
+        latest=None if not day else {"date": dd, "label": f"{dd}", "why": day.get("why", ""), **_pw_table(day.get("rows") or day.get("list"))},
+        trades=_pw_table(((ov or {}).get("trades") or [])[::-1][:60]),
+        summary=[[k2, v2] for k2, v2 in ((ov or {}).get("summary") or {}).items() if not isinstance(v2, (dict, list))])
+
+    # 4. 改良版 EP 跳空（research_qulla_live.py → qm_ep_paper.json，23:30 記）
+    qm = _load(st / "qm_ep_paper.json", None)
+    dd, day = _pw_latest((qm or {}).get("days") or {})
+    add(key="qm_ep", group="波段", name="改良版 EP 跳空（Qullamaggie）", start=(qm or {}).get("start", "2026-12-28"), src="data/strategy/qm_ep_paper.json",
+        backtest=((qm or {}).get("backtest") if isinstance((qm or {}).get("backtest"), str) else None),
+        note=(qm or {}).get("note", "還沒有紀錄檔，12-28 起每天 23:30 記"),
+        latest=None if not day else {"date": dd, "label": f"{dd}", "why": day.get("why", ""), **_pw_table(day.get("rows") or day.get("cands"))},
+        open=_pw_table((qm or {}).get("open") if isinstance((qm or {}).get("open"), list) else None),
+        trades=_pw_table(((qm or {}).get("trades") or [])[::-1][:60]),
+        summary=[[k2, v2] for k2, v2 in ((qm or {}).get("summary") or {}).items() if not isinstance(v2, (dict, list))])
+
+    # 5. 處置股下跌・出關前 3 天做多（disprule_paper.py，20:50 記，12-23 起）
+    dp = _load(st / "disprule_paper.json", None) or {}
+    DPK = ["code", "name", "signalDate", "entryDate", "p0", "end", "inDisp", "status"]
+    DPL = {"signalDate": "訊號日", "entryDate": "進場日", "p0": "進場價", "end": "最後處置日", "inDisp": "處置中跌幅%", "status": "狀態"}
+    tr = dp.get("trades") or []
+    dd, day = _pw_latest(dp.get("days") or [])
+    sm = dp.get("summary") or {}
+    add(key="sw_disprule", group="波段", name="處置中下跌・出關前 3 天做多", start=((dp.get("days") or [{}])[0] or {}).get("date", "2026-12-23"), src="data/strategy/disprule_paper.json",
+        backtest="研究 sw_disprule（scripts/research_disprule.py）", note="只紙上記錄，不推播（使用者選的）", asof=sm.get("asOf"),
+        latest=None if not day else {"date": dd, "label": f"{dd} 名單", "why": day.get("why", ""), "cols": ["代號"], "rows": [[c] for c in day.get("codes") or []]},
+        open=_pw_table([t for t in tr if t.get("status") == "持有"], DPK, DPL), trades=_pw_table([t for t in tr if t.get("status") != "持有"][::-1], DPK + ["ret"], DPL),
+        summary=[["持有中", sm.get("open")], ["已出場", sm.get("closed")], ["每筆平均%（扣成本）", sm.get("avgNet")], ["勝率%", sm.get("win")], ["目標筆數", sm.get("target")]])
+
+    # 6. 類股跌深反彈（grouprb_paper.py，21:10 記，12-24 起；評估看 B 版＝t+1 收盤買）
+    gr = _load(st / "grouprb_paper.json", None) or {}
+    dd, day = _pw_latest(gr.get("days") or {})
+    pb = (gr.get("portfolio") or {}).get("B_close_t1") or {}
+    sm = gr.get("summary") or {}
+    add(key="sw_grouprb", group="波段", name="類股一起轉強的跌深反彈", start=gr.get("start", "2026-12-24"), src="data/strategy/grouprb_paper.json",
+        backtest="研究 sw_grouprb", note=gr.get("note", ""), asof=sm.get("asof"),
+        latest=None if not day else {"date": dd, "label": f"{dd} 訊號", "why": day.get("why", ""), **_pw_table(day.get("rows"))},
+        open=_pw_table(pb.get("open")), trades=_pw_table((pb.get("trades") or [])[::-1]),
+        summary=[["訊號", sm.get("signals")], ["已出場（B 版）", sm.get("closed")], ["目標", sm.get("note")]])
+
+    from site_names import LIVE, RESEARCH
+    reg = (_load(data_dir / "research" / "registry.json", {}) or {}).get("items") or {}
+    for x in S:
+        if x["key"] in LIVE:
+            nm, href, grp, cond = LIVE[x["key"]]
+            rid, weak = RESEARCH.get(x["key"], (None, ""))
+            r = reg.get(rid or "") or {}
+            x.update({"name": nm, "href": href, "group": grp, "cond": cond, "live": True,
+                      "research": {"verdict": r.get("verdict"), "doc": r.get("doc"), "weak": weak}})
+    links = [{"name": "股性黑K（試行）", "href": "/blackbody", "note": "網頁＋推播，12-28 起記"},
+             {"name": "弱勢股急漲（不建議・只記錄）", "href": "/weakpop", "note": "網頁＋推播，12-28 起記"}]
+    _dump(out / "paper_watch.json", {"updatedAt": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes"), "strategies": S, "links": links})
+    print(f"測試觀察：{len(S)} 個策略 → public/data/paper_watch.json")
+
+
 def build(data_dir: Path, out: Path):
     out.mkdir(parents=True, exist_ok=True)
     build_limitup(data_dir, out)
@@ -432,3 +575,4 @@ def build(data_dir: Path, out: Path):
     build_dt_trial(data_dir, out)
     build_covernext(data_dir, out)
     build_trade_picks(data_dir, out)
+    build_paper_watch(data_dir, out)
