@@ -60,6 +60,7 @@ const navItems: NavItem[] = [
       { label: "策略總表", href: "/scorecard" },
       { label: "復盤檢討", href: "/weekly-review" },
       { label: "每日研究", href: "/daily-research" },
+      { label: "測試觀察（紙上追蹤）", href: "/paper-watch" },
     ],
   },
   {
