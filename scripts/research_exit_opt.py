@@ -59,6 +59,12 @@ RULES = [
     ("超額移動停損 20%（最長 120）", {"kind": "xtrail", "x": 0.20, "cap": 120}),
     ("超額跌破 10 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 10, "min": 3, "cap": 120}),
     ("超額跌破 20 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 20, "min": 3, "cap": 120}),
+    ("部分出場：1/2＋扣大盤移動停損 20%", {"kind": "split", "w": 0.5, "sub": {"kind": "xtrail", "x": 0.20}, "cap": 120}),
+    ("部分出場：1/2＋扣大盤移動停損 15%", {"kind": "split", "w": 0.5, "sub": {"kind": "xtrail", "x": 0.15}, "cap": 120}),
+    ("部分出場：1/2＋移動停損 15%", {"kind": "split", "w": 0.5, "sub": {"kind": "trail", "x": 0.15}, "cap": 120}),
+    ("部分出場：1/2＋破 10 日線", {"kind": "split", "w": 0.5, "sub": {"kind": "ma", "n": 10}, "cap": 120}),
+    ("部分出場：1/3＋扣大盤移動停損 20%", {"kind": "split", "w": 1 / 3, "sub": {"kind": "xtrail", "x": 0.20}, "cap": 120}),
+    ("部分出場：2/3＋扣大盤移動停損 20%", {"kind": "split", "w": 2 / 3, "sub": {"kind": "xtrail", "x": 0.20}, "cap": 120}),
     ("+20% 先賣一半＋破 10 日線", {"kind": "tp", "x": 0.20, "n": 10, "cap": 60}),
     ("+30% 先賣一半＋破 10 日線", {"kind": "tp", "x": 0.30, "n": 10, "cap": 60}),
 ]
@@ -131,6 +137,8 @@ def newhigh(rules=RULES, verbose=True):
             E = cl[b]
             cap = BASE if r["kind"] in ("base", "fake", "black2") else r["cap"]
             path, mc, mh, half, sold = [(d[b], 0.0)], E, E, None, False
+            w = r.get("w", 0.5)
+            rr = r.get("sub", r)
             rl = rel_of(f)
             rmax = rl[b]
             for j in range(b + 1, len(d)):
@@ -140,13 +148,15 @@ def newhigh(rules=RULES, verbose=True):
                 # 停利一半（盤中）
                 if r["kind"] == "tp" and half is None and h[j] >= E * (1 + r["x"]):
                     half = (max(o[j], E * (1 + r["x"])) / E - 1) * 100
+                if r["kind"] == "split" and half is None and k == BASE:   # 現行出場那天開盤先賣 w
+                    half = (o[j] / E - 1) * 100
                 mc, mh = max(mc, cl[j]), max(mh, h[j])
                 if rl[j] == rl[j]:
                     rmax = max(rmax, rl[j]) if rmax == rmax else rl[j]
                 cur = (cl[j] / E - 1) * 100
-                path.append((d[j], cur if half is None else (half + cur) / 2))
-                n = r.get("n", 10)
-                if weak(r, k, BASE, cl[j], o[j], cl[j - 1], o[j - 1], E, ma_n(cl, j, n), mc, mh, atr_of(f, j), prior,
+                path.append((d[j], cur if half is None else w * half + (1 - w) * cur))
+                n = rr.get("n", 10)
+                if (r["kind"] != "split" or k >= BASE) and weak(rr, k, BASE, cl[j], o[j], cl[j - 1], o[j - 1], E, ma_n(cl, j, n), mc, mh, atr_of(f, j), prior,
                         rl[j] if rl[j] == rl[j] else None, rmax if rmax == rmax else None, ma_n(rl, j, n)):
                     sold = j + 1
                     break
@@ -156,7 +166,7 @@ def newhigh(rules=RULES, verbose=True):
             x = sold if sold else b + cap
             if x < len(d):
                 v = (o[x] / E - 1) * 100
-                path.append((d[x], (v if half is None else (half + v) / 2) - COST))
+                path.append((d[x], (v if half is None else w * half + (1 - w) * v) - COST))
             else:
                 path[-1] = (path[-1][0], path[-1][1] - COST)   # 資料到底還沒出場：用最後收盤估
             trades.append({"code": t["code"], "path": path})
@@ -270,6 +280,11 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
                     cash += v / 2 * (1 - cst / 2)
                     p["proc"] += v / 2 * (1 - cst / 2)
                     p["val"], p["last"], p["half"] = v / 2, tpx, True
+                if exitp is None and r["kind"] == "split" and not p["half"] and k >= BASE and C[t, j] > F["ld"][t, j] + 1e-9:
+                    v = p["val"] * a / p["last"]   # 現行出場那天收盤先賣 w
+                    cash += v * r["w"] * (1 - cst / 2)
+                    p["proc"] += v * r["w"] * (1 - cst / 2)
+                    p["val"], p["last"], p["half"] = v * (1 - r["w"]), a, True
                 if exitp is None and k >= cap and C[t, j] > F["ld"][t, j] + 1e-9:
                     exitp, why = a, f"持有 {cap} 天"
                 if exitp is not None:
@@ -285,11 +300,12 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
                 p["mc"], p["mh"] = max(p["mc"], a), max(p["mh"], Ha[t, j] if np.isfinite(Ha[t, j]) else a)
                 if np.isfinite(REL[t, j]):
                     p["rmax"] = REL[t, j] if not np.isfinite(p["rmax"]) else max(p["rmax"], REL[t, j])
-                n = r.get("n", 10)
+                rr = r.get("sub", r)
+                n = rr.get("n", 10)
                 ma = MA[n][t, j]
                 rma = RELMA[n][t, j] if n in RELMA else np.nan
                 pa = A[t - 1, j]
-                if weak(r, k, BASE, a, Oa[t, j], pa, Oa[t - 1, j], p["px"], ma if np.isfinite(ma) else None, p["mc"], p["mh"],
+                if (r["kind"] != "split" or k >= BASE) and weak(rr, k, BASE, a, Oa[t, j], pa, Oa[t - 1, j], p["px"], ma if np.isfinite(ma) else None, p["mc"], p["mh"],
                         ATR[t, j] if np.isfinite(ATR[t, j]) else None, p["prior"] if np.isfinite(p["prior"]) else None,
                         REL[t, j] if np.isfinite(REL[t, j]) else None, p["rmax"] if np.isfinite(p["rmax"]) else None,
                         rma if np.isfinite(rma) else None):
@@ -347,7 +363,7 @@ def main():
 
 
 CONCLUSION = [
-    "## 結論（2026-12-27 更新：加扣大盤移動停損、最長 120 天、固定天數鄰近值）", "",
+    "## 結論（2026-12-27 更新：加扣大盤移動停損、最長 120 天、固定天數鄰近值、部分出場）", "",
     "- **live_newhigh：維持現行（訊號日 +12 天開盤賣）。** 34 種出場沒有一種夏普超過現行 1.24。",
     "- **固定天數不是挑到尖峰（有數據支持）**：live_newhigh 固定 6／12／20 天夏普 1.10／1.24／1.06，是平緩的高原；40、60 天降到 0.84、0.71。",
     "- **抱久賺比較多，但多出來的大多是大盤（有數據支持）**：live_newhigh 每筆從 +2.76%（12 天）升到 +6.52%（60 天），扣大盤後只從 +2.02% 升到 +2.57%；"
@@ -356,6 +372,10 @@ CONCLUSION = [
     "- **sw_nh_lowdt：可以考慮改長，但差距都在雜訊範圍。** 這個訊號比較慢（固定 10 天夏普只有 0.74）。"
     "「抱滿 20 天後沒破 10 日線續抱（最長 60）」夏普 1.04、「扣大盤移動停損 20%（最長 120）」0.98（每筆扣大盤 +3.97%，現行 +1.47%），"
     "兩段都略好於現行 0.95（0.47／1.22）；一次測 30 多種，差 0.03～0.09 可能是運氣（推測）。要改要使用者決定。",
+    "- **部分出場（2026-12-27 加測）：兩個策略都沒有比現行好。** 現行出場那天先賣 1/3、1/2、2/3，剩下的用扣大盤移動停損 15%／20%、移動停損 15%、破 10 日線續抱（最長 120 天）。"
+    "live_newhigh 最好的是「1/2＋破 10 日線」夏普 1.17（現行 1.24）；扣大盤移動停損版 0.98～1.06。sw_nh_lowdt 最好的是「1/2＋破 10 日線」1.02（現行 0.95，和全部續抱的 1.04 差不多），其他 0.73～0.94。",
+    "- 注意：live_newhigh 的 DD 是除以「同時持有第 90 百分位筆數」的本金，抱越久本金越大，所以長抱版 DD 看起來較小（−12%～−16%）不能直接和現行 −25.7% 比，要看夏普；"
+    "部分出場的「扣大盤每筆」是用整段持有期間的大盤報酬去扣，先賣掉的那部分也被扣到，會低估（不準）。",
     "- 使用者舉的金居 8358 2025-07-22、合晶 6182 2026-07-13 兩筆不在目前 live_newhigh 回測的交易裡，原因不知道。", ""]
 
 
