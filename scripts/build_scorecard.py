@@ -17,8 +17,8 @@ from pathlib import Path
 
 from build_strategy import TPE, _load
 
-ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "climb", "volsurge", "dtFade", "blackbody", "covernext", "txMomo", "txRebound", "bottom"]
-DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria", "blackbody", "covernext"}
+ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "climb", "volsurge", "earlyRev", "dispDrop", "ovndip", "dtFade", "blackbody", "covernext", "overnightWeak", "hotRed", "dtSurge", "txMomo", "txRebound", "bottom"]
+DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria", "blackbody", "covernext", "overnightWeak", "hotRed", "dtSurge"}
 # 營運 2026-12-19 改的當沖放空時間（PR 449，依研究 docs/research/dt_besttime.md）；strategy_notes 的「怎麼應用」是研究寫的，可能還沒跟上
 ENTRY = {
     "g85": "選股改離 20 日線 < 15%（原 < 20%）；開平～開高 3% 才做，09:01～09:05 市價放空（不掛開盤單；放空前已碰停損就不做），收盤回補。研究：09:01 進場全期夏普 1.69，開盤 09:00 為 1.02",
@@ -32,14 +32,48 @@ ENTRY = {
 ENTRY["blackbody"] = "小量試行，只記錄、不下單。前一晚推播 Z 由大到小的名單；09:00 扣掉開盤已到停損價（昨收 +7.5%）的再取 10 檔，09:05 放空、收盤回補。研究 09:05 版（2020-06 起）：夏普 2.54、每筆 +0.35%、DD −22.4%；每筆多付 0.2% 滑價夏普掉到 1.09"
 ENTRY["weakpop"] = "不建議（只記錄、不下單）。隔天開盤在 −3%～+7% 才 09:05 放空、收盤回補，停損昨收 +7.5%，最多 10 檔。研究 09:05 版：夏普 0.98、每筆 +0.12%；每筆多付 0.2% 滑價就變虧損"
 ENTRY["covernext"] = "上線，只推播、記錄，不下單。融券最後回補日的下一個交易日 09:00 開盤空個股期、13:30 收盤後補；停損是股票碰到昨收 +7.5%；成交大的優先，最多 10 檔。下面的回測用股票價格算，個股期能不能賺到一樣多還不知道，正在記期貨買賣價，滿 30 筆比較"
+_L1227 = "2026-12-27 使用者決定上線，只推播、記錄，不下單。"
+ENTRY["overnightWeak"] = _L1227 + "前一晚推播名單；隔天 09:01 照名次扣掉不能先賣後買、開盤漲跌停、開盤不在 0～+5% 的取前 10 檔，09:05 放空、收盤回補；停損昨收 +7.5%"
+ENTRY["hotRed"] = _L1227 + "成交值全市場前 10、漲 ≥ 3%、收紅K、沒收漲停，而且週轉率 ≥ 10%；隔天 09:05 放空、收盤回補，停損昨收 +7.5%，最多 10 檔"
+ENTRY["dtSurge"] = _L1227 + "前一晚推當沖比暴增的候選；隔天 09:45 前出現早盤力竭才放空、收盤回補，停損昨收 +7.5%，最多 10 檔"
+ENTRY["ovndip"] = _L1227 + "鎖過漲停、打開後低接，隔天開盤賣；隔夜溢價開關打開才做，最多 5 檔"
+ENTRY["dispDrop"] = _L1227 + "處置中下跌的股票，出關前 3 天開盤買、最後處置日收盤賣，最多 5 檔"
+ENTRY["earlyRev"] = _L1227 + "營收截止日後第 1 個交易日晚上出名單（公布前先漲＋好營收＋不貴），隔天開盤買，抱 20 個交易日、隔天開盤賣，最多 10 檔"
 ENTRY_SINCE = "2026-12-19"
-ENTRY_SINCE_K = {"exhaust": "2026-12-20", "newHigh": "2026-12-23", "theme": "2026-12-23", "blackbody": "2026-12-25", "weakpop": "2026-12-25", "covernext": "2026-12-27"}
+ENTRY_SINCE_K = {"exhaust": "2026-12-20", "newHigh": "2026-12-23", "theme": "2026-12-23", "blackbody": "2026-12-25", "weakpop": "2026-12-25", "covernext": "2026-12-27",
+                 **{_k: "2026-12-27" for _k in ("overnightWeak", "hotRed", "dtSurge", "ovndip", "dispDrop", "earlyRev")}}
 for _k in ("g85", "luLock"):   # gWeak 2026-12-25 已用 09:20 重跑
     ENTRY[_k] += "。下面的回測數字仍是開盤進場，研究重跑前不知道新時間的完整數值"
 
 
 # strategy_notes.json 還沒收錄的策略，先用 registry 的名稱、判定、上線狀態（結論、停損等等標「不知道」）
-REG_ID = {"euphoria": "dt_euphoria", "volsurge": "sw_volsurge_focus", "climb": "sw_climb_hybrid", "blackbody": "dt_blackbody", "weakpop": "dt_weakpop", "covernext": "dt_covernext"}
+REG_ID = {"euphoria": "dt_euphoria", "volsurge": "sw_volsurge_focus", "climb": "sw_climb_hybrid", "blackbody": "dt_blackbody", "weakpop": "dt_weakpop", "covernext": "dt_covernext",
+          "overnightWeak": "dt50_h1", "hotRed": "dt50b_a24", "dtSurge": "dt50_v1", "ovndip": "sw_ovndip", "dispDrop": "sw_disprule", "earlyRev": "sx_early_rev"}
+# 2026-12-27 上線的 6 個：顯示名稱讀 scripts/site_names.py（全站一致）；研究判定是原版規則的要註明
+SITE_KEY = {"overnightWeak": "dt50_H1", "hotRed": "dt50_HOT", "dtSurge": "dt50_V1X", "ovndip": "sw_ovndip", "dispDrop": "sw_disprule", "earlyRev": "sx_early_rev"}
+ORIG_NOTE = {"hotRed": "原版（不看週轉率）的判定；上線的多一個週轉率 ≥ 10%", "dtSurge": "原版（09:05 直接空）的判定；上線的是等力竭才空",
+             "dispDrop": "原版（不分漲跌）的判定；上線的只做處置中下跌的"}
+
+
+def _extra(k: str, v: dict, regi: dict) -> dict:
+    """年化說明（複利／不到 1 年不年化）、研究提醒、參考版本、研究判定（原版註明）。"""
+    out = {}
+    if v.get("perYearPct") is None and v.get("total") is not None and (v.get("years") or 0) < 1:
+        out["annText"] = f"不到 1 年，不年化（期間 {v['total']:+.0f}%）"
+    if v.get("compound"):
+        out["annNote"] = "複利"
+    ref = []
+    if (c := v.get("closeBuy")):
+        ref.append(f"研究主版本「當天收盤買」只當參考：夏普 {c.get('sharpe', 0):.2f}、每筆 {c.get('avg', 0):+.2f}%、DD {c.get('mdd', 0):.1f}%、年化 {c.get('cagr', 0):+.1f}%、{c.get('n')} 筆")
+    if (o := v.get("oldRule")):
+        ref.append(f"舊制成績只當參考：夏普 {o.get('sharpe', 0):.2f}、每筆 {o.get('avg', 0):+.2f}%、勝率 {o.get('win', 0):.0f}%、DD {o.get('mdd', 0):.1f}%、{o.get('n')} 筆")
+    if k in SITE_KEY and (x := regi.get(REG_ID.get(k, ""))):
+        ref.append(f"研究判定：{x.get('verdict') or '—'}" + (f"（{ORIG_NOTE[k]}）" if k in ORIG_NOTE else ""))
+    if v.get("note"):
+        out["note"] = v["note"]
+    if ref:
+        out["ref"] = ref
+    return out
 
 
 def alerts(data_dir: Path) -> dict:
@@ -114,6 +148,9 @@ def build(data_dir: Path, public_dir: Path):
                  "conclusion": f"{x.get('live') or '未上線'}。研究的策略說明（strategy_notes.json）還沒收錄這個策略，結論、停損、優化點：不知道（見 {x.get('doc') or '研究報告'}）"}
         if not v or not n:
             continue
+        if k in SITE_KEY:
+            from site_names import LIVE
+            n = {**n, "name": LIVE[SITE_KEY[k]][0]}
         t = v.get("trades") or {}
         tx = k.startswith("tx")
         conc = v.get("perDay") or v.get("conc") or {}
@@ -133,13 +170,13 @@ def build(data_dir: Path, public_dir: Path):
             "from": v["from"], "to": v["to"], "years": v["years"], "sharpe": _r(v.get("sharpe")), "avg": _r(t.get("avg")), "med": _r(t.get("med")),
             "win": _r(t.get("win"), 0), "payoff": _r(t.get("payoff")), "lossStreak": t.get("lossStreak"), "mdd": _r(v.get("mdd"), 1), "mddAt": v.get("mddAt"),
             "mddDays": v.get("mddDays"), "perYearPct": _r(v.get("perYearPct"), 1), "perYear": _r(v.get("perYear"), 0), "n": t.get("n"),
-            "hold": "當天" if (k in DT or tx) else f"{t.get('holdAvg', 0):.0f} 天", "capUnits": conc.get("p90"), "concAvg": _r(conc.get("avg"), 1),
+            "hold": "當天" if (k in DT or tx) else f"{t.get('holdAvg', 0):.0f} 天", "capUnits": v.get("slots") or conc.get("p90"), "concAvg": _r(conc.get("avg"), 1),
             "concMax": conc.get("max"), "activePct": _r(conc.get("daysWithTrade") or conc.get("inMarket"), 0), "stopRate": _r(v.get("stopRate"), 0),
             "yearly": {y: _r(x, 0) for y, x in (v.get("yearly") or {}).items()}, "parts": v.get("parts"), "best": v.get("best"), "worst": v.get("worst"),
             "unit": "保證金" if tx else "本金", "params": (par.get("current") or {}).get(k),
             "history": [h for h in reversed(par.get("history") or []) if h.get("strategy") == k][:10],
             "sop": {kk: vv for kk, vv in (sop.get(k) or {}).items() if kk in ("base", "stopDetail", "tests", "journal")} or None,
-            "live": live, "trades": trades[-60:],
+            "live": live, "trades": trades[-60:], **_extra(k, v, regi),
         })
     cand = []
     if lu.get("ready"):
