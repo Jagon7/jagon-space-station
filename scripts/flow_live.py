@@ -379,6 +379,11 @@ def main():
             nhw.run(api, {c: api.Contracts.Stocks[c] for c in nhw.codes()})
     except Exception as e:  # noqa: BLE001
         log(f"創新高動能 13:15 判斷沒啟動：{e}")
+    try:   # 融券最後回補日隔天放空（2026-12-27 使用者同意上線，只記錄不下單）：記股票價和個股期買賣價 → data/strategy/covernext_fills.json
+        import covernext_intraday
+        covernext_intraday.start(api, today.isoformat(), send=send, log=log)
+    except Exception as e:  # noqa: BLE001
+        log(f"融券最後回補日隔天放空沒啟動：{e}")
     try:   # 動能輪動改法驗證（docs/research/verify3.md，2026-12-28 起只記錄）：13:20 快照記觀察名單價格 → data/strategy/momo_px13.json
         import momo_px13
         momo_px13.start(api, today.isoformat(), log)

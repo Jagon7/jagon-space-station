@@ -1,0 +1,98 @@
+{
+"trades": [],
+"asof": "2026-12-24",
+"next": "2026-12-28",
+"updatedAt": "2026-12-27T10:38+08:00",
+"start": "2026-12-28",
+"cand": [],
+"excluded": [
+{
+"code": "6885",
+"name": "全福生技",
+"why": "現金增資",
+"until": "2026-12-30",
+"market": "上市",
+"skip": "沒有個股期"
+},
+{
+"code": "6763",
+"name": "綠界科技*",
+"why": "除息",
+"until": "2026-12-30",
+"market": "上櫃",
+"skip": "沒有個股期"
+}
+],
+"upcoming": [
+{
+"code": "2454",
+"name": "聯發科",
+"last": "2026-12-29",
+"short": "2026-12-30",
+"why": "除息"
+},
+{
+"code": "4919",
+"name": "新唐",
+"last": "2026-12-29",
+"short": "2026-12-30",
+"why": "現金增資"
+},
+{
+"code": "5483",
+"name": "中美晶",
+"last": "2026-12-29",
+"short": "2026-12-30",
+"why": "除息"
+}
+],
+"stale": [
+"上櫃停券預告今天沒更新（最後一次 從來沒抓到）"
+],
+"lists": {
+"2026-12-28": []
+},
+"cond": "✅ 進場條件：今天是融券最後回補日、有個股期、近 20 日平均成交 ≥ 5000 萬、收盤 ≥ 10 元；成交大的優先，最多 10 檔。明天開盤漲停或跌停的不空；停損是股票碰到昨收 +7.5%；沒停損就收盤回補",
+"backtest": "回測 2015 年起 3,505 筆（用股票價格）：夏普 1.84、每筆 +0.36%（扣成本）、勝率 56%、最大回撤 −11.8%；進出各多付 0.1% 滑價夏普剩 0.85，各多付 0.2% 就虧",
+"summary": {
+"n": 0,
+"avg": null,
+"win": null,
+"nFut": 0,
+"futAvg": null,
+"futWin": null,
+"stockAvgPaired": null,
+"gapAvg": null,
+"basisIn": null,
+"basisOut": null,
+"since": "2026-12-28",
+"reviewN": 30,
+"gapMax": -0.36,
+"stops": 0,
+"big": {
+"n": 0,
+"avg": null,
+"win": null,
+"nFut": 0,
+"futAvg": null,
+"futWin": null,
+"stockAvgPaired": null,
+"gapAvg": null,
+"basisIn": null,
+"basisOut": null
+},
+"highShort": {
+"n": 0,
+"avg": null,
+"win": null,
+"nFut": 0,
+"futAvg": null,
+"futWin": null,
+"stockAvgPaired": null,
+"gapAvg": null,
+"basisIn": null,
+"basisOut": null
+},
+"review": "有記到個股期買賣價的 0 筆，滿 30 筆才比較"
+}
+}

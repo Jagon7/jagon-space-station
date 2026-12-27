@@ -2340,7 +2340,7 @@
    "oosSharpe": 1.6708879507333956,
    "script": "scripts/research_ideas_20261227.py cn",
    "doc": "docs/research/dt_covernext.md",
-   "live": "未上線（研究）",
+   "live": "上線（2026-12-27 使用者決定；只推播、記錄，不下單；個股期價差驗證中）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
