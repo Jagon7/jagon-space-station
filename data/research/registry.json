@@ -278,7 +278,7 @@
    "oosSharpe": 1.521343831829728,
    "script": "scripts/research_live_sop.py",
    "doc": "docs/research/live_newhigh.md",
-   "live": "上線（scan_new_high 推播）",
+   "live": "上線（2026-12-23 使用者改買賣時點：13:15 判斷當天收盤買、到期隔天開盤賣；2026-12-27 使用者決定最多同時 10 檔，有空格才補；推播交給營運）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
