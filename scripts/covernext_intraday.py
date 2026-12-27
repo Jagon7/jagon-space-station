@@ -235,7 +235,15 @@ def check(codes: list[str]) -> int:
     w = Watch([{"code": c, "name": c, "close": 1.0, "stop": 1e9, "lu": 1e9, "ld": 0.0} for c in codes], datetime.now(TPE).date().isoformat())
     w.attach(api)
     root = api.Contracts.Futures
-    print("期貨類別", type(root).__name__, [str(x)[:60] for x in list(root)[:3]], "DVF:", [str(x)[:120] for x in list(root["DVF"])[:3]] if root["DVF"] is not None else None)
+    ks = [x if isinstance(x, str) else type(x).__name__ + ":" + str(x)[:150] for x in list(root)]
+    print("期貨類別", type(root).__name__, len(ks), ks[:8], ks[-3:], [n for n in dir(root) if not n.startswith("__")][:40], flush=True)
+    for q in ("DVF", "DV", "TXF", "CDF"):
+        try:
+            v = getattr(root, q, None)
+            v = v if v is not None else root[q]
+            print(q, type(v).__name__, [str(x)[:260] for x in list(v)[:2]], flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(q, type(e).__name__, e, flush=True)
     sn = w.snap()
     for c in codes:
         s = sn.get(c)
