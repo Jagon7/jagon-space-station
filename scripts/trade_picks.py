@@ -129,7 +129,7 @@ def dt_lists(nxt: str) -> tuple[dict, list[str], bool]:
     if g.get("next") == nxt:
         for c in g.get("cand") or []:
             if ok(c) and not c.get("skip"):
-                out["G"][c["code"]] = (c["name"], c["close"], f"開盤 {c['lo']:g}～{c['hi']:g} → 09:01～09:05 放空")
+                out["G"][c["code"]] = (c["name"], c["close"], f"開盤 {c['lo']:g}～{c['hi']:g}＋進場分數前一半 → 09:05 放空")
     else:
         miss.append("85g")
     w, p = _load(PUB / "group_weak.json", {}) or {}, par.get("gWeak") or {}
@@ -144,7 +144,7 @@ def dt_lists(nxt: str) -> tuple[dict, list[str], bool]:
     if lu.get("next") == nxt and lu.get("ready"):
         p = lu.get("params") or {}
         for c in lu.get("cand") or []:
-            out["L"][c["code"]] = (c["name"], c["close"], rng(c["close"], p.get("gapMin", 2), min(p.get("gapMax", 7.5), 7.5)) + " → 09:01～09:05 放空")
+            out["L"][c["code"]] = (c["name"], c["close"], rng(c["close"], p.get("gapMin", 2), min(p.get("gapMax", 7.5), 7.5)) + " → 09:01 放空")
     else:
         miss.append("漲停隔日黑K（分點還沒到齊）")
     x = _load(PUB / "exhaust.json", {}) or {}
