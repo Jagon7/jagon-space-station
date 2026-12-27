@@ -34,6 +34,11 @@ STATE = DATA / "notify" / "dt50-sent.json"
 KEYS = ("H1", "HOT", "V1X")
 # 顯示名稱（使用者 2026-12-27：週轉率、等力竭寫在條件裡，不放名字）；改名只改這裡
 NAMES = {"H1": "隔夜強日內弱", "HOT": "人氣王收紅", "V1X": "當沖比暴增"}
+try:   # 名稱和網站對齊（scripts/site_names.py，改名只改那裡）
+    from site_names import LIVE as _SN
+    NAMES = {k: _SN[f"dt50_{k}"][0] for k in NAMES}
+except Exception:  # noqa: BLE001
+    pass
 COLOR = {"H1": "#7C3AED", "HOT": "#DB2777", "V1X": "#0891B2"}
 TOP, SHOW = 10, 20
 GAP = (0.0, 5.0)        # 開盤位階（開盤 ÷ 參考價 − 1）0～+5%（含）
