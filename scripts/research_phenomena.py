@@ -255,14 +255,14 @@ def _ev_margin_redeem() -> np.ndarray:
         return (R >= 300) & (R >= 0.05 * M0)
 
 
-def margin_gate() -> dict:
+def margin_gate(idle: int = 40) -> dict:
     """融資資格的開關，從每天的融資買進張數反推（沒有官方名單歷史）；當天晚上才公布 → 最快 t+1 開盤
-      reopen 恢復：以前可以融資，之後連續 ≥ 40 個有資料的交易日沒有任何融資買進，今天第一次又有（多半是淨值回到票面以上，集中在財報截止日後）
+      reopen 恢復：以前可以融資，之後連續 ≥ idle（40）個有資料的交易日沒有任何融資買進，今天第一次又有（多半是淨值回到票面以上，集中在財報截止日後）
       first  初次：資料裡第一次有融資買進（新上市滿 6 個月才開放），而且那之前至少有 100 個交易日價格、60 天融資資料（避開資料起點）
       halt   取消：之前 20 天平均融資買進 ≥ 30 張、最近 10 天每天都有，接著連續 5 天有成交卻 0 張融資買進（第 5 天才算事件）
              ⚠ 5 天是為了避開停止過戶前的短暫停資（2013～2014 很多只停 3 天）；真正停資日比事件早 5 天，股價可能先反應過了"""
-    if "MGATE" in G:
-        return G["MGATE"]
+    if ("MGATE", idle) in G:
+        return G[("MGATE", idle)]
     di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
     T, S = G["C"].shape
     B, has = np.zeros((T, S)), np.zeros(T, bool)
@@ -288,7 +288,7 @@ def margin_gate() -> dict:
         if on[0] >= 60 and px[ts[on[0]], j] >= 100:
             out["first"][ts[on[0]], j] = True
         gap = np.diff(on)
-        out["reopen"][ts[on[1:][gap > 40]], j] = True
+        out["reopen"][ts[on[1:][gap > idle]], j] = True
         for i in on[:-1][gap > 5].tolist() + [int(on[-1])]:         # i＝最後一個有融資買進的日子
             if i >= 19 and i + 5 < len(ts) and x[i - 19:i + 1].mean() >= 30 and (x[i - 9:i + 1] > 0).all() and vol[i + 1:i + 6].all():
                 out["halt"][ts[i + 5], j] = True
@@ -296,7 +296,7 @@ def margin_gate() -> dict:
         out["reopen"] &= N.feats()["val20p"] >= 5e7
     U = N.liquid(False)
     print("融資開關：", {k: (int(v.sum()), "股池內", int((v & U).sum()), "樣本內", int((v & U)[np.array(G["days"]) <= IS_END].sum())) for k, v in out.items()}, flush=True)
-    G["MGATE"] = out
+    G[("MGATE", idle)] = out
     return out
 
 
