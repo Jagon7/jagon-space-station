@@ -245,7 +245,7 @@ def build_climb(data_dir: Path, out: Path):
     print(f"量價齊揚：{'有資料' if m is not None else '營運還沒產生 climb_live.json'}，觀察 {len(watch)}、收盤名單 {len(cand)}、持倉 {len(pos)}；回測逐筆 {len(bt_tr)} 筆 → public/data/climb.json")
 
 
-TRIAL_NAMES = {"blackbody": "股性黑K（試行）", "weakpop": "弱勢股急漲（不建議・只記錄）", "covernext": "融券最後回補日隔天放空"}
+TRIAL_NAMES = {"blackbody": "股性黑K（試行）", "weakpop": "弱勢股急漲（已取消）", "covernext": "融券最後回補日隔天放空"}
 
 
 def build_preview(data_dir: Path, out: Path):
@@ -564,9 +564,9 @@ def build_paper_watch(data_dir: Path, out: Path):
             r = reg.get(rid or "") or {}
             x.update({"name": nm, "href": href, "group": grp, "cond": cond, "live": True,
                       "research": {"verdict": r.get("verdict"), "doc": r.get("doc"), "weak": weak}})
-    links = [{"name": "股性黑K（試行）", "href": "/blackbody", "note": "網頁＋推播，12-28 起記"},
-             {"name": "弱勢股急漲（不建議・只記錄）", "href": "/weakpop", "note": "網頁＋推播，12-28 起記"}]
-    _dump(out / "paper_watch.json", {"updatedAt": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes"), "strategies": S, "links": links})
+    links = [{"name": "股性黑K（試行）", "href": "/blackbody", "note": "網頁＋推播，12-28 起記"}]
+    cancelled = [{"name": "弱勢股急漲", "href": "/weakpop", "note": "2026-12-27 使用者取消，不推播；頁面只留研究數字和已有的紀錄"}]
+    _dump(out / "paper_watch.json", {"updatedAt": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes"), "strategies": S, "links": links, "cancelled": cancelled})
     print(f"測試觀察：{len(S)} 個策略 → public/data/paper_watch.json")
 
 

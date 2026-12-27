@@ -56,7 +56,6 @@ const navItems: NavItem[] = [
       { label: "人氣王收紅（紙上）", href: "/hot-red" },
       { label: "當沖比暴增（紙上）", href: "/dt-surge" },
       { label: "融券最後回補日隔天放空（紙上）", href: "/covernext" },
-      { label: "弱勢股急漲（不建議・只記錄）", href: "/weakpop" },
       { label: "台指期當沖", href: "/tx-daytrade" },
     ],
   },
