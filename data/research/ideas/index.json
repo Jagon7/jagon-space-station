@@ -1,6 +1,32 @@
 {
- "updatedAt": "2026-12-27T09:31+08:00",
+ "updatedAt": "2026-12-28T02:43+08:00",
  "days": [
+  {
+   "date": "2026-12-28",
+   "items": [
+    {
+     "kind": "現象掃描＋當沖",
+     "idea": "開放融資（mgate_open，新上市滿半年或淨值回到票面以上）→ dt_marginopen 隔天當沖空",
+     "verdict": "不建議（6／3）",
+     "summary": "隔天開→收超額 −0.87%／樣本外 −0.60%；策略夏普 0.67（0.90／0.58）、每筆 +0.59%、一年 14 筆；恢復融資的沒效，靠少數大賺",
+     "doc": "docs/research/ideas/20261228.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "開放融資當天的開盤跳空",
+     "verdict": "有現象，但做不到",
+     "summary": "比股池多跳高 +1.37%／樣本外 +0.93%，但查到的公告都在前一天晚上，開盤前買不到；提早卡位沒測",
+     "doc": "docs/research/ideas/20261228.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "取消融資（mgate_halt）",
+     "verdict": "沒有現象（樣本太少）",
+     "summary": "0 格通過；樣本內只有 20 筆、不到門檻 30 筆，看不出來",
+     "doc": "docs/research/ideas/20261228.md"
+    }
+   ]
+  },
   {
    "date": "2026-12-27",
    "items": [
@@ -409,6 +435,16 @@
    "event": "margin_redeem",
    "title": "現象掃描：融資大額現金償還：當天現償 ≥ 300 張、≥ 前一天融資餘額的 5%（margin_redeem）",
    "doc": "docs/research/phenomena/margin_redeem.md"
+  },
+  {
+   "event": "mgate_halt",
+   "title": "現象掃描：取消融資：原本天天有融資買進（20 日均 ≥ 30 張），連續 5 天有成交但融資買進為 0（mgate_halt）",
+   "doc": "docs/research/phenomena/mgate_halt.md"
+  },
+  {
+   "event": "mgate_open",
+   "title": "現象掃描：開放融資：初次可融資（新上市），或停 ≥ 40 個交易日後恢復融資的第一天（mgate_open）",
+   "doc": "docs/research/phenomena/mgate_open.md"
   },
   {
    "event": "new_high60",
