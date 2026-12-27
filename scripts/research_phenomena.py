@@ -15,7 +15,7 @@
      （隔天跳空／開→收：0.5%；3 天以上：1.5%）；樣本外只列出來驗證，不拿來挑
      2026-12-26 起多列「月 t」（按月分群）：10、20 天的持有期重疊，每天算的 t 太樂觀；只供判讀，不是門檻
   6 報告列出總共掃了幾格（多重比較），通過的格子依樣本內 t 排序
-資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）；除權 swing50/exright（2012 起，rights_*、stockdiv_ex 用）
+資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）；除權 swing50/exright（2012 起，rights_*、stockdiv_ex 用）；融資買進 margin_stock_hist／recent（2013 起，mgate_* 事件反推融資資格）
 輸出：data/research/phenomena/<事件>.json、docs/research/phenomena/<事件>.md
 用法：python scripts/research_phenomena.py <事件> [<事件> ...]｜all｜list
 """
@@ -255,6 +255,51 @@ def _ev_margin_redeem() -> np.ndarray:
         return (R >= 300) & (R >= 0.05 * M0)
 
 
+def margin_gate() -> dict:
+    """融資資格的開關，從每天的融資買進張數反推（沒有官方名單歷史）；當天晚上才公布 → 最快 t+1 開盤
+      reopen 恢復：以前可以融資，之後連續 ≥ 40 個有資料的交易日沒有任何融資買進，今天第一次又有（多半是淨值回到票面以上，集中在財報截止日後）
+      first  初次：資料裡第一次有融資買進（新上市滿 6 個月才開放），而且那之前至少有 100 個交易日價格、60 天融資資料（避開資料起點）
+      halt   取消：之前 20 天平均融資買進 ≥ 30 張、最近 10 天每天都有，接著連續 5 天有成交卻 0 張融資買進（第 5 天才算事件）
+             ⚠ 5 天是為了避開停止過戶前的短暫停資（2013～2014 很多只停 3 天）；真正停資日比事件早 5 天，股價可能先反應過了"""
+    if "MGATE" in G:
+        return G["MGATE"]
+    di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
+    T, S = G["C"].shape
+    B, has = np.zeros((T, S)), np.zeros(T, bool)
+    for f in ("margin_stock_hist.json.gz", "margin_stock_recent.json.gz"):
+        z = json.load(gzip.open(N.P.DATA / "research" / f))
+        rows = [di.get(d) for d in z["days"]]
+        has[[t for t in rows if t is not None]] = True
+        for c, v in z["codes"].items():
+            j = ci.get(c)
+            if j is None:
+                continue
+            for t, x in zip(rows, v):
+                if t is not None and x and x[1]:
+                    B[t, j] = x[1]
+    out = {k: np.zeros((T, S), bool) for k in ("first", "reopen", "halt")}
+    ts = np.flatnonzero(has)                                        # 只在有融資資料的日子上數天數
+    px = np.cumsum(np.isfinite(G["C"]), axis=0)
+    for j in range(S):
+        x, vol = B[ts, j], np.nan_to_num(G["V"][ts, j]) > 0
+        on = np.flatnonzero(x > 0)
+        if not len(on):
+            continue
+        if on[0] >= 60 and px[ts[on[0]], j] >= 100:
+            out["first"][ts[on[0]], j] = True
+        gap = np.diff(on)
+        out["reopen"][ts[on[1:][gap > 40]], j] = True
+        for i in on[:-1][gap > 5].tolist() + [int(on[-1])]:         # i＝最後一個有融資買進的日子
+            if i >= 19 and i + 5 < len(ts) and x[i - 19:i + 1].mean() >= 30 and (x[i - 9:i + 1] > 0).all() and vol[i + 1:i + 6].all():
+                out["halt"][ts[i + 5], j] = True
+    with np.errstate(invalid="ignore"):                             # 平常就沒量的股票，40 天沒人融資買不代表被取消 → 到昨天為止的 20 日均成交也要 ≥ 5000 萬
+        out["reopen"] &= N.feats()["val20p"] >= 5e7
+    U = N.liquid(False)
+    print("融資開關：", {k: (int(v.sum()), "股池內", int((v & U).sum()), "樣本內", int((v & U)[np.array(G["days"]) <= IS_END].sum())) for k, v in out.items()}, flush=True)
+    G["MGATE"] = out
+    return out
+
+
 def _ev_drop(kind: str) -> np.ndarray:
     """個股當天跌 ≥ 4%、加權當天跌幅 < 1%（不是大盤急殺）；group＝同族群其他股票平均也跌 ≥ 3%；solo＝同族群平均跌幅 < 1%"""
     calm = ~_crash_day(-0.01)[:, None]
@@ -410,6 +455,12 @@ def _extra_layers(name: str) -> dict:
             return {"還款占融資": {"5～10%": b((R / M0 >= 0.05) & (R / M0 < 0.10)), "≥ 10%": b(R / M0 >= 0.10)},
                     "近 20 天": {"第一次大額還款": ~seen, "20 天內還過": seen},
                     "當天 K 棒": {"收紅（收 > 開）": b(G["C"] > G["O"]), "收黑或平": b(G["C"] <= G["O"])}}
+    if name.startswith("mgate_"):
+        with np.errstate(invalid="ignore"):
+            out = {"前 5 天": {"前 5 天漲": b(N.feats()["r5"] > 0), "前 5 天跌": b(N.feats()["r5"] <= 0)}}
+        if name == "mgate_open":
+            out["開放原因"] = {"初次開放（新上市）": margin_gate()["first"], "恢復（曾被取消）": margin_gate()["reopen"]}
+        return out
     if name in ("group_drop", "solo_drop"):
         with np.errstate(invalid="ignore"):
             v = G["V"] / N.feats()["v20p"]
@@ -499,6 +550,11 @@ def _events() -> dict:
             "rights_pre": ("現增除權前：現金增資除權日往前 6 個交易日（抱 5 天＝到除權前一天收盤；抱更久會跨過除權日、少算認股權價值）", lambda: _ev_rights("rights", -6)),
             "rights_ex": ("現增除權日：現金增資除權日當天收盤", lambda: _ev_rights("rights", 0)),
             "rights_late": ("現增除權後 20 個交易日（繳款大致結束、新股陸續上市；確切日期沒有資料）", lambda: _ev_rights("rights", 20)),
+            # 2026-12-28（跑之前寫死）：誰突然能借錢買、誰突然不能 —— 交易所開放或取消融資資格（新上市滿半年；淨值高於或低於票面；股價波動過大）
+            # 事前假設：開放＝多了一群能用槓桿的買家 → 3～10 天續強；但融券也同時開放，新上市的若已高估，看壞的人終於能空 → 初次開放反而弱；
+            # 取消＝不能再借錢買、舊融資到期不能展延，只剩賣方 → 10～20 天續弱。開放和取消互為對照；若兩邊同方向，就不是槓桿資格造成的
+            "mgate_open": ("開放融資：初次可融資（新上市），或停 ≥ 40 個交易日後恢復融資的第一天", lambda: margin_gate()["first"] | margin_gate()["reopen"]),
+            "mgate_halt": ("取消融資：原本天天有融資買進（20 日均 ≥ 30 張），連續 5 天有成交但融資買進為 0", lambda: margin_gate()["halt"]),
             "stockdiv_ex": ("無償配股除權日（對照）：純除權、配股率 ≥ 5%、沒有現增", lambda: _ev_rights("stock", 0)),
         }
 
