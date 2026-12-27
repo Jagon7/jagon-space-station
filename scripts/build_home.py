@@ -134,8 +134,11 @@ def week_events(data_dir: Path, ex: dict, today: date, end: date | None = None) 
 
     # 概念股展會（config/expo_calendar.json）：開幕日列一次；★＝台股題材較大的
     import build_expo
+    expo = []   # 正在展出的、以及這兩週之後 30 天內開幕的 → 列表下方「展會預告」
     for x in build_expo.load_events(data_dir)["events"]:
         if x.get("start"):
+            if x["start"] < s <= x["end"] or e < x["start"] <= (end + timedelta(days=30)).isoformat():
+                expo.append({"name": x["name"], "start": x["start"], "end": x["end"], "hi": x["hi"], "now": x["start"] < s})
             names = "、".join(k["name"] for k in x["stocks"][:3])
             until = f"（到 {int(x['end'][5:7])}/{int(x['end'][8:10])}）" if x["end"] != x["start"] else ""
             add(x["start"], "展會", f"{x['name']}開幕{until}" + (f"：{names}" if names else ""), x["hi"], "/expo")
@@ -217,7 +220,7 @@ def week_events(data_dir: Path, ex: dict, today: date, end: date | None = None) 
         items = sorted(days[d], key=lambda x: (not x["hi"], order.get(x["cat"], 9)))
         dd = date.fromisoformat(d)
         out.append({"d": d, "wd": WD[dd.weekday()], "next": dd >= today + timedelta(days=7 - today.weekday()), "today": dd == today, "items": items})
-    return {"from": s, "to": e, "days": out, "src": wk.get("updatedAt")}
+    return {"from": s, "to": e, "days": out, "expo": expo, "src": wk.get("updatedAt")}
 
 
 def build(data_dir: Path, public_dir: Path):

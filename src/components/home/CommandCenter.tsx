@@ -17,7 +17,7 @@ export type Home = {
   turnover: { asof: string | null; next: string | null; top: { code: string; name: string; t: number }[];
     dtList?: { code: string; name: string; dt: number | null; ret: number | null; fade: boolean }[] };
   global: { date: string | null; idx: { name: string; chg: number }[]; groups: { name: string; sym: string; chg: number; react: { name: string; exp: number }[] }[] };
-  week?: { from: string; to: string; days: { d: string; wd: string; next: boolean; today?: boolean; items: { cat: string; text: string; hi: boolean; href: string | null }[] }[] };
+  week?: { from: string; to: string; expo?: { name: string; start: string; end: string; hi: boolean; now: boolean }[]; days: { d: string; wd: string; next: boolean; today?: boolean; items: { cat: string; text: string; hi: boolean; href: string | null }[] }[] };
   margin?: { date: string; tw: number | null; otc: number | null; twChg: number | null; otcChg: number | null; below: number; near: number; hot: number;
     low: { code: string; name: string; maint: number; dist: number; tag: string | null; below?: string | null; force?: string | null }[] } | null;
   active?: { date: string; asof: string; stop: number; warn: number; stocks: number; etfs: number;
@@ -128,6 +128,16 @@ function Week({ w }: { w: NonNullable<Home["week"]> }) {
                 })}
               </ul>
             </div>
+          ))}
+        </div>
+      )}
+      {!!w.expo?.length && (
+        <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1.5 border-t border-[#1c2738] pt-3 text-[12px]">
+          <Link href="/expo" className="text-[#f472b6] hover:underline">展會預告</Link>
+          {w.expo.map((x) => (
+            <Link key={x.name} href="/expo" className={`hover:underline ${x.hi ? "text-white font-medium" : "text-slate-400"}`}>
+              <span className="font-mono mr-1.5 text-[#8b97ab]">{x.now ? `展出中，到 ${md(x.end)}` : `${md(x.start)}–${md(x.end)}`}</span>{x.name}
+            </Link>
           ))}
         </div>
       )}
