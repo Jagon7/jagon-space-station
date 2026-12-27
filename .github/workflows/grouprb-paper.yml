@@ -56,6 +56,13 @@ jobs:
         # 兩個波段策略紙上追蹤（使用者 2026-12-25 選「兩個都紙上追蹤」，規格 docs/research/swing2_live.md）：用上面抓好的日線，不另外抓；失敗不影響類股反彈紀錄
         continue-on-error: true
         run: TZ=Asia/Taipei python3 -u scripts/research_swing2_live.py ${{ inputs.check && 'check' || 'run' }} ${{ inputs.test_start != '' && format('--dry-run --start {0}', inputs.test_start) || '' }}
+      - name: 營收搶跑 push (明天開盤買／到期賣；2026-12-27 上線，只推播、不下單)
+        if: ${{ !inputs.check && inputs.test_start == '' }}
+        run: TZ=Asia/Taipei python3 -u scripts/early_rev_live.py alert
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Save state
         if: ${{ !inputs.check && inputs.test_start == '' }}
         run: |
@@ -63,6 +70,7 @@ jobs:
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           for f in grouprb_paper.json swing2_paper.json verify3.json momo_px13_watch.json; do [ -e data/strategy/$f ] && git add data/strategy/$f || true; done
           [ -e data/research/swing51/bs.json.gz ] && git add data/research/swing51/bs.json.gz || true
+          [ -e data/notify/early-rev-sent.json ] && git add data/notify/early-rev-sent.json || true
           git diff --staged --quiet && exit 0
           git commit -m "strategy: group rebound paper tracking"
           for i in 1 2 3 4 5; do

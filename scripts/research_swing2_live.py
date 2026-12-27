@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-波段策略每日紙上追蹤：只記錄，不下單、不推播、不調參數；規格 docs/research/swing2_live.md
+波段策略每日紙上追蹤：只記錄，不下單、不調參數（營收搶跑 sx_early_rev 2026-12-27 起由營運 early_rev_live.py 讀這份推播）；規格 docs/research/swing2_live.md
   sw_month_start 營收連三月驚喜、月初卡位；sw_slow_climb 慢漲＋營收好＋不貴（使用者 2026-12-25 選「兩個都紙上追蹤」）
   sw_month_start_early 同一套選股，改在營收截止日後第 1 個交易日出名單（使用者 2026-12-25 選「兩種進場都記錄」；回測看過才找到的，不是樣本外證據）
   第二輪（使用者 2026-12-26 選「兩個都追蹤」）：sx_early_rev 公布前先漲＋好營收＋不貴；sx_low_accrual 低應計＋營收加速
@@ -64,7 +64,7 @@ def sig_of(c):
 def run(dry: bool) -> int:
     G = L.load()
     days, codes, names = G["days"], G["codes"], _names()
-    st = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {"start": START, "note": "只紙上記錄，不推播、不下單", "strategies": {}}
+    st = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {"start": START, "note": "紙上紀錄；營收搶跑（sx_early_rev）2026-12-27 起上線推播（scripts/early_rev_live.py，推隔天開盤買版），其餘只記錄；都不下單", "strategies": {}}
     now = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes")
     valid = np.isfinite(G["C"]).sum(1)
     t0, bad = int(np.searchsorted(days, START)), 0
