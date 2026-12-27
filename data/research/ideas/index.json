@@ -1,14 +1,142 @@
 {
- "updatedAt": "2026-12-21T05:18+08:00",
+ "updatedAt": "2026-12-27T09:31+08:00",
  "days": [
+  {
+   "date": "2026-12-27",
+   "items": [
+    {
+     "kind": "當沖",
+     "idea": "dt_covernext 融券最後回補日隔天個股期開盤空、收盤補（除息、股東會、增資都算；現增研究的對照組延伸）",
+     "verdict": "小量試行（8／1），建議先紙上追蹤",
+     "summary": "夏普 1.84（樣本內 2.30／樣本外 1.67）、每筆 +0.36%／56%、回撤 −11.8%、年化 +11.9%；融券越多跌越多；但回測用股票價格，實際只能用個股期、沒有期貨歷史價格，進出各多付 0.2% 就虧",
+     "doc": "docs/research/ideas/20261227.md"
+    },
+    {
+     "kind": "現象掃描＋波段",
+     "idea": "現金增資除權（rights_pre、rights_ex、rights_late，對照 stockdiv_ex）→ sw_rightspre 除權前抱 3 天放空",
+     "verdict": "不建議（4／5）",
+     "summary": "除權前 6 天 3 天超額 −1.66%／樣本外 −0.73%；策略夏普 0.50（1.24／0.13）、每筆 +0.68%、回撤 −29.0%、年化 +4.3%；下跌幾乎全在最後回補日隔天的盤中",
+     "doc": "docs/research/ideas/20261227.md"
+    },
+    {
+     "kind": "當沖",
+     "idea": "dt_rightsd3 現增除權前第 3 天個股期當沖空",
+     "verdict": "不建議（2／7）",
+     "summary": "夏普 0.20（0.41／0.05）、每筆 +0.17%、回撤 −15.8%、年化 +1.5%、每年 8 筆",
+     "doc": "docs/research/ideas/20261227.md"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-26",
+   "items": [
+    {
+     "kind": "現象掃描",
+     "idea": "融資大額現金償還（margin_redeem）",
+     "verdict": "沒有現象",
+     "summary": "只過 1 格≈運氣",
+     "doc": "docs/research/ideas/20261226.md"
+    },
+    {
+     "kind": "現象掃描＋當沖",
+     "idea": "族群齊跌、單獨大跌（group_drop、solo_drop）→ dt_grouprebound 齊跌隔天當沖做多",
+     "verdict": "不建議（2／7）",
+     "summary": "族群齊跌隔天開→收超額樣本內 +0.76%／樣本外 +0.26%，3 天以上樣本外歸零；策略夏普 −0.39（0.46／−0.88），2020 起每年虧，反彈多半在開盤第一分鐘；換成當時的股價相關性找同伴，結論一樣",
+     "doc": "docs/research/ideas/20261226.md"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-25",
+   "items": [
+    {
+     "kind": "現象掃描＋當沖",
+     "idea": "軋空回補（short_squeeze，融券大減＋急漲）→ dt_squeezefade 隔天當沖空",
+     "verdict": "不建議（5／4）",
+     "summary": "隔天開→收超額 −0.74%／樣本外 −0.75%，但漲幅相近、融券沒減的也跌約 0.7%，跌最多的又可能在停券、處置中空不到；夏普 0.21、每筆 +0.24%",
+     "doc": "docs/research/ideas/20261225.md"
+    },
+    {
+     "kind": "現象掃描＋波段",
+     "idea": "空單被套（short_trapped，融券大增＋上漲）→ sw_shorttrap 抱 20 天做多",
+     "verdict": "不建議（5／4）",
+     "summary": "20 天續強只是動能＋beta（不看融券夏普一樣 0.37）；夏普 0.36、每筆 +1.03%、回撤 −61.2%",
+     "doc": "docs/research/ideas/20261225.md"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-24",
+   "items": [
+    {
+     "kind": "現象掃描",
+     "idea": "連續跌停（≥ 2 天）鎖死後打開（lock_dn_open）",
+     "verdict": "沒有現象",
+     "summary": "「賣壓一次倒完就反彈」不成立，3～20 天超額都不顯著",
+     "doc": "docs/research/ideas/20261224.md"
+    },
+    {
+     "kind": "現象掃描＋波段",
+     "idea": "連續漲停（≥ 2 天）鎖死後打開（lock_up_open）→ sw_luopen 季線上抱 10 天做多",
+     "verdict": "小量試行（7／2）但不建議現在做",
+     "summary": "漲停打開後續強（10 天超額 +1.47%／樣本外 +1.75%，和事前假設相反）；夏普 0.69（0.71／0.72）、每筆 +1.50%、回撤 −42.9%，拿掉進場時在處置中的只剩 0.34；線索「漲停打開＋處置中」待乾淨重驗",
+     "doc": "docs/research/ideas/20261224.md"
+    },
+    {
+     "kind": "當沖",
+     "idea": "dt_luopen 連續漲停打開、收黑，隔天當沖做多",
+     "verdict": "不建議（2／7）",
+     "summary": "夏普 −0.57（樣本內 1.06／樣本外 −1.19）、每筆 −0.26%、2024 起大虧",
+     "doc": "docs/research/ideas/20261224.md"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-23",
+   "items": [
+    {
+     "kind": "現象掃描＋波段",
+     "idea": "處置股：進處置／出關前 3 天／出關後（disp_enter、disp_pre3、disp_release）→ sw_dispexit 出關前 3 天做多、最後處置日收盤賣",
+     "verdict": "可用（9／0），建議先紙上追蹤",
+     "summary": "出關前 3 天超額 +3.50%／樣本外 +2.73%，出關後回吐；策略夏普 1.70、每筆 +2.05%、樣本外 1.99；但最大回撤 −51.7%、最慘一筆 −69%（跌停賣不掉），停損救不了；新增 2012 起歷史處置名單",
+     "doc": "docs/research/ideas/20261223.md"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-22",
+   "items": [
+    {
+     "kind": "現象掃描",
+     "idea": "融資斷頭（margin_call）",
+     "verdict": "沒有現象",
+     "summary": "3～20 天超額 ≈ +0.3%、t < 1，通過 4 格≈運氣",
+     "doc": "docs/research/ideas/20261222.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "營收由正轉大幅衰退（rev_collapse）",
+     "verdict": "有現象（放空方向），未做成策略",
+     "summary": "隔天跳空 −0.59%／樣本外 −0.69% 但可能是 10 日當晚公布的反應（做不到）；20 天續弱只剩 < 2 億小型股（−1.79%／樣本外 −1.52%），只當不要買過濾",
+     "doc": "docs/research/ideas/20261222.md"
+    }
+   ]
+  },
   {
    "date": "2026-12-21",
    "items": [
     {
      "kind": "現象掃描",
-     "idea": "大盤急漲日（加權漲 ≥ 1.5%）逆勢收黑股／領漲股（rally_laggard、rally_leader）；量縮貼近 60 日低點（quiet_near_low）",
-     "verdict": "急漲日沒有現象；量縮近低有現象（放空方向），未做成策略",
-     "summary": "急漲日通過 5 格≈運氣、樣本外歸零；「量縮＝賣壓耗盡」不成立，之後 20 天續弱（樣本內 −0.79%／樣本外 −1.17%，≥ 10 億 −1.52%／−1.22%），和 60 日新低同一現象，只當不要買過濾",
+     "idea": "大盤急漲日（加權漲 ≥ 1.5%）逆勢收黑股／領漲股（rally_laggard、rally_leader）",
+     "verdict": "沒有現象",
+     "summary": "通過 5 格≈運氣、樣本外歸零",
+     "doc": "docs/research/ideas/20261221.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "量縮貼近 60 日低點（quiet_near_low）",
+     "verdict": "有現象（放空方向），未做成策略",
+     "summary": "「量縮＝賣壓耗盡」不成立，之後 20 天續弱（樣本內 −0.79%／樣本外 −1.17%，≥ 10 億 −1.52%／−1.22%），和 60 日新低同一現象，只當不要買過濾",
      "doc": "docs/research/ideas/20261221.md"
     }
    ]
@@ -213,6 +341,21 @@
    "doc": "docs/research/phenomena/deep_drop5.md"
   },
   {
+   "event": "disp_enter",
+   "title": "現象掃描：進處置：處置前最後一個交易日（當晚公布、隔天開始分盤撮合）（disp_enter）",
+   "doc": "docs/research/phenomena/disp_enter.md"
+  },
+  {
+   "event": "disp_pre3",
+   "title": "現象掃描：出關前 3 天：最後處置日往前 3 個交易日（3 天＝抱到最後處置日收盤，5 天以上＝抱過出關）（disp_pre3）",
+   "doc": "docs/research/phenomena/disp_pre3.md"
+  },
+  {
+   "event": "disp_release",
+   "title": "現象掃描：處置出關：最後一個處置日（隔天恢復正常交易）（disp_release）",
+   "doc": "docs/research/phenomena/disp_release.md"
+  },
+  {
    "event": "gap_down_rebound",
    "title": "現象掃描：開低 ≤ −3% 但收紅（開低走高）（gap_down_rebound）",
    "doc": "docs/research/phenomena/gap_down_rebound.md"
@@ -221,6 +364,11 @@
    "event": "gap_up_fade",
    "title": "現象掃描：開高 ≥ 3% 但收黑（開高走低）（gap_up_fade）",
    "doc": "docs/research/phenomena/gap_up_fade.md"
+  },
+  {
+   "event": "group_drop",
+   "title": "現象掃描：族群齊跌：個股跌 ≥ 4%、同族群其他股票平均跌 ≥ 3%、加權當天跌幅 < 1%（group_drop）",
+   "doc": "docs/research/phenomena/group_drop.md"
   },
   {
    "event": "hammer",
@@ -241,6 +389,26 @@
    "event": "limit_up_first",
    "title": "現象掃描：首次漲停（前一天沒漲停）（limit_up_first）",
    "doc": "docs/research/phenomena/limit_up_first.md"
+  },
+  {
+   "event": "lock_dn_open",
+   "title": "現象掃描：連續跌停打開：前面連續收跌停 ≥ 2 天、今天沒收跌停（lock_dn_open）",
+   "doc": "docs/research/phenomena/lock_dn_open.md"
+  },
+  {
+   "event": "lock_up_open",
+   "title": "現象掃描：連續漲停打開：前面連續收漲停 ≥ 2 天、今天沒收漲停（lock_up_open）",
+   "doc": "docs/research/phenomena/lock_up_open.md"
+  },
+  {
+   "event": "margin_call",
+   "title": "現象掃描：融資斷頭：融資餘額 3 天減 ≥ 10%、股價 3 天跌 ≥ 10%、3 天前融資 ≥ 500 張（margin_call）",
+   "doc": "docs/research/phenomena/margin_call.md"
+  },
+  {
+   "event": "margin_redeem",
+   "title": "現象掃描：融資大額現金償還：當天現償 ≥ 300 張、≥ 前一天融資餘額的 5%（margin_redeem）",
+   "doc": "docs/research/phenomena/margin_redeem.md"
   },
   {
    "event": "new_high60",
@@ -271,6 +439,46 @@
    "event": "rally_leader",
    "title": "現象掃描：大盤急漲日領漲：加權當天漲 ≥ 1.5%、個股漲 ≥ 5% 但沒收漲停（rally_leader）",
    "doc": "docs/research/phenomena/rally_leader.md"
+  },
+  {
+   "event": "rev_collapse",
+   "title": "現象掃描：營收由正轉大幅衰退：單月年增 ≤ −20%、前一個月年增 > 0（公布截止日 10 日收盤後）（rev_collapse）",
+   "doc": "docs/research/phenomena/rev_collapse.md"
+  },
+  {
+   "event": "rights_ex",
+   "title": "現象掃描：現增除權日：現金增資除權日當天收盤（rights_ex）",
+   "doc": "docs/research/phenomena/rights_ex.md"
+  },
+  {
+   "event": "rights_late",
+   "title": "現象掃描：現增除權後 20 個交易日（繳款大致結束、新股陸續上市；確切日期沒有資料）（rights_late）",
+   "doc": "docs/research/phenomena/rights_late.md"
+  },
+  {
+   "event": "rights_pre",
+   "title": "現象掃描：現增除權前：現金增資除權日往前 6 個交易日（抱 5 天＝到除權前一天收盤；抱更久會跨過除權日、少算認股權價值）（rights_pre）",
+   "doc": "docs/research/phenomena/rights_pre.md"
+  },
+  {
+   "event": "short_squeeze",
+   "title": "現象掃描：軋空回補：融券餘額 3 天減 ≥ 30%、股價 3 天漲 ≥ 10%、3 天前融券 ≥ 500 張（short_squeeze）",
+   "doc": "docs/research/phenomena/short_squeeze.md"
+  },
+  {
+   "event": "short_trapped",
+   "title": "現象掃描：空單被套：融券餘額 5 天增 ≥ 50%、股價 5 天漲 ≥ 10%、融券 ≥ 500 張（short_trapped）",
+   "doc": "docs/research/phenomena/short_trapped.md"
+  },
+  {
+   "event": "solo_drop",
+   "title": "現象掃描：單獨大跌：個股跌 ≥ 4%、同族群其他股票平均跌幅 < 1%、加權當天跌幅 < 1%（solo_drop）",
+   "doc": "docs/research/phenomena/solo_drop.md"
+  },
+  {
+   "event": "stockdiv_ex",
+   "title": "現象掃描：無償配股除權日（對照）：純除權、配股率 ≥ 5%、沒有現增（stockdiv_ex）",
+   "doc": "docs/research/phenomena/stockdiv_ex.md"
   }
  ]
 }
