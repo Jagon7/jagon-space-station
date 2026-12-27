@@ -27,7 +27,7 @@ NAME = {"L": "漲停隔日黑K", "G": "85g", "W": "族群弱勢", "X": "早盤�
 BASE = {"L": "m5", "G": "m5", "W": "m20", "X": "ex45", "A": "m5", "H": "m5", "T": "m5", "V": "ev45", "C": "m0", "D": "m0", "E": "m0", "P": "m0", "M": "m0"}
 LONG = "PM"
 X1325 = "X"          # 出場照各策略總表口徑：早盤力竭 13:25，其他收盤
-MINS = (0, 1, 5, 10, 15, 20, 30, 45, 60, 90)
+MINS = (0, 1, 2, 3, 5, 7, 10, 15, 20, 22, 30, 45, 60, 90)
 _W: dict = {}
 
 
@@ -300,5 +300,176 @@ def met(q, r, cap, lo=IS[0], hi=OOS[1], cost=COST, full=False):
     return o
 
 
+OPENF = G_PRE + G_OPEN + ["K類股1日", "K類股5日", "K類股實體", "個股減類股", "今開K類股跳空", "今開減類股", "今開跳空"]   # 09:01 就知道的
+LAM = 1000.0
+
+
+def ranks(P, cols, ref):
+    """每個條件換成樣本內的百分位 −0.5～+0.5；缺值當 0（中間）"""
+    out = np.zeros((len(P), len(cols)))
+    for n, c in enumerate(cols):
+        r = np.sort(ref[c].dropna().astype(float).to_numpy())
+        x = P[c].astype(float).to_numpy()
+        ok = np.isfinite(x)
+        out[ok, n] = np.searchsorted(r, x[ok]) / len(r) - .5
+    return out
+
+
+def ridge(Z, y, lam=LAM):
+    A = np.c_[np.ones(len(Z)), Z]
+    W = np.eye(A.shape[1]) * lam
+    W[0, 0] = 0
+    return np.linalg.solve(A.T @ A + W, A.T @ y)
+
+
+def pool():
+    load("A")
+    D = _W["D"]
+    return D[D.bar & D.ks.str.contains("[AHGWTVXL]") & (D.d <= OOS[1]) & (D["今開跳空"] < STOP)]
+
+
+def scores():
+    """進場分數＝預估每筆淨報酬 %（樣本內的股票訓練；樣本內每一年用另外三年訓練的係數，不自己考自己）
+    回傳 {(日期, 代號): (09:05 版, 09:01 版)}、係數"""
+    import pandas as pd
+    P = pool()
+    D = _W["D"]
+    D = D[D.bar & (D.d <= OOS[1])]
+    res, coef = pd.DataFrame({"d": D.d, "c": D.c}), {}
+    for lab, cols, ent in (("s5", FACT, "m5"), ("s1", OPENF, "m1")):
+        T = P[P[ent].notna() & (P.d <= IS[1])]
+        y, yr = (T[ent] - COST).to_numpy() * 100, T.d.str[:4].to_numpy()
+        Zt, Za = ranks(T, cols, T), ranks(D, cols, T)
+        b = ridge(Zt, y)
+        s = b[0] + Za @ b[1:]
+        for v in np.unique(yr):
+            g = (D.d.str[:4] == v).to_numpy()
+            bb = ridge(Zt[yr != v], y[yr != v])
+            s[g] = bb[0] + Za[g] @ bb[1:]
+        res[lab], coef[lab] = s, dict(zip(["常數", *cols], b))
+        q = res.loc[T.index, lab]
+        coef[lab + "_切點"] = {p_: float(np.quantile(q, p_ / 100)) for p_ in (20, 30, 40, 50, 60, 70, 80)}
+    return res, coef
+
+
+TRIG = {"ex90": "現行力竭，等到 10:30", "ev90": "現行力竭（不限連續創高），等到 10:30", "lo90": "拉高 1% 後 5 分 K 跌破前一根低點", "lo90b": "拉高 2% 後 5 分 K 跌破前一根低點", "vw": "拉高 1% 後跌回當天均價以下",
+        "vw05": "拉高 0.5% 後跌回當天均價以下", "vw2": "拉高 2% 後跌回當天均價以下", "op": "拉高 1% 後跌破開盤價", "pb": "拉高 1% 後從高點回落 1.5%", "pb1": "拉高 1% 後從高點回落 1%",
+        "pb2": "拉高 1% 後從高點回落 2%", "cl": "爆量高點之後跌破那根低點"}
+KEEP, PS = .7, (0, 20, 30, 40, 50, 60)
+
+
+def versions(k, q):
+    """{(進場方式, 等不到／停損)：每筆毛報酬}；家族：fix 固定時間、wait 等轉弱、mix 混合"""
+    b0 = BASE[k]
+    t0 = int(b0[1:]) if b0[0] == "m" else 5
+    fx, V = q[f"m{t0}"], {}
+    for m in MINS:
+        V[("fix", f"{9 + m // 60:02d}:{m % 60:02d} 直接進場")] = q[f"m{m}"]
+    up = q[f"漲{t0}"] if t0 else q["漲5"]
+    if t0:
+        V[("fix", "開盤後在漲的才進場")] = fx.where(up > 0)
+        V[("fix", "開盤後在跌的才進場")] = fx.where(up < 0)
+        V[("fix", "前 5 分鐘漲 ≥ 1% 的不做")] = fx.where(~(q["漲5"] >= .01))
+    if k in LONG:
+        return V
+    for c, n in TRIG.items():
+        r = q[c]
+        V[("wait", n + "｜等不到放棄")] = r
+        V[("wait", n + "｜等不到放棄，停損改高點上方 0.5%")] = q[c + "_s"]
+        V[("wait", n + "｜等不到 10:30 照空")] = r.where(r.notna(), q.m90)
+        if t0:
+            V[("mix", n + "｜在跌的先空、在漲的才等")] = fx.where(~(up > 0), r.where(q["t_" + c] >= t0))
+            half = fx.add(r, fill_value=0) / 2 + 0
+            V[("mix", n + "｜一半先空、一半等")] = half.where(fx.notna())
+    for p in (1, 2):
+        r = q[f"li{t0}_{p}"]
+        V[("wait", f"掛高 {p}% 等成交｜沒成交放棄")] = r
+        V[("wait", f"掛高 {p}% 等成交｜沒成交 10:30 照空")] = r.where(r.notna(), q.m90)
+    return V
+
+
+def ncap(q, r, c0):
+    n = q[r.notna()].groupby("d").size()
+    return max(c0, int(np.quantile(n, .9, method="lower")) if len(n) else 1)
+
+
+def placebo(q, r, keep, cap, n=300, seed=1):
+    """隨機對照：每天留下的比例換成別天的（整段平移），再從當天隨機留那麼多檔 → 樣本外夏普的分布"""
+    m = (r.notna() & (q.d >= OOS[0])).to_numpy()
+    x, d, kp = r[m].to_numpy() - COST, q.d[m].to_numpy(), keep[m].to_numpy()
+    days, ix = np.unique(d, return_inverse=True)
+    all_ = _W["days"][_W["days"] >= OOS[0]]
+    frac, rng, out = np.bincount(ix, kp) / np.bincount(ix), np.random.default_rng(seed), []
+    for _ in range(n):
+        g = rng.random(len(x)) < np.roll(frac, rng.integers(5, max(6, len(days) - 5)))[ix]
+        p = np.bincount(ix, x * g, len(days)) / cap
+        out.append(p.sum() / len(all_) / max(np.sqrt((p ** 2).sum() / len(all_) - (p.sum() / len(all_)) ** 2), 1e-9) * 245 ** .5)
+    return np.array(out)
+
+
+def scan(ks=None, show=True):
+    import warnings
+    warnings.filterwarnings("ignore")
+    SC, CO = scores()
+    res = {}
+    for k in ks or NAME:
+        q = load(k)
+        if q.base.notna().sum() < 60:
+            print(NAME[k], "樣本太少", int(q.base.notna().sum()))
+            continue
+        q = q.merge(SC, on=["d", "c"], how="left")
+        c0, B, m0 = cap_of(q), {}, BASE[k] == "m0"
+        V = {("now", "現行"): q.base, **versions(k, q)}
+        rows = []
+        for (fam, n), r in V.items():
+            early = n[:5] in ("09:00", "09:01", "09:02", "09:03") or (m0 and fam == "now")
+            S, ct = (q.s1, CO["s1_切點"]) if early else (q.s5, CO["s5_切點"])
+            for p in ((0,) if k in LONG else PS):
+                keep = S >= ct[p] if p else S.notna() | True
+                x = r.where(keep)
+                cap = ncap(q, x, c0)
+                a, b = met(q, x, cap, *IS), met(q, x, cap, *OOS)
+                if "sh" in a and "sh" in b:
+                    rows.append({"fam": fam, "name": n, "p": p, "cap": cap, "is": a, "oos": b, "gate": ""})
+        if not rows:
+            print(NAME[k], "樣本內或樣本外不到 20 筆")
+            continue
+        if k not in LONG:                                        # 單一條件：砍樣本內最差的三分之一
+            for c in FACT:
+                if m0 and c in G_IN + ["同業盤中5", "漲5"]:
+                    continue
+                x = q[c].astype(float)
+                i = q.base.notna() & x.notna() & (q.d <= IS[1])
+                if i.sum() < 60:
+                    continue
+                lo, hi = x[i].quantile([1 / 3, 2 / 3])
+                t = np.where(x.isna(), 9, np.where(x <= lo, 0, np.where(x > hi, 2, 1)))
+                w = int(np.argmin([q.base[i & (t == j)].mean() for j in range(3)]))
+                r = q.base.where(pd_series(t != w, q))
+                a, b = met(q, r, c0, *IS), met(q, r, c0, *OOS)
+                if "sh" in a and "sh" in b:
+                    rows.append({"fam": "one", "name": f"{LAB[c]}：不做最{'低中高'[w]}的三分之一", "p": 0, "cap": c0, "is": a, "oos": b, "gate": c, "w": w, "cut": [float(lo), float(hi)]})
+        B = rows[0]
+        res[k] = {"base": B, "rows": rows, "n": len(rows)}
+        if not show:
+            continue
+        f = lambda o: f"n{o['n']:5d} 夏普{o['sh']:5.2f} 每筆{o['avg']:+.2f} 回撤{o['dd']:4.0f} 總{o['sum']:4.0f}"  # noqa: E731
+        print(f"\n## {NAME[k]}（{len(rows)} 種）現行 cap{B['cap']} 內 {f(B['is'])} | 外 {f(B['oos'])}")
+        for lab, sel in (("單一條件", lambda t: t["fam"] == "one"), ("現行＋分數", lambda t: t["fam"] == "now" and t["p"]), ("換時間", lambda t: t["fam"] == "fix" and not t["p"]),
+                         ("等轉弱", lambda t: t["fam"] == "wait" and not t["p"]), ("混合", lambda t: t["fam"] == "mix" and not t["p"]), ("進場＋分數", lambda t: t["fam"] in ("fix", "wait", "mix") and t["p"])):
+            xs = [t for t in rows if sel(t)]
+            ok = [t for t in xs if t["is"]["sum"] >= KEEP * B["is"]["sum"]]
+            for t in sorted(ok, key=lambda t: -t["is"]["sh"])[:2]:
+                print(f"  {lab:6s} {t['name'][:34]:36s} ≥{t['p']:2d}% cap{t['cap']} 內 {f(t['is'])} | 外 {f(t['oos'])}")
+            if not ok:
+                print(f"  {lab:6s} 沒有一個總獲利 ≥ 七成（{len(xs)} 種）")
+    return res
+
+
+def pd_series(x, q):
+    import pandas as pd
+    return pd.Series(x, index=q.index)
+
+
 if __name__ == "__main__":
-    {"sim": sim}[sys.argv[1]]()
+    {"sim": sim, "scan": scan}[sys.argv[1]]()
