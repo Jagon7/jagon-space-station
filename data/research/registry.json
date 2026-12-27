@@ -2351,6 +2351,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt_marginopen": {
+   "name": "融資開放隔天放空（新上市首次可融資，或停融資 ≥ 40 天後恢復，當沖空）",
+   "kind": "daytrade",
+   "verdict": "不建議",
+   "date": "2026-12-27",
+   "sharpe": 0.6668925070211378,
+   "ann": 4.042203547073895,
+   "mdd": -12.59473552162449,
+   "n": 170,
+   "oosSharpe": 0.578908631029516,
+   "script": "scripts/research_ideas_20261228.py",
+   "doc": "docs/research/dt_marginopen.md",
+   "live": "未上線（研究）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
