@@ -476,7 +476,12 @@ def earlyrev_report():
     from research_swing51_rebuild import CANDS
     L.load()
     r = next(c for c in CANDS if c.id == "sx_early_rev")
-    return bt_report(F.run_of(r)(r.params), "營收搶跑（截止日後第 1 個交易日收盤買，抱 20 天、隔天開盤賣，10 檔）", 10)
+    run = F.run_of(r)
+    x = bt_report(run(r.params), "", 10)                                         # 研究主版本：當天收盤買；名單收盤後才算得出來，推播做不到，只當參考
+    rep = bt_report(run(r.params, entry="open"), "營收搶跑（截止日後第 1 個交易日晚上出名單、隔天開盤買，抱 20 天、隔天開盤賣，10 檔）", 10,
+                    "跟推播一致：隔天開盤買；研究主版本是當天收盤買（closeBuy）")
+    rep["closeBuy"] = {**{k: x[k] for k in ("sharpe", "mdd", "cagr")}, **{k: x["trades"][k] for k in ("n", "avg", "win")}}
+    return rep
 
 
 # ---------------- 股票波段（每筆固定 1 單位、逐日按收盤計損益） ----------------
