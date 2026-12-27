@@ -16,7 +16,7 @@ data/strategy/daytrade_journal.json 每天推薦的標的（推播前記下）�
   python scripts/daytrade_lab.py record   # 從 public/data 的 turnover.json／85g.json 記下明天的推薦（開盤前都可覆蓋）
   python scripts/daytrade_lab.py review   # 有收盤行情的交易日：算每檔開盤空、收盤補的結果
   python scripts/daytrade_lab.py tune     # 用近 TUNE_DAYS 個交易日回測參數組合，明顯比較好才換（每週六）
-進場口徑（2026-12-19 起，dt_entry.py）：85g、漲停隔日黑K 09:05、空族群弱勢 09:20 的 1 分 K 開盤價，高當沖比 09:00 開盤；
+進場口徑（2026-12-19 起，dt_entry.py）：85g 09:05、漲停隔日黑K 09:01、空族群弱勢 09:20 的 1 分 K 開盤價，高當沖比 09:00 開盤；
   進場前已碰停損＝已噴出不空（不算交易）；沒有 1 分 K 退回開盤價並標註。開盤跳空區間的判斷不變（看 09:00 開盤）。
 """
 from __future__ import annotations

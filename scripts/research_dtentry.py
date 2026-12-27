@@ -628,5 +628,20 @@ def judge():
     (OUTD / "judge.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":"), default=float), encoding="utf-8")
 
 
+def live():
+    """上線版（2026-12-28 起）逐筆，給策略總表：隔夜強日內弱 09:01＋09:00 版分數砍 30%；85g 09:05＋同一個 09:00 版分數砍 50%、一天分數最高 7 檔"""
+    SC, CO = scores()
+    L = ["策略,日期,代號,進場分數,報酬%（扣 0.33%）,出場"]
+    for k, m, cut, top in (("H", "m1", 30, 10), ("G", "m5", 50, 7)):
+        q = load(k).merge(SC, on=["d", "c"], how="left")
+        q = q[q[m].notna() & (q.s1 >= CO["s1_切點"][cut])].copy()
+        q = q[q.groupby("d").s1.rank(ascending=False, method="first") <= top]
+        for a, b in ((IS, "樣本內"), (OOS, "樣本外"), ((IS[0], OOS[1]), "全期")):
+            o = met(q, q[m], top, *a)
+            print(NAME[k], b, {x: round(float(v), 2) for x, v in o.items()})
+        L += [f"{NAME[k]},{o.d},{o.c},{o.s1:.3f},{(getattr(o, m) - COST) * 100:.3f},{'停損' if getattr(o, 's_' + m) == 1 else '收盤'}" for o in q.sort_values(["d", "c"]).itertuples()]
+    (ROOT / "data/research/reports/dtentry_live_trades.csv").write_text("\ufeff" + "\n".join(L), encoding="utf-8")
+
+
 if __name__ == "__main__":
-    {"cache": cache, "sim": sim, "scan": scan_all, "judge": judge}[sys.argv[1]]()
+    {"live": live, "cache": cache, "sim": sim, "scan": scan_all, "judge": judge}[sys.argv[1]]()

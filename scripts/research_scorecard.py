@@ -301,7 +301,7 @@ def daytrade_report(sigs, name, since=None):
     return _dt_rep(trades, byd, name)
 
 
-DELAY = {"g85": 5, "luLock": 5, "gWeak": 20}   # 2026-12-19 使用者同意延後放空：85g、黑K 09:01～09:05（總表取 09:05 保守）、空族群弱勢 09:20
+DELAY = {"g85": 5, "luLock": 1, "gWeak": 20}   # luLock 2026-12-28 起 09:01（使用者同意，docs/research/dtentry.md）；g85 改看進場分數，用 live_entry_report   # 2026-12-19 使用者同意延後放空：85g、黑K 09:01～09:05（總表取 09:05 保守）、空族群弱勢 09:20
 
 
 def daytrade_report_delay(sigs, name, m, since=None):
@@ -413,6 +413,21 @@ def fixed10_report(fid, name):
             byd[d].append(v)
     rep = _dt_rep(trades, byd, name, [d for d in sorted(_twii()) if "2020-06-01" <= d <= "2026-12-18"], slots=10)
     rep["slots"] = 10
+    return rep
+
+
+def live_entry_report(zh, name, slots):
+    """2026-12-28 起看進場分數的兩個（隔夜強日內弱、85g）：讀 research_dtentry.py live 的逐筆（2020-06 起、已扣 0.33%）；2023 年以前的分數用另外三年的資料算"""
+    import csv
+    trades, byd = [], defaultdict(list)
+    with open(DATA / "research" / "reports" / "dtentry_live_trades.csv", encoding="utf-8-sig") as fh:
+        for r in csv.DictReader(fh):
+            if r["策略"] == zh:
+                d, v = r["日期"], float(r["報酬%（扣 0.33%）"])
+                trades.append({"in": d, "out": d, "ret": v / 100, "hold": 0, "code": r["代號"], "stopped": r["出場"] == "停損"})
+                byd[d].append(v)
+    rep = _dt_rep(trades, byd, name, [d for d in sorted(_twii()) if "2020-06-01" <= d <= "2026-12-18"], slots=slots)
+    rep["slots"] = slots
     return rep
 
 
@@ -994,14 +1009,14 @@ def main():
     res = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     P = params()
     jobs = {
-        "g85": lambda: daytrade_report_delay(sig_g85(P), "85g 開高走低（09:05 空）", DELAY["g85"]),
+        "g85": lambda: live_entry_report("85g", "85g 開高走低（09:05 空＋進場分數，最多 7 檔）", 7),
         "dtFade": lambda: (lambda s: daytrade_report(s[0], "高當沖比＋開高走低", s[1]))(sig_dtfade(P)),
-        "luLock": lambda: (lambda s: daytrade_report_delay(s[0], "漲停隔日黑K（一家主鎖，09:05 空）", DELAY["luLock"], s[1]))(sig_lulock(P)),
+        "luLock": lambda: (lambda s: daytrade_report_delay(s[0], "漲停隔日黑K（一家主鎖，09:01 空）", DELAY["luLock"], s[1]))(sig_lulock(P)),
         "gWeak": lambda: daytrade_report_delay(sig_gweak(P), "空族群弱勢（09:20 空）", DELAY["gWeak"]),
         "blackbody": lambda: blackk2_report("blackbody", "股性黑K（試行，09:05 空、收盤補，每天 Z 最高 10 檔）"),
         "weakpop": lambda: blackk2_report("weakpop", "弱勢股急漲（2026-12-27 已取消，09:05 空、收盤補，每天 Z 最高 10 檔）"),
         "covernext": covernext_report,
-        "overnightWeak": lambda: fixed10_report("dt50_h1", "隔夜強日內弱（09:05 空、收盤補，最多 10 檔）"),
+        "overnightWeak": lambda: live_entry_report("隔夜強日內弱", "隔夜強日內弱（09:01 空＋進場分數，最多 10 檔）", 10),
         "hotRed": lambda: fixed10_report("dt50b_hot", "人氣王收紅（09:05 空、收盤補，最多 10 檔）"),
         "dtSurge": lambda: fixed10_report("dt50_v1x", "當沖比暴增（09:45 前力竭才空、收盤補，最多 10 檔）"),
         "ovndip": ovndip_report,

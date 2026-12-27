@@ -1727,7 +1727,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         m.line(hn, color="#D97706", bold=True)
     m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}%，而且進場分數在前一半（前一天大盤越弱、個股開得越高，分數越高）→ 09:05 放空、最晚 09:07，照分數高到低最多 7 檔；放空前已碰到停損價不做；"
            f"停損昨收 +{DT_STOP:g}%；收盤回補", bold=True)
-    m.line("⏱ 2026-12-28 起加進場分數：開盤後才算得出來，09:01 會推定案，下面的先當候選（研究 docs/research/dtentry.md：2024 起夏普 0.29 → 0.90，照真實滑價約 0.72）", color=INK)
+    m.line("⏱ 2026-12-28 起加進場分數：開盤後才算得出來，09:01 會推定案，下面的先當候選（研究 docs/research/dtentry.md：2024 起夏普 0.29 → 1.39，照真實滑價約 1.19）", color=INK)
     m.line(f"🔧 2026-12-19 起選股收緊：離 20 日線 < {(g.get('rule') or {}).get('extMax', 15):g}%（原 < 20%；研究 docs/research/g85_best.md：DD −12.4% → −9.8%、勝率略升、夏普差不多，筆數少約 25%）", color=INK)
     m.line("下面的順序是舊的因子分數（同分先 ★），只供參考；做哪幾檔看 09:01 的定案。★＝昨天量縮或昨天漲 7～9.5%", color=INK)
     G85_MAX = 8   # 列前 8 檔；其餘收成一行

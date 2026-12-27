@@ -1788,7 +1788,7 @@
    "oosSharpe": 2.130324961157863,
    "script": "scripts/research_dt50_final.py sop",
    "doc": "docs/research/dt50_h1.md",
-   "live": "紙上追蹤（使用者 2026-12-25 決定，12-28 起；只記錄、不下單、不推播）",
+   "live": "上線（2026-12-27 使用者決定；12-28 起 09:01＋進場分數，docs/research/dtentry_live.md；只推播、記錄，不下單）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
