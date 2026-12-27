@@ -47,12 +47,24 @@ RULES = [
     ("抱滿後未破 10 日線續抱（最長 40）", {"kind": "run", "n": 10, "cap": 40}),
     ("抱滿後未破 10 日線續抱（最長 60）", {"kind": "run", "n": 10, "cap": 60}),
     ("抱滿後未破 20 日線續抱（最長 60）", {"kind": "run", "n": 20, "cap": 60}),
+    ("固定 6 天", {"kind": "fixed", "cap": 6, "lowdt": False}),
+    ("固定 10 天", {"kind": "fixed", "cap": 10, "newhigh": False}),
+    ("固定 20 天", {"kind": "fixed", "cap": 20, "lowdt": False}),
+    ("固定 40 天", {"kind": "fixed", "cap": 40}),
+    ("固定 60 天", {"kind": "fixed", "cap": 60}),
+    ("移動停損 15%（最長 120）", {"kind": "trail", "x": 0.15, "cap": 120}),
+    ("移動停損 20%（最長 120）", {"kind": "trail", "x": 0.20, "cap": 120}),
+    ("超額移動停損 10%（最長 120）", {"kind": "xtrail", "x": 0.10, "cap": 120}),
+    ("超額移動停損 15%（最長 120）", {"kind": "xtrail", "x": 0.15, "cap": 120}),
+    ("超額移動停損 20%（最長 120）", {"kind": "xtrail", "x": 0.20, "cap": 120}),
+    ("超額跌破 10 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 10, "min": 3, "cap": 120}),
+    ("超額跌破 20 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 20, "min": 3, "cap": 120}),
     ("+20% 先賣一半＋破 10 日線", {"kind": "tp", "x": 0.20, "n": 10, "cap": 60}),
     ("+30% 先賣一半＋破 10 日線", {"kind": "tp", "x": 0.30, "n": 10, "cap": 60}),
 ]
 
 
-def weak(r: dict, k: int, base_n: int, c, o, c1, o1, E, ma, mc, mh, atr, prior) -> bool:
+def weak(r: dict, k: int, base_n: int, c, o, c1, o1, E, ma, mc, mh, atr, prior, rel=None, relmax=None, relma=None) -> bool:
     """第 k 天（進場後第 k 個交易日）收盤：要不要隔天開盤賣（不含時間上限）"""
     kd = r["kind"]
     if kd == "ma" or kd == "tp":
@@ -65,6 +77,10 @@ def weak(r: dict, k: int, base_n: int, c, o, c1, o1, E, ma, mc, mh, atr, prior) 
         return atr is not None and c < mh - r["k"] * atr
     if kd == "fake":
         return prior is not None and c < prior
+    if kd == "xtrail":   # 扣大盤：相對加權的比值從持有期間最高回落 x
+        return rel is not None and relmax is not None and rel <= relmax * (1 - r["x"])
+    if kd == "xma":      # 扣大盤：相對加權的比值跌破 n 日均
+        return k >= r.get("min", 0) and rel is not None and relma is not None and rel < relma
     if kd == "black2":
         return k >= 2 and c < o and c1 < o1 and c < E
     return False
@@ -93,8 +109,21 @@ def newhigh(rules=RULES, verbose=True):
             atr_cache[key] = tr
         return ma_n(atr_cache[key], i, 14)
 
+    tw = SC._twii()
+    rel_cache = {}
+
+    def rel_of(f):
+        if id(f) not in rel_cache:
+            rel_cache[id(f)] = [c_ / tw[d_] if tw.get(d_) else float("nan") for d_, c_ in zip(f["d"], f["c"])]
+        return rel_cache[id(f)]
+
+    def twr(d0, d1):
+        return (tw[d1] / tw[d0] - 1) * 100 if tw.get(d0) and tw.get(d1) else None
+
     res = {}
     for name, r in rules:
+        if r.get("newhigh") is False:
+            continue
         trades = []
         for t in base_tr:
             f, b, prior = t["f"], t["b"], t["prior"]
@@ -102,6 +131,8 @@ def newhigh(rules=RULES, verbose=True):
             E = cl[b]
             cap = BASE if r["kind"] in ("base", "fake", "black2") else r["cap"]
             path, mc, mh, half, sold = [(d[b], 0.0)], E, E, None, False
+            rl = rel_of(f)
+            rmax = rl[b]
             for j in range(b + 1, len(d)):
                 k = j - b
                 if k >= cap or (path[-1] == "SELL"):
@@ -110,10 +141,13 @@ def newhigh(rules=RULES, verbose=True):
                 if r["kind"] == "tp" and half is None and h[j] >= E * (1 + r["x"]):
                     half = (max(o[j], E * (1 + r["x"])) / E - 1) * 100
                 mc, mh = max(mc, cl[j]), max(mh, h[j])
+                if rl[j] == rl[j]:
+                    rmax = max(rmax, rl[j]) if rmax == rmax else rl[j]
                 cur = (cl[j] / E - 1) * 100
                 path.append((d[j], cur if half is None else (half + cur) / 2))
                 n = r.get("n", 10)
-                if weak(r, k, BASE, cl[j], o[j], cl[j - 1], o[j - 1], E, ma_n(cl, j, n), mc, mh, atr_of(f, j), prior):
+                if weak(r, k, BASE, cl[j], o[j], cl[j - 1], o[j - 1], E, ma_n(cl, j, n), mc, mh, atr_of(f, j), prior,
+                        rl[j] if rl[j] == rl[j] else None, rmax if rmax == rmax else None, ma_n(rl, j, n)):
                     sold = j + 1
                     break
             else:
@@ -128,6 +162,8 @@ def newhigh(rules=RULES, verbose=True):
             trades.append({"code": t["code"], "path": path})
         rep = SC.swing_report(trades, name)
         res[name] = slim(rep)
+        xs = [x["path"][-1][1] - twr(x["path"][0][0], x["path"][-1][0]) for x in trades if twr(x["path"][0][0], x["path"][-1][0]) is not None]
+        res[name]["xavg"] = round(float(np.mean(xs)), 2) if xs else None
         res[name]["cases"] = [{"code": x["code"], "in": x["path"][0][0], "out": x["path"][-1][0], "ret": round(x["path"][-1][1], 2)}
                               for x in trades if x["code"] in CASES]
         if verbose:
@@ -165,6 +201,10 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
     prevA = np.vstack([np.full((1, A.shape[1]), np.nan), A[:-1]])
     TR = np.fmax(Ha - La, np.fmax(np.abs(Ha - prevA), np.abs(La - prevA)))
     ATR = pd.DataFrame(TR).rolling(14).mean().to_numpy()
+    TW = np.asarray(G["TW"], dtype=float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        REL = A / TW[:, None]
+    RELMA = {n: pd.DataFrame(REL).rolling(n).mean().to_numpy() for n in (10, 20)}
     PRIOR = dfA.shift(1).rolling(60, min_periods=40).max().to_numpy()   # 訊號日之前 60 天最高（不含訊號日）
     p0 = L.SPEC.params
     sig, score = L.signal(p0)
@@ -203,7 +243,7 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
                         break
                     cash -= amt
                     pos[j] = {"t": t, "px": Oa[t, j], "amt": amt, "val": amt * (1 - cst / 2), "last": Oa[t, j], "proc": 0.0,
-                              "mc": Oa[t, j], "mh": Oa[t, j], "half": False, "go": None, "prior": PRIOR[t - 1, j]}
+                              "mc": Oa[t, j], "mh": Oa[t, j], "rmax": REL[t - 1, j], "half": False, "go": None, "prior": PRIOR[t - 1, j]}
                     free -= 1
             # 3 盤中停損／停利一半、收盤判斷
             for j in list(pos):
@@ -243,11 +283,16 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
                 p["val"] *= a / p["last"]
                 p["last"] = a
                 p["mc"], p["mh"] = max(p["mc"], a), max(p["mh"], Ha[t, j] if np.isfinite(Ha[t, j]) else a)
+                if np.isfinite(REL[t, j]):
+                    p["rmax"] = REL[t, j] if not np.isfinite(p["rmax"]) else max(p["rmax"], REL[t, j])
                 n = r.get("n", 10)
                 ma = MA[n][t, j]
+                rma = RELMA[n][t, j] if n in RELMA else np.nan
                 pa = A[t - 1, j]
                 if weak(r, k, BASE, a, Oa[t, j], pa, Oa[t - 1, j], p["px"], ma if np.isfinite(ma) else None, p["mc"], p["mh"],
-                        ATR[t, j] if np.isfinite(ATR[t, j]) else None, p["prior"] if np.isfinite(p["prior"]) else None):
+                        ATR[t, j] if np.isfinite(ATR[t, j]) else None, p["prior"] if np.isfinite(p["prior"]) else None,
+                        REL[t, j] if np.isfinite(REL[t, j]) else None, p["rmax"] if np.isfinite(p["rmax"]) else None,
+                        rma if np.isfinite(rma) else None):
                     p["go"] = "轉弱"
             nav = cash + sum(p["val"] for p in pos.values())
             eq[days[t]] = nav
@@ -263,17 +308,22 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
                 pend = [int(j) for j in js[:N_ * 2]]
         return N.Result(eq=eq, trades=trades, expo=expo, extra={})
 
+    di = {d: i for i, d in enumerate(days)}
     res = {}
     for name, r in rules:
+        if r.get("lowdt") is False:
+            continue
         out = sim(r)
         m = V.metrics(out) or {}
         a = V.metrics(out, None, "2019-12-31") or {}
         b = V.metrics(out, "2020-01-01") or {}
         t = m.get("trades") or {}
         hold = float(np.mean([x["hold"] for x in out.trades])) if out.trades else None
+        xs = [x["ret"] * 100 - (TW[di[x["out"]]] / TW[di[x["in"]] - 1] - 1) * 100 for x in out.trades
+              if np.isfinite(TW[di[x["out"]]]) and np.isfinite(TW[di[x["in"]] - 1])]
         res[name] = {"sharpe": m.get("sharpe"), "avg": t.get("avg"), "win": t.get("win"), "n": t.get("n"), "mdd": m.get("mdd"),
                      "hold": round(hold, 1) if hold else None, "parts": {"≤2019": a.get("sharpe"), "2020+": b.get("sharpe")},
-                     "yearly": m.get("yearly"), "ann": V.annual(m),
+                     "yearly": m.get("yearly"), "ann": V.annual(m), "xavg": round(float(np.mean(xs)), 2) if xs else None,
                      "cases": [{"code": x["code"], "in": x["in"], "out": x["out"], "ret": round(x["ret"] * 100, 2), "why": x["why"]}
                                for x in out.trades if x["code"] in CASES],
                      "worst": sorted(({"in": x["in"], "code": x["code"], "ret": x["ret"]} for x in out.trades), key=lambda x: x["ret"])[:3]}
@@ -297,14 +347,16 @@ def main():
 
 
 CONCLUSION = [
-    "## 結論（2026-12-26）", "",
-    "- **live_newhigh：維持現行（抱到訊號日 +12 天開盤賣）。** 20 種出場沒有一種夏普超過現行 1.24；轉弱出場類（5／10／20 日線、移動停損、吊燈）夏普掉到 0.66～0.94，"
-    "勝率從 52% 掉到 38～42%（有數據支持）：突破後的正常回檔被洗出去、之後的續漲沒吃到。「跌破前高提早出」夏普同為 1.24、DD −24.9%（現行 −25.7%），但每筆從 +2.76% 降到 +2.34%，沒有實質改善。",
-    "- **sw_nh_lowdt：不建議換。** 「移動停損 10%」全期夏普 1.14（現行 0.95），但樣本內 0.44 反而比現行 0.47 低，旁邊的 8%、15% 都比現行差 → 推測是樣本外運氣、不是穩定改善。"
-    "「抱滿 20 天後沒破 10 日線就續抱（最長 60 天）」夏普 1.04、≤2019 0.53／2020+ 1.34 兩段都比現行（0.47／1.22）好、DD −29.9%（現行 −31.6%），"
-    "最長 40 天的版本也一樣兩段都比較好（1.00），是唯一前後一致的改善；但一次測 20 種、差距只有夏普 +0.09，可能是雜訊（推測），要改要使用者決定。",
-    "- 使用者舉的金居 8358 2025-07-22、合晶 6182 2026-07-13 兩筆**不在目前 live_newhigh 回測的交易裡**（現行規則重播只有合晶 2026-06-18→07-07 +27.4%），原因不知道，"
-    "可能是那兩筆是舊規則（隔天開盤買）或實盤推播的紀錄。合晶 06-18 那筆用「跌破 10 日線」出場會變成 −0.9%（06-30 出場），用現行抱滿是 +27.4%。", ""]
+    "## 結論（2026-12-27 更新：加扣大盤移動停損、最長 120 天、固定天數鄰近值）", "",
+    "- **live_newhigh：維持現行（訊號日 +12 天開盤賣）。** 34 種出場沒有一種夏普超過現行 1.24。",
+    "- **固定天數不是挑到尖峰（有數據支持）**：live_newhigh 固定 6／12／20 天夏普 1.10／1.24／1.06，是平緩的高原；40、60 天降到 0.84、0.71。",
+    "- **抱久賺比較多，但多出來的大多是大盤（有數據支持）**：live_newhigh 每筆從 +2.76%（12 天）升到 +6.52%（60 天），扣大盤後只從 +2.02% 升到 +2.57%；"
+    "換算每天的超額，12 天約 0.16%／天、60 天約 0.04%／天 → 這個訊號的優勢集中在前兩週，之後抱著主要是在賺大盤。",
+    "- **扣大盤移動停損**：live_newhigh 20% 版每筆扣大盤 +4.11%（最高），但平均抱 67 天、夏普 0.85；2019-22 只有 0.47。大行情吃得到，代價是資金被綁住、波動變大。",
+    "- **sw_nh_lowdt：可以考慮改長，但差距都在雜訊範圍。** 這個訊號比較慢（固定 10 天夏普只有 0.74）。"
+    "「抱滿 20 天後沒破 10 日線續抱（最長 60）」夏普 1.04、「扣大盤移動停損 20%（最長 120）」0.98（每筆扣大盤 +3.97%，現行 +1.47%），"
+    "兩段都略好於現行 0.95（0.47／1.22）；一次測 30 多種，差 0.03～0.09 可能是運氣（推測）。要改要使用者決定。",
+    "- 使用者舉的金居 8358 2025-07-22、合晶 6182 2026-07-13 兩筆不在目前 live_newhigh 回測的交易裡，原因不知道。", ""]
 
 
 def write_md(out):
@@ -316,11 +368,11 @@ def write_md(out):
         if not res:
             continue
         keys = list(next(iter(res.values()))["parts"].keys())
-        L += [f"## {sid}（{title}）", "", "| 出場 | 夏普 | 每筆 | 勝率 | DD | 筆數 | 平均持有 | " + " | ".join(f"夏普 {k}" for k in keys) + " |",
-              "|---|---|---|---|---|---|---|" + "---|" * len(keys)]
+        L += [f"## {sid}（{title}）", "", "| 出場 | 夏普 | 每筆 | 扣大盤每筆 | 勝率 | DD | 筆數 | 平均持有 | " + " | ".join(f"夏普 {k}" for k in keys) + " |",
+              "|---|---|---|---|---|---|---|---|" + "---|" * len(keys)]
         for name, m in res.items():
             pp = " | ".join(f"{(m['parts'].get(k) or 0):.2f}" for k in keys)
-            L.append(f"| {name} | {m['sharpe'] or 0:.2f} | {m['avg'] or 0:+.2f}% | {m['win'] or 0:.0f}% | {m['mdd'] or 0:.1f}% | {m['n']} | {m['hold']} | {pp} |")
+            L.append(f"| {name} | {m['sharpe'] or 0:.2f} | {m['avg'] or 0:+.2f}% | {m.get('xavg') if m.get('xavg') is not None else '不知道'}% | {m['win'] or 0:.0f}% | {m['mdd'] or 0:.1f}% | {m['n']} | {m['hold']} | {pp} |")
         L += ["", "逐年（%）：", ""]
         for name, m in res.items():
             y = m.get("yearly") or {}
