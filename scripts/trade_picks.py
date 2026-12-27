@@ -26,7 +26,7 @@ from build_strategy import DT_STOP, TPE, next_trading_day, tick  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 DT = {"A": "股性黑K", "B": "弱勢股急漲", "L": "漲停隔日黑K", "G": "85g", "W": "空族群弱勢", "F": "高當沖比"}
-RANK = ("A", "L", "G", "W", "F")   # 進排序的；弱勢股急漲研究判定「不建議、只記錄」→ 只當標籤
+RANK = ("A", "L", "G", "W")   # 2026-12-27 使用者取消高當沖比反轉（F）； 進排序的；弱勢股急漲研究判定「不建議、只記錄」→ 只當標籤
 VCUT = (0.02, 0.03)          # 前 60 日平均 |收盤÷開盤−1|：<2%、2～3%、≥3%
 VNAME = ("波動小", "波動中", "波動大")
 METRICS = ("bk", "pay", "shp")
@@ -139,12 +139,7 @@ def dt_lists(nxt: str) -> tuple[dict, list[str], bool]:
                 out["W"][c["code"]] = (c["name"], c["close"], rng(c["close"], p.get("gapMin", 0.0), p.get("gapMax", 99)) + " → 09:20 放空")
     else:
         miss.append("空族群弱勢")
-    t, p = _load(PUB / "turnover.json", {}) or {}, par.get("dtFade") or {}
-    if t.get("next") == nxt and t.get("dtReady"):
-        for c in t.get("dtAlert") or []:
-            out["F"][c["code"]] = (c["name"], c["close"], rng(c["close"], p.get("gapMin", -99), p.get("gapMax", 99)) + " → 09:00 開盤放空")
-    else:
-        miss.append("高當沖比（當沖量晚上才公布）")
+    t = _load(PUB / "turnover.json", {}) or {}   # 高當沖比反轉 2026-12-27 使用者取消，不再進推薦；只用來看當沖量到了沒
     lu = _load(DATA / "strategy" / "limitup_lock.json", {}) or {}
     if lu.get("next") == nxt and lu.get("ready"):
         p = lu.get("params") or {}
@@ -164,7 +159,7 @@ def build_dt(asof: str, nxt: str) -> dict | None:
     if not stats or not res:
         return None
     L, miss, ready = dt_lists(nxt)
-    if not any(L[k] for k in RANK) and len(miss) == 5:
+    if not any(L[k] for k in RANK) and len(miss) == 4:
         return None
     cell = stats["cells"]
     sc = bucket_scores({k: v for k, v in cell.items() if k[0] in RANK})

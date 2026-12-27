@@ -44,11 +44,11 @@ KEYS = {"A": "blackbody", "B": "weakpop"}
 # 2026-12-27 使用者「取消弱勢股急漲」：推播全部停（晚上名單、09:01 定案、停損、收盤損益），紙上紀錄照留
 PUSH = ("blackbody",)
 NAMES = {"blackbody": "股性黑K", "weakpop": "弱勢股急漲"}
-TAG = {"blackbody": "試行・紙上", "weakpop": "不建議・只記錄"}
+TAG = {"blackbody": "上線", "weakpop": "不建議・只記錄"}   # 2026-12-27 使用者：股性黑K 上線（規則、時間不變；只推播，模擬單照舊）
 TOP, SHOW = 10, 20
 GAP = (-3.0, 7.0)   # 弱勢股急漲：開盤位階（開盤 ÷ 參考價 − 1）要 > −3% 且 < +7%
 START = "2026-12-28"   # 試行第一個交易日（12-25 決定；12-25 休市、12-26／27 週末）
-BT = {"blackbody": "回測 2020-06 起 09:05 放空：夏普 2.55、每筆 +0.35%（扣成本）、勝率 57%、最大回撤 −22.4%；每筆多付 0.2% 滑價剩 +0.15%（研究判定：小量試行）",
+BT = {"blackbody": "回測 2020-06 起 09:05 放空：夏普 2.55、每筆 +0.35%（扣成本）、勝率 57%、最大回撤 −22.4%；每筆多付 0.2% 滑價剩 +0.15%（研究判定小量試行；使用者 2026-12-27 決定上線）",
       "weakpop": "回測 2020-06 起 09:05 放空：夏普 0.98、每筆 +0.12%、勝率 54%、最大回撤 −63.1%（拖 1,027 天）；多付 0.1% 滑價剩 +0.02%（研究判定：不建議，只記錄）"}
 COND = {"blackbody": "✅ 進場條件：成交 > 5000 萬的股票裡，近 60 日平均收黑幅度 Z > 1、今天收紅K；明早照 Z 往下扣掉不能先賣後買、開盤漲跌停、"
                      "開盤 ≥ 停損價的，取前 10 檔（不遞補）；09:05 放空（最晚 09:07），09:05 前已碰停損不做；停損昨收 +7.5%；沒停損收盤回補",
@@ -225,8 +225,8 @@ def alert(dry: bool) -> int:
             continue
         c = doc["cand"][k]
         rows = c["list"]
-        m = Msg(f"🧪【{TAG[k]}】{NAMES[k]}：明天候選 {c['n']} 檔", f"{md(nxt)} 當沖空・依 {md(doc['asof'])} 收盤", accent=color)
-        m.line("紙上試行，只記錄、不下單；明早 09:01 推定案的 10 檔、碰停損即時推、收盤後推損益", color="#64748B", bold=True)
+        m = Msg(f"⚫ {NAMES[k]}：明天候選 {c['n']} 檔", f"{md(nxt)} 當沖空・依 {md(doc['asof'])} 收盤", accent=color)
+        m.line("只推播、不下單；明早 09:01 推定案的 10 檔、碰停損即時推、收盤後推損益", color="#64748B", bold=True)
         if k == "weakpop":
             m.line("⚠️ 回測不建議：只記錄、不要照做", color="#DC2626", bold=True)
         if not doc.get("dtReady"):
@@ -234,7 +234,7 @@ def alert(dry: bool) -> int:
         m.line(COND[k], bold=True)
         m.section(f"前 {min(SHOW, len(rows))} 檔（Z 由大到小）", f"共 {c['n']} 檔")
         for r in rows:
-            m.plan(r["name"], r["code"], "空（當沖・紙上）", "09:05（最晚 09:07）", "限價掛當下成交價（不追低）", "收盤", "收盤回補",
+            m.plan(r["name"], r["code"], "空（當沖）", "09:05（最晚 09:07）", "限價掛當下成交價（不追低）", "收盤", "收盤回補",
                    f"{r['stop']:g}（昨收 {r['close']:g} +7.5%）",
                    why="・".join(x for x in (f"Z {r['z']:+.2f}", f"成交 {r['valYi']:g} 億", "兩策略重複" if r.get("dup") else "",
                                              f"不能先賣後買（{r['block']}）" if r.get("block") else "") if x), color=color)
@@ -343,7 +343,7 @@ def fill(push: bool, dry: bool) -> int:
                 ts = [t for t in new[k] if t["picked"] or (t.get("note") or "").startswith(("09:05", "⏰"))]
                 s = tr["strats"][k]["summary"]
                 done = [t for t in ts if t.get("ret") is not None]
-                m = Msg(f"🧪【{TAG[k]}】{NAMES[k]}：{d[5:].replace('-', '/')} 紙上損益",
+                m = Msg(f"⚫ {NAMES[k]}：{d[5:].replace('-', '/')} 損益（照推播規則算，不是實際成交）",
                         f"做 {len(done)} 筆" + (f"・平均 {sum(t['ret'] for t in done) / len(done):+.2f}%" if done else ""), accent=color)
                 for t in ts:
                     if t.get("ret") is not None:

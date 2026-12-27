@@ -33,6 +33,7 @@ DOC = ROOT / "docs" / "research" / "weekly"
 
 # 重播策略 ↔ 實盤紀錄的鍵
 LIVE_KEY = {"g85": "g85", "dtFade": "dtFade", "luLock": "luLock", "gWeak": "gWeak", "txRegime": "txRegime", "txTrial": "txTrial", "txRebound": "txRebound"}
+DROPPED = {"dtFade"}   # 2026-12-27 使用者取消高當沖比反轉：週復盤 Telegram 不列
 EXTRA = {"momoRotation": ("動能輪動（試行）", "momo_rotation_live.json")}   # 雙動能 2026-12-12 取消
 
 
@@ -580,6 +581,7 @@ def md(a: str, b: str, reps: list[dict]) -> str:
 
 def card(a: str, b: str, reps: list[dict], dry: bool):
     from line_flex import Msg
+    reps = [r for r in reps if r.get("key") not in DROPPED]   # 已取消的策略不推（網站復盤頁照顯示）
     m = Msg(("【測試】" if dry else "") + f"🗓 每週復盤檢討 {a[5:].replace('-', '/')}～{b[5:].replace('-', '/')}", f"{len(reps)} 個策略", accent="#4f8cff")
     for r in reps:
         rp, lv = r.get("replay") or {}, r.get("live") or {}
