@@ -59,6 +59,9 @@ RULES = [
     ("超額移動停損 20%（最長 120）", {"kind": "xtrail", "x": 0.20, "cap": 120}),
     ("超額跌破 10 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 10, "min": 3, "cap": 120}),
     ("超額跌破 20 日線（至少 3 天，最長 120）", {"kind": "xma", "n": 20, "min": 3, "cap": 120}),
+    ("到期還是候選就續抱（到期當天有訊號）", {"kind": "roll", "look": 1, "newhigh": False}),
+    ("到期還是候選就續抱（近 5 天有訊號）", {"kind": "roll", "look": 5, "newhigh": False}),
+    ("到期還是候選就續抱（持有期間有訊號）", {"kind": "roll", "look": 20, "newhigh": False}),
     ("部分出場：1/2＋扣大盤移動停損 20%", {"kind": "split", "w": 0.5, "sub": {"kind": "xtrail", "x": 0.20}, "cap": 120}),
     ("部分出場：1/2＋扣大盤移動停損 15%", {"kind": "split", "w": 0.5, "sub": {"kind": "xtrail", "x": 0.15}, "cap": 120}),
     ("部分出場：1/2＋移動停損 15%", {"kind": "split", "w": 0.5, "sub": {"kind": "trail", "x": 0.15}, "cap": 120}),
@@ -135,7 +138,7 @@ def newhigh(rules=RULES, verbose=True):
             f, b, prior = t["f"], t["b"], t["prior"]
             d, o, h, cl = f["d"], f["o"], f["h"], f["c"]
             E = cl[b]
-            cap = BASE if r["kind"] in ("base", "fake", "black2") else r["cap"]
+            cap = BASE if r["kind"] in ("base", "fake", "black2", "roll") else r["cap"]
             path, mc, mh, half, sold = [(d[b], 0.0)], E, E, None, False
             w = r.get("w", 0.5)
             rr = r.get("sub", r)
@@ -226,7 +229,7 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
         t0 = next(i for i, d in enumerate(days) if d >= start)
         cash, pos, eq, trades, expo, pend = 1.0, {}, {}, [], {}, []
         rng = np.random.default_rng(seed) if seed is not None else None
-        cap = BASE if r["kind"] in ("base", "fake", "black2") else r["cap"]
+        cap = BASE if r["kind"] in ("base", "fake", "black2", "roll") else r["cap"]
         for t in range(t0, len(days)):
             # 1 前一天收盤觸發 → 今天開盤先賣
             for j in [j for j, p in pos.items() if p.get("go")]:
@@ -285,7 +288,10 @@ def lowdt(rules=RULES, stop=0.12, verbose=True):
                     cash += v * r["w"] * (1 - cst / 2)
                     p["proc"] += v * r["w"] * (1 - cst / 2)
                     p["val"], p["last"], p["half"] = v * (1 - r["w"]), a, True
-                if exitp is None and k >= cap and C[t, j] > F["ld"][t, j] + 1e-9:
+                if r["kind"] == "roll" and t - p.get("rt", p["t"]) + 1 >= cap and sig[max(0, t - r["look"] + 1):t + 1, j].any():
+                    p["rt"] = t + 1   # 到期前又出訊號（還是候選）→ 不賣，從明天起再抱一輪
+                    p["rolls"] = p.get("rolls", 0) + 1
+                if exitp is None and t - p.get("rt", p["t"]) + 1 >= cap and C[t, j] > F["ld"][t, j] + 1e-9:
                     exitp, why = a, f"持有 {cap} 天"
                 if exitp is not None:
                     v = p["val"] * exitp / p["last"]
@@ -386,7 +392,7 @@ THEME_RULES = [
 THEME_CASES = {"8046", "3189", "3037"}   # 使用者的實例：IC 載板 2025-08-27 點火（南電、景碩、欣興）
 
 
-def theme(verbose=True):
+def theme(verbose=True, rules=None, slots=None):
     import research_scorecard as SC
     from research_scorecard import DATA
     COST = 0.47
@@ -406,7 +412,7 @@ def theme(verbose=True):
     grp = {"現行（族群等權，總表口徑）": slim(SC.swing_report(base, "族群點火現行"))}
     if verbose:
         show("現行（族群等權，總表口徑）", grp["現行（族群等權，總表口徑）"])
-    for name, r in THEME_RULES:
+    for name, r in (rules or THEME_RULES):
         legs, cases = [], []
         for t in base:
             e_day = t["path"][0][0]
@@ -445,6 +451,8 @@ def theme(verbose=True):
                             break
                 if c in THEME_CASES and t["sig"] >= "2025-08-01":
                     cases += chain
+        if slots:   # 點火先後、同一次點火照 60 天漲幅（挑檔順序）
+            legs = SC.cap_slots(legs, slots)
         rep = SC.swing_report(legs, name)
         res[name] = slim(rep)
         res[name]["cases"] = cases
@@ -453,6 +461,246 @@ def theme(verbose=True):
             for x in cases:
                 print("   ", x)
     return {**grp, **res}
+
+
+# ───────── 續抱：持有中同一檔又出訊號 → 不另外買一筆，延長原本那筆（2026-12-27） ─────────
+def roll_newhigh(verbose=True):
+    import research_scorecard as SC
+    COST = 0.47
+    tr = SC.newhigh_trades(meta=True)
+    res = {"現行（各筆獨立，重疊時部位疊加）": slim(SC.swing_report(tr, "現行"))}
+    by = {}
+    for t in tr:
+        by.setdefault(t["code"], []).append(t)
+    for look, nm in ((12, "持有中又出訊號就延長（不另外買）"), (3, "到期前 3 天內又出訊號才延長")):
+        out, n_roll, saved = [], 0, 0
+        for c, ts in by.items():
+            ts.sort(key=lambda x: x["b"])
+            k = 0
+            while k < len(ts):
+                t0 = ts[k]
+                f, b = t0["f"], t0["b"]
+                end = b + 12
+                k += 1
+                while k < len(ts) and ts[k]["b"] <= end - 1 and ts[k]["b"] >= end - look:
+                    end = ts[k]["b"] + 12
+                    k += 1
+                    n_roll += 1
+                while k < len(ts) and ts[k]["b"] < end:   # 持有中但不在延長窗內的訊號：照現行另買一筆
+                    out.append(ts[k])
+                    k += 1
+                d, o, cl = f["d"], f["o"], f["c"]
+                E = cl[b]
+                end = min(end, len(d) - 1)
+                path = [(d[b], 0.0)] + [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, end)]
+                path.append((d[end], (o[end] / E - 1) * 100 - COST))
+                out.append({"code": c, "path": path})
+        rep = slim(SC.swing_report(out, nm))
+        rep["rolls"] = n_roll
+        res[nm] = rep
+        if verbose:
+            show(nm, rep)
+            print("    延長次數", n_roll)
+    return res
+
+
+# ───────── 整批換股（2026-12-27 使用者規定）：持有期間不加買；到期前一天看新名單，重疊的續抱，只換不一樣的 ─────────
+def _metrics(eq, trades, expo):
+    import research_newstrat_lib as N
+    from bt import validate as V
+    res = N.Result(eq=eq, trades=trades, expo=expo, extra={})
+    m = V.metrics(res) or {}
+    a = V.metrics(res, None, "2019-12-31") or {}
+    b = V.metrics(res, "2020-01-01") or {}
+    t = m.get("trades") or {}
+    hold = float(np.mean([x["hold"] for x in trades])) if trades else None
+    return {"sharpe": m.get("sharpe"), "avg": t.get("avg"), "win": t.get("win"), "n": t.get("n"), "mdd": m.get("mdd"),
+            "hold": round(hold, 1) if hold else None, "parts": {"≤2019": a.get("sharpe"), "2020+": b.get("sharpe")},
+            "yearly": m.get("yearly"), "ann": V.annual(m), "expo": round(float(np.mean(list(expo.values()))) * 100, 1) if expo else None}
+
+
+def batch_newhigh(verbose=True):
+    """新高法：T 收盤買名單（最多 N 檔、每檔 1/N）→ T+11 13:15 看新名單：重疊的續抱、新的當天收盤買、其他 T+12 開盤賣；
+    對照：同樣 N 格、有空格就補（每筆抱到 +12 天開盤）。名單超過 N 檔時先買近 20 天漲最多的"""
+    import research_scorecard as SC
+    COST = 0.47 / 100
+    tr = SC.newhigh_trades(meta=True)
+    tw = SC._twii()
+    days = sorted(d for d in tw if d >= "2012-01-01")
+    di = {d: i for i, d in enumerate(days)}
+    px = {}
+    sig = {}
+    for t in tr:
+        f, b = t["f"], t["b"]
+        c = t["code"]
+        if c not in px:
+            px[c] = {d_: (f["o"][j], f["c"][j]) for j, d_ in enumerate(f["d"])}
+        mom = f["c"][b] / f["c"][b - 20] if b >= 20 else 1
+        if f["d"][b] in di:
+            sig.setdefault(di[f["d"][b]], []).append((mom, c))
+    for k in sig:
+        sig[k] = [c for _, c in sorted(sig[k], reverse=True)]
+
+    def run(Nn, mode):
+        cash, pos, eq, expo, trades = 1.0, {}, {}, {}, []
+        bt0, sells = None, set()
+        for t, d in enumerate(days):
+            # 開盤：賣掉昨天決定要換掉的（或固定持有到期的）
+            for c in list(pos):
+                p = pos[c]
+                due = (c in sells) or (mode == "slot" and t - p["t"] >= 12)
+                q = px[c].get(d)
+                if due and q:
+                    v = p["val"] * q[0] / p["last"]
+                    cash += v * (1 - COST / 2)
+                    trades.append({"in": days[p["t"]], "out": d, "ret": float(v * (1 - COST / 2) / p["amt"] - 1), "hold": t - p["t"], "code": c})
+                    del pos[c]
+            sells = {c for c in sells if c in pos}
+            # 收盤估值
+            for c, p in pos.items():
+                q = px[c].get(d)
+                if q:
+                    p["val"] *= q[1] / p["last"]
+                    p["last"] = q[1]
+            nav = cash + sum(p["val"] for p in pos.values())
+            lst = sig.get(t, [])
+
+            def buy(cs):
+                nonlocal cash
+                for c in cs:
+                    q = px[c].get(d)
+                    if not q or c in pos:
+                        continue
+                    amt = nav / Nn
+                    cash -= amt
+                    pos[c] = {"t": t, "amt": amt, "val": amt * (1 - COST / 2), "last": q[1]}
+            if mode == "slot":
+                free = Nn - len(pos)
+                if free > 0 and lst:
+                    buy([c for c in lst if c not in pos][:free])
+            else:
+                if bt0 is not None and t - bt0 >= 11:          # T+11：看新名單
+                    new = lst[:Nn]
+                    sells = {c for c in pos if c not in new}    # 不在新名單的：明天開盤賣
+                    buy([c for c in new if c not in pos][:Nn - (len(pos) - len(sells))])
+                    bt0 = t if any(c not in sells for c in pos) else None
+                elif bt0 is None and not (pos.keys() - sells) and lst:   # 沒有持股：有名單就開新的一批
+                    buy(lst[:Nn])
+                    bt0 = t
+            nav = cash + sum(p["val"] for p in pos.values())
+            eq[d] = nav
+            expo[d] = min(1.0, max(0.0, sum(p["val"] for p in pos.values() if p is not None) / nav)) if nav > 0 else 0
+        return _metrics(eq, trades, expo)
+
+    res = {"現行（沒有格子上限，總表口徑）": slim(SC.swing_report(tr, "現行"))}
+    for Nn in (5, 10):
+        res[f"{Nn} 格、有空格就補（每筆抱 12 天）"] = run(Nn, "slot")
+        res[f"{Nn} 格、整批換股（T+11 看名單、重疊續抱）"] = run(Nn, "batch")
+    if verbose:
+        for k, m in res.items():
+            show(k, m)
+    return res
+
+
+def batch_lowdt(verbose=True, stop=0.12):
+    """大型低當沖比新高：10 格；第 19 天收盤看當天名單 → 第 20 天開盤：重疊的續抱、其他賣、新的買；停損 −12% 的格子留現金到下次換股"""
+    import research_newstrat_lib as N
+    import research_nh_lowdt as L
+    from bt import costs
+    G = N.G
+    F = N.feats()
+    O, Lw, A, K, BAD, C = G["O"], G["L"], G["A"], G["K"], G["BAD"], G["C"]
+    with np.errstate(invalid="ignore"):
+        Oa, La = O * K, Lw * K
+    p0 = L.SPEC.params
+    sig, score = L.signal(p0)
+    days = G["days"]
+    H = p0["H"]
+    cst = costs.cost("stock_swing")
+
+    def run(Nn=10):
+        t0 = next(i for i, d in enumerate(days) if d >= L.SPEC.start)
+        cash, pos, eq, expo, trades = 1.0, {}, {}, {}, []
+        be, plan = None, None   # be：這一批的進場日；plan：(要買的, 要賣的) 明天開盤做
+        for t in range(t0, len(days)):
+            if plan is not None:
+                buys, sells = plan
+                for j in list(pos):
+                    if j in sells:
+                        if BAD[t, j] or not np.isfinite(Oa[t, j]) or O[t, j] <= F["ld"][t, j] + 1e-9:
+                            continue   # 開盤跌停賣不掉：留著，下次換股再賣
+                        p = pos.pop(j)
+                        v = p["val"] * Oa[t, j] / p["last"]
+                        cash += v * (1 - cst / 2)
+                        trades.append({"in": days[p["t"]], "out": days[t], "ret": float(v * (1 - cst / 2) / p["amt"] - 1), "hold": t - p["t"] + 1, "code": G["codes"][j]})
+                nav = cash + sum(p["val"] * (Oa[t, j] / p["last"] if np.isfinite(Oa[t, j]) else 1) for j, p in pos.items())
+                for j in buys:
+                    if len(pos) >= Nn:
+                        break
+                    if j in pos or BAD[t, j] or not np.isfinite(Oa[t, j]) or O[t, j] >= F["lu"][t, j] - 1e-9:
+                        continue
+                    amt = min(cash, nav / Nn)
+                    if amt <= nav * 0.005:
+                        break
+                    cash -= amt
+                    pos[j] = {"t": t, "px": Oa[t, j], "amt": amt, "val": amt * (1 - cst / 2), "last": Oa[t, j]}
+                be = t if pos else None
+                plan = None
+            for j in list(pos):
+                p = pos[j]
+                a = A[t, j]
+                if not np.isfinite(a) or BAD[t, j]:
+                    continue
+                sp = p["px"] * (1 - stop)
+                ex = None
+                if t > p["t"] and Oa[t, j] <= sp:
+                    ex = Oa[t, j]
+                elif La[t, j] <= sp:
+                    ex = sp
+                if ex is not None and not (C[t, j] <= F["ld"][t, j] + 1e-9 and ex <= F["ld"][t, j] * K[t, j] + 1e-9):
+                    v = p["val"] * ex / p["last"]
+                    cash += v * (1 - cst / 2)
+                    trades.append({"in": days[p["t"]], "out": days[t], "ret": float(v * (1 - cst / 2) / p["amt"] - 1), "hold": t - p["t"] + 1, "code": G["codes"][j]})
+                    del pos[j]
+                    continue
+                p["val"] *= a / p["last"]
+                p["last"] = a
+            nav = cash + sum(p["val"] for p in pos.values())
+            eq[days[t]] = nav
+            expo[days[t]] = (nav - cash) / nav if nav > 0 else 0
+            if t + 1 >= len(days):
+                break
+            js = np.flatnonzero(sig[t] & ~BAD[t])
+            js = [int(j) for j in js[np.argsort(-score[t, js], kind="stable")]][:Nn]
+            if be is not None and t - be + 1 >= H - 1:          # 第 19 天收盤：看新名單
+                keep = [j for j in pos if j in js]
+                plan = ([j for j in js if j not in keep], {j for j in pos if j not in keep})
+            elif be is None and js:                              # 沒有持股：有名單就開新的一批
+                plan = (js, set(pos))
+        return _metrics(eq, trades, expo)
+
+    res = {"10 格、整批換股（第 19 天看名單、重疊續抱）": run(10)}
+    if verbose:
+        for k, m in res.items():
+            show(k, m)
+    return res
+
+
+# ───────── 格子上限（2026-12-27 使用者決定波段改最多 10 格） ─────────
+def slots(verbose=True):
+    import research_scorecard as SC
+    res = {"新高法：不限格（舊）": slim(SC.swing_report(SC.newhigh_trades(), "不限"))}
+    for n in (5, 10, 15):
+        res[f"新高法：最多 {n} 格"] = slim(SC.swing_report(SC.newhigh_trades(slots=n), f"{n} 格"))
+    th = theme(verbose=False, rules=THEME_RULES[:1])
+    res["族群點火：族群等權（現行總表）"] = th["現行（族群等權，總表口徑）"]
+    res["族群點火：每檔分開、不限格"] = th["現行（每檔固定 120 天）"]
+    th10 = theme(verbose=False, rules=THEME_RULES[:1], slots=10)
+    res["族群點火：每檔分開、最多 10 格"] = th10["現行（每檔固定 120 天）"]
+    if verbose:
+        for k, m in res.items():
+            show(k, m)
+    return res
 
 
 def main():
@@ -470,6 +718,25 @@ def main():
         print("== live_newhigh 進場方式 ==")
         out["newhigh_entry"] = entry()
         OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want == "roll":
+        print("== live_newhigh 續抱 ==")
+        out["newhigh_roll"] = roll_newhigh()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        print("== sw_nh_lowdt 續抱 ==")
+        res, _ = lowdt([x for x in RULES if x[1]["kind"] in ("base", "roll")])
+        out.setdefault("sw_nh_lowdt", {}).update(res)
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want == "batch":
+        print("== 整批換股 ==")
+        out["newhigh_batch"] = batch_newhigh()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        r = batch_lowdt()
+        out.setdefault("sw_nh_lowdt", {}).update(r)
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want == "slots":
+        print("== 格子上限 ==")
+        out["slots"] = slots()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     if want == "theme":
         print("== live_theme 出場 ==")
         out["live_theme"] = theme()
@@ -478,7 +745,7 @@ def main():
 
 
 CONCLUSION = [
-    "## 結論（2026-12-27 更新：加扣大盤移動停損、最長 120 天、固定天數鄰近值、部分出場、新高法進場、族群點火出場）", "",
+    "## 結論（2026-12-27 更新：加扣大盤移動停損、最長 120 天、固定天數鄰近值、部分出場、新高法進場、族群點火出場、續抱、整批換股）", "",
     "- **live_newhigh：維持現行（訊號日 +12 天開盤賣）。** 34 種出場沒有一種夏普超過現行 1.24。",
     "- **固定天數不是挑到尖峰（有數據支持）**：live_newhigh 固定 6／12／20 天夏普 1.10／1.24／1.06，是平緩的高原；40、60 天降到 0.84、0.71。",
     "- **抱久賺比較多，但多出來的大多是大盤（有數據支持）**：live_newhigh 每筆從 +2.76%（12 天）升到 +6.52%（60 天），扣大盤後只從 +2.02% 升到 +2.57%；"
@@ -499,6 +766,15 @@ CONCLUSION = [
     "唯一比現行高的是「40 日線＋買回」1.17，但 2019-22 只有 0.95（現行 1.14），60／120 日線版本都比現行差 → 不穩、不建議。",
     "- 族群點火實例重現：IC 載板 2025-08-27 點火（挑到景碩、欣興；南電不在前 3 檔），60 日線＋買回：景碩 +17.4% → 2026-01-05 買回 +287.1% → 之後兩次買回 −12.4%、−14.2%；"
     "欣興 +463.8% → 之後兩次買回 −19.2%、−3.8%。現行固定 120 天：景碩 +171.1%、欣興 +213.3%。這條規則是看這個案例想出來的，全樣本沒有贏（有數據支持）。",
+    "- **整批換股（2026-12-27 使用者提議：持有期間不加買，到期前一天看新名單，重疊的續抱、只換不一樣的）：兩個策略都明顯變差，不建議。**"
+    "live_newhigh 10 格整批換股夏普 0.58、年化 +3.2%、平均資金使用率 9.5%、全期 287 筆；同樣 10 格「有空格就補」夏普 1.27、年化 +20.6%、使用率 36.9%、1,120 筆、DD −22.0%。"
+    "sw_nh_lowdt 10 格整批換股夏普 0.64、年化 +4.7%、使用率 14.7%；現行 0.95、年化 +16.7%。"
+    "原因（有數據支持）：這兩個是事件型訊號，每天的名單通常只有 0～2 檔，到期那天的名單幾乎是空的，整批換股會讓大部分資金閒置；整批換股適合「每天都有完整排名」的策略（例如動能輪動前 N 名）。",
+    "- 舊做法的續抱（持有中又出訊號就延長、到期還是候選就續抱）也沒有改善：live_newhigh 夏普 1.24 → 1.24；sw_nh_lowdt 0.95 → 0.89～0.93。",
+    "- **資金有限時建議用「最多 N 格、有空格就補」**：live_newhigh 10 格夏普 1.27（≤2019 1.09／2020+ 1.45）、5 格 1.03（年化 +23.9%、使用率 52.6%）。",
+    "- **格子上限（2026-12-27 使用者決定波段改最多 10 格）**：live_newhigh 最多 10 格夏普 1.31、每筆 +2.86%、1,241 筆、DD −29.8%（不限格 1.24、+2.76%、1,410 筆、−25.7%）；"
+    "5 格 1.06、15 格 1.29。三段 1.10／1.29／1.63 都不比不限格差 → 已改成 10 格。"
+    "族群點火每檔分開算、最多 10 格只有 0.54（不限格 1.09）：一次抱 120 天，10 格很快被占滿、擋掉後面的點火 → 族群點火不改。",
     "- 使用者舉的金居 8358 2025-07-22、合晶 6182 2026-07-13 兩筆不在目前 live_newhigh 回測的交易裡，原因不知道。", ""]
 
 
@@ -507,7 +783,7 @@ def write_md(out):
          "> 程式：`scripts/research_exit_opt.py`；結果：`data/research/exit_opt.json`。收盤判斷、隔天開盤賣；成本 0.47%（波段）。",
          "> live_newhigh 用總表同一套逐筆口徑（swing_report，本金＝同時持有第 90 百分位筆數）；sw_nh_lowdt 用 10 格複利（sw_sim 口徑、停損 −12%）。", ""] + CONCLUSION
     for sid, title in (("live_newhigh", "創新高動能"), ("sw_nh_lowdt", "大型低當沖比創 60 日新高"),
-                       ("newhigh_entry", "創新高動能｜進場方式"), ("live_theme", "族群點火｜出場")):
+                       ("newhigh_entry", "創新高動能｜進場方式"), ("newhigh_roll", "創新高動能｜續抱"), ("newhigh_batch", "創新高動能｜整批換股"), ("live_theme", "族群點火｜出場"), ("slots", "格子上限")):
         res = out.get(sid)
         if not res:
             continue

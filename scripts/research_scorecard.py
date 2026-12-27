@@ -572,7 +572,7 @@ def exdiv_trades(skip_tw_drop: float | None = -1.0):
     return out
 
 
-def newhigh_trades(keep_lu: bool = False, meta: bool = False, mode: str = "pullback"):
+def newhigh_trades(keep_lu: bool = False, meta: bool = False, mode: str = "pullback", slots: int | None = None):
     """新高法（scan_new_high）：放量長紅突破一年新高＋龍頭＋加權 > MA60，1～3 天內 13:15 收黑／十字星、守住前高、在 5 日線上 → 當天收盤買、
     訊號日 +12 個交易日開盤賣（2026-12-23 使用者決定，原本隔天開盤買、第 11 天收盤賣）；營收加速（最新月年增 − 前 3 月平均）≥ −3.1 才買
     （沒營收資料不擋；截止日當天盤中還不算知道）；成本 0.47%
@@ -657,7 +657,10 @@ def newhigh_trades(keep_lu: bool = False, meta: bool = False, mode: str = "pullb
                 E = cl[b]
                 path = [(d[b], 0.0)] + [(d[j], (cl[j] / E - 1) * 100) for j in range(b + 1, b + 12)]
                 path.append((d[b + 12], (o[b + 12] / E - 1) * 100 - 0.47))
-                out.append({"code": c, "path": path, "tag": tag, **({"lu": lu, "open1": o[b + 1] / E} if keep_lu else {}),
+                r20 = cl[b] / cl[b - 20] - 1 if b >= 20 else 0.0
+                r5 = cl[b] / cl[b - 5] - 1 if b >= 5 else 0.0
+                sc = (1 if r20 >= 0.31 else -1 if r20 <= 0.20 else 0) + (1 if r5 >= 0.157 else -1 if r5 <= 0.095 else 0)   # strat_score newHigh 同一套
+                out.append({"code": c, "path": path, "tag": tag, "sc": (sc, r20), **({"lu": lu, "open1": o[b + 1] / E} if keep_lu else {}),
                             **({"i": i, "b": b, "prior": prior, "f": f} if meta else {})})   # meta：給 research_exit_opt 測出場
                 return True
 
@@ -682,6 +685,23 @@ def newhigh_trades(keep_lu: bool = False, meta: bool = False, mode: str = "pullb
                 emit(i, res_)
             elif mode in ("day3", "combo") and res_ == "none":
                 emit(i + 3, "none")
+    if slots:   # 2026-12-27 使用者決定：最多同時 slots 檔，有空格才補；同一天超過空格照分數（strat_score newHigh）
+        out = cap_slots(out, slots, key=lambda t: t["sc"])
+    return out
+
+
+def cap_slots(trades, n, key=None):
+    """同時最多 n 檔（有空格才補）：依進場日排，同一天照 key 由大到小；出場日（開盤賣）當天收盤就空出格子"""
+    tr = sorted(trades, key=lambda t: t["path"][0][0])
+    if key:
+        tr = sorted(tr, key=lambda t: (t["path"][0][0], tuple(-x for x in key(t)) if isinstance(key(t), tuple) else -key(t)))
+    act, out = [], []
+    for t in tr:
+        d0 = t["path"][0][0]
+        act = [e for e in act if e > d0]
+        if len(act) < n:
+            act.append(t["path"][-1][0])
+            out.append(t)
     return out
 
 
@@ -1005,7 +1025,7 @@ def main():
         "exhaust": lambda: intraday_report(exhaust_trades(), "早盤力竭反轉（盤中，只做藍燈散戶擁擠）"),
         "euphoria": lambda: intraday_report(euphoria_trades(), "狂歡開盤放空（09:00 開盤空、收盤補）"),
         "exdiv": lambda: swing_report(exdiv_trades(), "除權息黑K（除息日開盤空、拿 4 天）"),
-        "newHigh": lambda: swing_report(newhigh_trades(), "新高法（13:15 判斷、當天收盤買，第 13 天開盤賣）"),
+        "newHigh": lambda: swing_report(newhigh_trades(slots=10), "新高法（13:15 判斷、當天收盤買，第 13 天開盤賣，最多同時 10 檔）"),
         "bottom": lambda: (lambda r: swing_report(r[0], "抄底訊號（加權指數，拿 20 天）", days=r[1]))(bottom_trades()),
         "theme": lambda: swing_report(theme_trades(), "族群點火（買族群最強 3 檔，隔天收盤買、第 121 天開盤賣）"),
         "volsurge": lambda: swing_report(volsurge_trades(), "十日波段・出量做多 試行版（10 檔＋放量Z≥2＋大盤濾網，T 收盤買、第 11 天開盤賣）"),

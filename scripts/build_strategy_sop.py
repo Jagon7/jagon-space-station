@@ -82,7 +82,7 @@ GROUPS = [
 # 手寫 SOP：use＝怎麼用（結論）；steps＝操作；why＝沒效／要注意的原因（文字, 有數據支持／推測）
 SOP = [
     # ───────────── 當沖空
-    dict(id="live_lulock", key="luLock", score="luLock", group="dtshort", side="空", status="上線（2026-12-02 起）", when="隔天 09:01 空（最晚 09:03）→ 13:25 前補",
+    dict(id="live_lulock", key="luLock", table=True, gate="這是舊版（09:05 空）的判定；2026-12-28 起提早到 09:01", score="luLock", group="dtshort", side="空", status="上線（2026-12-02 起）", when="隔天 09:01 空（最晚 09:03）→ 13:25 前補",
          use="可用。收盤鎖漲停、買超集中在單一分點的股票，隔天開高 2～5% 才在 09:01 放空、收盤前補；分數只排序，融資追價重的排後面。",
          steps=[
              "前一天 21:00 當沖預覽、隔天 08:30 盤前快報列候選（limitup_lock.py）：收盤鎖漲停（收＝高＝漲停價）、成交 ≥ 1 億、合併同一人後主鎖佔買超 ≥ 0.6、主鎖不是外資。",
@@ -91,7 +91,7 @@ SOP = [
              "停損昨收 +7.5%（約 4 成會停損，這是正常的）；沒停損就 13:25 前回補。",
              "部位：每筆 1 單位；每天平均 1.7 檔、9 成的日子 ≤ 3 檔 → 本金準備 3 單位。",
          ]),
-    dict(id="live_g85", key="g85", score="g85", group="dtshort", side="空", status="上線・偏離中、部位減半（12-16 使用者決定先不停，週六復盤再看）", when="隔天 09:05 空（最晚 09:07）→ 收盤補",
+    dict(id="live_g85", key="g85", table=True, gate="這是舊版（不看進場分數）的判定；2026-12-28 起加進場分數、最多 7 檔", score=None, group="dtshort", side="空", status="上線・偏離中、部位減半（12-16 使用者決定先不停，週六復盤再看）", when="隔天 09:05 空（最晚 09:07）→ 收盤補",
          use="可用，小量。2026-12-28 起只做進場分數前一半的、一天最多 7 檔：2024 年起夏普 1.39、每筆 +0.39%、DD −6.7%（扣 0.33%）；照真實滑價約 1.19。大盤剛大漲的隔天常常 0 檔，正常。",
          steps=[
              "前一天 21:00 推預覽，隔天 08:30 推正式版（含分數、大小型股預測）。名單：前一天漲停或 5 日漲 ≥ 8%、成交金額前 30 名、離 20 日線 < 15%（2026-12-19 起，原 < 20%；回撤較小，見 docs/research/g85_best.md）。",
@@ -206,14 +206,14 @@ SOP = [
              "不設停損。部位：每筆 1 單位；本金＝同時持有 p90 × 1 單位。",
              "除息前一天加權跌 ≥ 1% → 不做（2026-12-13 使用者同意從「少做」改「不做」；第六輪：夏普 1.85 → 2.22、回撤 −7.2% → −5.1%）。",
          ]),
-    dict(id="live_newhigh", key="newHigh", score="newHigh", group="swing", side="多", status="上線（2026-12-23 使用者改買賣時點；推播交給營運）", when="13:15 判斷、當天收盤買 → 第 13 天開盤賣",
-         use="夏普 1.24、每筆 +2.8%，但波動大（回撤 −26%、單筆最差 −54%），9 成的日子同時約 12 檔以內，資金需求高。進場前一天加權要在季線上。2020-03 起只用真實 1 分 K 重驗：同一批股票當天收盤買每筆 +3.09%，隔天開盤買 +2.67%（t 5.1）。",
+    dict(id="live_newhigh", key="newHigh", score="newHigh", group="swing", side="多", status="上線（2026-12-23 使用者改買賣時點；2026-12-27 使用者決定最多同時 10 檔；推播交給營運）", when="13:15 判斷、當天收盤買 → 第 13 天開盤賣",
+         use="最多同時 10 檔（2026-12-27 使用者決定，有空格才補）：夏普 1.31（不限格 1.24）、每筆 +2.9%、年化 +24.1%，回撤 −29.8%、單筆最差 −54%（2020-07 4743）。進場前一天加權要在季線上。2020-03 起只用真實 1 分 K 重驗：同一批股票當天收盤買每筆 +3.09%，隔天開盤買 +2.67%（t 5.1）。",
          steps=[
              "前一天晚上推觀察名單（scan_new_high.py）：族群龍頭放量長紅突破一年新高後的 1～3 天；加權要在 60 日線上。",
              "隔天 13:15 看現價：≥ 前高、> 最近 4 天收盤平均、≤ 開盤價 × 1.003、還沒漲停，全部成立才買。",
              "進場前一天再看一次：加權在季線下就不做（季線下的 50 筆每筆 −0.44%）。",
              "13:25～13:30 收盤集合競價買；訊號日 +12 個交易日的 09:00 開盤賣（買進那天算第 1 天，是第 13 天；前一晚推提醒）。",
-             "不設停損。部位：每筆 1 單位；本金＝同時持有 p90 × 1 單位。分數只排序（20 日、5 日漲幅大的排前面）。",
+             "不設停損。部位：最多同時 10 檔、每檔 1 單位（2026-12-27 使用者決定）；滿 10 檔就不買，有檔出場才補；同一天超過空格照分數排（20 日、5 日漲幅大的優先）。",
          ],
          why=[("參數鄰近不穩：持有 5 天夏普掉 66%，報酬集中在特定持有期", D), ("單筆最差 −50%（2020-07 4743），報酬靠少數大漲（中位數 −0.02%）", D)]),
     dict(id="live_theme", key="theme", score=None, group="swing", side="多", status="上線・偏離中、部位減半（12-16 使用者決定先不停，週六復盤再看）", when="隔天收盤買 → 第 121 天開盤賣",
@@ -512,7 +512,7 @@ def live_first(rows: list) -> list:
 
 
 def live_info(x: dict, info: dict) -> dict:
-    """2026-12-27 上線的 6 個：報告寫的常是原版規則，上線的是加了條件的版本 → 名稱照網站，數值和優化點照策略總表"""
+    """2026-12-27 上線的 6 個、2026-12-28 換進場規則的（table=True）：報告寫的常是原版規則，上線的是加了條件的版本 → 名稱照網站，數值和優化點照策略總表"""
     v, t = json.loads(SCORE.read_text(encoding="utf-8"))[x["key"]], json.loads(NOTES.read_text(encoding="utf-8"))[x["key"]]
     tr, day = v["trades"], (v.get("perDay") or v["conc"])
     fix = lambda s: s.replace("-", "−")  # noqa: E731
@@ -520,12 +520,12 @@ def live_info(x: dict, info: dict) -> dict:
     rows = [("夏普（年化 √245）", f"{v['sharpe']:.2f}"),
             ("平均損益率（每筆，扣成本）／勝率", fix(f"{tr['avg']:+.2f}%（中位 {tr['med']:+.2f}%）／{tr['win']:.0f}%")),
             ("最大回撤／最長回撤", fix(f"{v['mdd']:.1f}%") + f"（{v['mddAt']}）／{v['mddDays']} 個交易日"),
-            ("預計使用資金", f"本金分 {v['slots']} 份、每檔 1 份；平均{'每天' if v.get('perDay') else '同時'} {day['avg']:.1f} 檔、最多 {day['max']} 檔"),
+            ("預計使用資金", f"本金分 {v.get('slots') or round(v['capital'] / 100)} 份、每檔 1 份；平均{'每天' if v.get('perDay') else '同時'} {day['avg']:.1f} 檔、最多 {day['max']} 檔"),
             ("預計持倉天數", "當天" if x["group"] == "dtshort" else f"平均 {tr['holdAvg']:.1f}、中位 {tr['holdMed']:.0f}、最長 {tr['holdMax']} 個交易日"),
             ("停損機制", t["stop"]), ("年化報酬" + ("（複利）" if v.get("compound") else "（佔本金，不複利）"), fix(ann)),
             ("筆數", f"{tr['n']:,} 筆（{v['from']}～{v['to']}）"),
             ("逐年報酬", "、".join(fix(f"{y} {q:+.0f}%") for y, q in v["yearly"].items()))]
-    return {**info, "name": LIVE[x["live"]][0], "rows": rows, "opts": t["opts"], "frame": [t["frame"]], "gate": x.get("gate") or info["gate"]}
+    return {**info, "name": LIVE[x["live"]][0] if x.get("live") else info["name"], "rows": rows, "opts": t["opts"], "frame": [t["frame"]], "gate": x.get("gate") or info["gate"]}
 
 
 def brief(val: str) -> str:
@@ -613,7 +613,7 @@ def build() -> dict:
         info = doc_info(e["id"], reg)
         if e.get("liveFirst"):
             info["rows"] = live_first(info["rows"])
-        if e.get("live"):
+        if (e.get("live") or e.get("table")):
             info = live_info(e, info)
         rules, tht, bt = score_lines(e.get("score"))
         w = wk.get(e.get("key") or "", ("", ""))
