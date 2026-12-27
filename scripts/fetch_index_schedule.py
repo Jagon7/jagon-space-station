@@ -44,6 +44,10 @@ def get(url, **kw):
     raise RuntimeError(f"抓取失敗 {url}")
 
 
+# ETF 基本資料的指數名稱和臺灣指數公司日程寫法差太多、norm() 對不上的：ETF 代號 → 日程的指數名稱（2026-12-27 使用者反映 00918 沒列）
+ALIAS = {"00918": "臺灣指數公司特選臺灣上市上櫃優選股利高填息 30 指數"}   # 基本資料寫「特選台灣優利高填息30指數」；證交所全名「大華銀優選股利高填息30ETF」
+
+
 def norm(name: str) -> str:
     """指數名稱比對用：ETF 基本資料常省略「臺灣指數公司特選」「上市上櫃」「報酬」等字。"""
     s = re.sub(r"\s+", "", name or "").upper()
@@ -207,7 +211,7 @@ def main():
 
     by_index: dict[str, list[str]] = {}
     for code, idx in etfs.items():
-        by_index.setdefault(norm(idx), []).append(code)
+        by_index.setdefault(norm(ALIAS.get(code) or idx), []).append(code)
     msci_etfs = sorted(c for c, idx in etfs.items() if "MSCI" in idx.upper() and ("台灣" in idx or "臺灣" in idx))
     cutoff = (datetime.now(TPE).date() - timedelta(days=KEEP_PAST_DAYS)).isoformat()
     uniq = {}
