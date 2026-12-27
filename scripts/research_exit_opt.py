@@ -502,6 +502,188 @@ def roll_newhigh(verbose=True):
     return res
 
 
+# ───────── 整批換股（2026-12-27 使用者規定）：持有期間不加買；到期前一天看新名單，重疊的續抱，只換不一樣的 ─────────
+def _metrics(eq, trades, expo):
+    import research_newstrat_lib as N
+    from bt import validate as V
+    res = N.Result(eq=eq, trades=trades, expo=expo, extra={})
+    m = V.metrics(res) or {}
+    a = V.metrics(res, None, "2019-12-31") or {}
+    b = V.metrics(res, "2020-01-01") or {}
+    t = m.get("trades") or {}
+    hold = float(np.mean([x["hold"] for x in trades])) if trades else None
+    return {"sharpe": m.get("sharpe"), "avg": t.get("avg"), "win": t.get("win"), "n": t.get("n"), "mdd": m.get("mdd"),
+            "hold": round(hold, 1) if hold else None, "parts": {"≤2019": a.get("sharpe"), "2020+": b.get("sharpe")},
+            "yearly": m.get("yearly"), "ann": V.annual(m), "expo": round(float(np.mean(list(expo.values()))) * 100, 1) if expo else None}
+
+
+def batch_newhigh(verbose=True):
+    """新高法：T 收盤買名單（最多 N 檔、每檔 1/N）→ T+11 13:15 看新名單：重疊的續抱、新的當天收盤買、其他 T+12 開盤賣；
+    對照：同樣 N 格、有空格就補（每筆抱到 +12 天開盤）。名單超過 N 檔時先買近 20 天漲最多的"""
+    import research_scorecard as SC
+    COST = 0.47 / 100
+    tr = SC.newhigh_trades(meta=True)
+    tw = SC._twii()
+    days = sorted(d for d in tw if d >= "2012-01-01")
+    di = {d: i for i, d in enumerate(days)}
+    px = {}
+    sig = {}
+    for t in tr:
+        f, b = t["f"], t["b"]
+        c = t["code"]
+        if c not in px:
+            px[c] = {d_: (f["o"][j], f["c"][j]) for j, d_ in enumerate(f["d"])}
+        mom = f["c"][b] / f["c"][b - 20] if b >= 20 else 1
+        if f["d"][b] in di:
+            sig.setdefault(di[f["d"][b]], []).append((mom, c))
+    for k in sig:
+        sig[k] = [c for _, c in sorted(sig[k], reverse=True)]
+
+    def run(Nn, mode):
+        cash, pos, eq, expo, trades = 1.0, {}, {}, {}, []
+        bt0, sells = None, set()
+        for t, d in enumerate(days):
+            # 開盤：賣掉昨天決定要換掉的（或固定持有到期的）
+            for c in list(pos):
+                p = pos[c]
+                due = (c in sells) or (mode == "slot" and t - p["t"] >= 12)
+                q = px[c].get(d)
+                if due and q:
+                    v = p["val"] * q[0] / p["last"]
+                    cash += v * (1 - COST / 2)
+                    trades.append({"in": days[p["t"]], "out": d, "ret": float(v * (1 - COST / 2) / p["amt"] - 1), "hold": t - p["t"], "code": c})
+                    del pos[c]
+            sells = {c for c in sells if c in pos}
+            # 收盤估值
+            for c, p in pos.items():
+                q = px[c].get(d)
+                if q:
+                    p["val"] *= q[1] / p["last"]
+                    p["last"] = q[1]
+            nav = cash + sum(p["val"] for p in pos.values())
+            lst = sig.get(t, [])
+
+            def buy(cs):
+                nonlocal cash
+                for c in cs:
+                    q = px[c].get(d)
+                    if not q or c in pos:
+                        continue
+                    amt = nav / Nn
+                    cash -= amt
+                    pos[c] = {"t": t, "amt": amt, "val": amt * (1 - COST / 2), "last": q[1]}
+            if mode == "slot":
+                free = Nn - len(pos)
+                if free > 0 and lst:
+                    buy([c for c in lst if c not in pos][:free])
+            else:
+                if bt0 is not None and t - bt0 >= 11:          # T+11：看新名單
+                    new = lst[:Nn]
+                    sells = {c for c in pos if c not in new}    # 不在新名單的：明天開盤賣
+                    buy([c for c in new if c not in pos][:Nn - (len(pos) - len(sells))])
+                    bt0 = t if any(c not in sells for c in pos) else None
+                elif bt0 is None and not (pos.keys() - sells) and lst:   # 沒有持股：有名單就開新的一批
+                    buy(lst[:Nn])
+                    bt0 = t
+            nav = cash + sum(p["val"] for p in pos.values())
+            eq[d] = nav
+            expo[d] = min(1.0, max(0.0, sum(p["val"] for p in pos.values() if p is not None) / nav)) if nav > 0 else 0
+        return _metrics(eq, trades, expo)
+
+    res = {"現行（沒有格子上限，總表口徑）": slim(SC.swing_report(tr, "現行"))}
+    for Nn in (5, 10):
+        res[f"{Nn} 格、有空格就補（每筆抱 12 天）"] = run(Nn, "slot")
+        res[f"{Nn} 格、整批換股（T+11 看名單、重疊續抱）"] = run(Nn, "batch")
+    if verbose:
+        for k, m in res.items():
+            show(k, m)
+    return res
+
+
+def batch_lowdt(verbose=True, stop=0.12):
+    """大型低當沖比新高：10 格；第 19 天收盤看當天名單 → 第 20 天開盤：重疊的續抱、其他賣、新的買；停損 −12% 的格子留現金到下次換股"""
+    import research_newstrat_lib as N
+    import research_nh_lowdt as L
+    from bt import costs
+    G = N.G
+    F = N.feats()
+    O, Lw, A, K, BAD, C = G["O"], G["L"], G["A"], G["K"], G["BAD"], G["C"]
+    with np.errstate(invalid="ignore"):
+        Oa, La = O * K, Lw * K
+    p0 = L.SPEC.params
+    sig, score = L.signal(p0)
+    days = G["days"]
+    H = p0["H"]
+    cst = costs.cost("stock_swing")
+
+    def run(Nn=10):
+        t0 = next(i for i, d in enumerate(days) if d >= L.SPEC.start)
+        cash, pos, eq, expo, trades = 1.0, {}, {}, {}, []
+        be, plan = None, None   # be：這一批的進場日；plan：(要買的, 要賣的) 明天開盤做
+        for t in range(t0, len(days)):
+            if plan is not None:
+                buys, sells = plan
+                for j in list(pos):
+                    if j in sells:
+                        if BAD[t, j] or not np.isfinite(Oa[t, j]) or O[t, j] <= F["ld"][t, j] + 1e-9:
+                            continue   # 開盤跌停賣不掉：留著，下次換股再賣
+                        p = pos.pop(j)
+                        v = p["val"] * Oa[t, j] / p["last"]
+                        cash += v * (1 - cst / 2)
+                        trades.append({"in": days[p["t"]], "out": days[t], "ret": float(v * (1 - cst / 2) / p["amt"] - 1), "hold": t - p["t"] + 1, "code": G["codes"][j]})
+                nav = cash + sum(p["val"] * (Oa[t, j] / p["last"] if np.isfinite(Oa[t, j]) else 1) for j, p in pos.items())
+                for j in buys:
+                    if len(pos) >= Nn:
+                        break
+                    if j in pos or BAD[t, j] or not np.isfinite(Oa[t, j]) or O[t, j] >= F["lu"][t, j] - 1e-9:
+                        continue
+                    amt = min(cash, nav / Nn)
+                    if amt <= nav * 0.005:
+                        break
+                    cash -= amt
+                    pos[j] = {"t": t, "px": Oa[t, j], "amt": amt, "val": amt * (1 - cst / 2), "last": Oa[t, j]}
+                be = t if pos else None
+                plan = None
+            for j in list(pos):
+                p = pos[j]
+                a = A[t, j]
+                if not np.isfinite(a) or BAD[t, j]:
+                    continue
+                sp = p["px"] * (1 - stop)
+                ex = None
+                if t > p["t"] and Oa[t, j] <= sp:
+                    ex = Oa[t, j]
+                elif La[t, j] <= sp:
+                    ex = sp
+                if ex is not None and not (C[t, j] <= F["ld"][t, j] + 1e-9 and ex <= F["ld"][t, j] * K[t, j] + 1e-9):
+                    v = p["val"] * ex / p["last"]
+                    cash += v * (1 - cst / 2)
+                    trades.append({"in": days[p["t"]], "out": days[t], "ret": float(v * (1 - cst / 2) / p["amt"] - 1), "hold": t - p["t"] + 1, "code": G["codes"][j]})
+                    del pos[j]
+                    continue
+                p["val"] *= a / p["last"]
+                p["last"] = a
+            nav = cash + sum(p["val"] for p in pos.values())
+            eq[days[t]] = nav
+            expo[days[t]] = (nav - cash) / nav if nav > 0 else 0
+            if t + 1 >= len(days):
+                break
+            js = np.flatnonzero(sig[t] & ~BAD[t])
+            js = [int(j) for j in js[np.argsort(-score[t, js], kind="stable")]][:Nn]
+            if be is not None and t - be + 1 >= H - 1:          # 第 19 天收盤：看新名單
+                keep = [j for j in pos if j in js]
+                plan = ([j for j in js if j not in keep], {j for j in pos if j not in keep})
+            elif be is None and js:                              # 沒有持股：有名單就開新的一批
+                plan = (js, set(pos))
+        return _metrics(eq, trades, expo)
+
+    res = {"10 格、整批換股（第 19 天看名單、重疊續抱）": run(10)}
+    if verbose:
+        for k, m in res.items():
+            show(k, m)
+    return res
+
+
 def main():
     want = sys.argv[1] if len(sys.argv) > 1 else "all"
     out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
@@ -524,6 +706,13 @@ def main():
         print("== sw_nh_lowdt 續抱 ==")
         res, _ = lowdt([x for x in RULES if x[1]["kind"] in ("base", "roll")])
         out.setdefault("sw_nh_lowdt", {}).update(res)
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    if want == "batch":
+        print("== 整批換股 ==")
+        out["newhigh_batch"] = batch_newhigh()
+        OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        r = batch_lowdt()
+        out.setdefault("sw_nh_lowdt", {}).update(r)
         OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     if want == "theme":
         print("== live_theme 出場 ==")
@@ -562,7 +751,7 @@ def write_md(out):
          "> 程式：`scripts/research_exit_opt.py`；結果：`data/research/exit_opt.json`。收盤判斷、隔天開盤賣；成本 0.47%（波段）。",
          "> live_newhigh 用總表同一套逐筆口徑（swing_report，本金＝同時持有第 90 百分位筆數）；sw_nh_lowdt 用 10 格複利（sw_sim 口徑、停損 −12%）。", ""] + CONCLUSION
     for sid, title in (("live_newhigh", "創新高動能"), ("sw_nh_lowdt", "大型低當沖比創 60 日新高"),
-                       ("newhigh_entry", "創新高動能｜進場方式"), ("newhigh_roll", "創新高動能｜續抱"), ("live_theme", "族群點火｜出場")):
+                       ("newhigh_entry", "創新高動能｜進場方式"), ("newhigh_roll", "創新高動能｜續抱"), ("newhigh_batch", "創新高動能｜整批換股"), ("live_theme", "族群點火｜出場")):
         res = out.get(sid)
         if not res:
             continue
