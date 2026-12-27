@@ -1603,6 +1603,13 @@ def _dt_preview_write(last: str, today: str, now, pv: dict | None, stage: str = 
                     doc["strats"][k] = (bk.get("cand") or {}).get(k, {}).get("list") or []
         except (OSError, ValueError):
             pass
+        try:   # 測試觀察：融券最後回補隔日放空（scripts/covernext_live.py）
+            cn = json.loads((ROOT / "data" / "strategy" / "covernext_live.json").read_text(encoding="utf-8"))
+            if cn.get("next") == today:
+                doc["strats"]["covernext"] = [{**x, "score": None, "ev": None, "belowThreshold": False,
+                                               "scoreWhy": f"{x['why']}・20 日均成交 {x['valYi']:g} 億（照成交大小排，沒有分數）"} for x in cn["cand"]]
+        except (OSError, ValueError, KeyError):
+            pass
         path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"明日預覽資料：{path}（{doc.get('stage')}；{', '.join(f'{k} {len(v)}' for k, v in doc['strats'].items())}）")
     except Exception as e:  # noqa: BLE001

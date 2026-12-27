@@ -244,6 +244,9 @@ def build_climb(data_dir: Path, out: Path):
     print(f"量價齊揚：{'有資料' if m is not None else '營運還沒產生 climb_live.json'}，觀察 {len(watch)}、收盤名單 {len(cand)}、持倉 {len(pos)}；回測逐筆 {len(bt_tr)} 筆 → public/data/climb.json")
 
 
+TRIAL_NAMES = {"blackbody": "股性黑K（試行）", "weakpop": "弱勢股急漲（不建議・只記錄）", "covernext": "融券最後回補隔日放空（測試觀察）"}
+
+
 def build_preview(data_dir: Path, out: Path):
     """當沖明日預覽：照推播順序。策略中文名和整體預期報酬取 strat_ev.json"""
     pv = _load(data_dir / "strategy" / "dt_preview.json", None)
@@ -254,7 +257,7 @@ def build_preview(data_dir: Path, out: Path):
         keys = sorted((pv.get("strats") or {}), key=lambda k: order.index(k) if k in order else len(order))
         for k in keys:
             e = evd.get(k) or {}
-            strats.append({"key": k, "name": e.get("name") or k, "th": e.get("th"), "evAll": _r((e.get("all") or {}).get("avg"), 2), "winAll": (e.get("all") or {}).get("win"),
+            strats.append({"key": k, "name": e.get("name") or TRIAL_NAMES.get(k) or k, "th": e.get("th"), "evAll": _r((e.get("all") or {}).get("avg"), 2), "winAll": (e.get("all") or {}).get("win"),
                            "rows": pv["strats"][k] or []})
     doc = {"ready": pv is not None, "asof": (pv or {}).get("asof"), "next": (pv or {}).get("next"), "updatedAt": (pv or {}).get("updatedAt"),
            "stage": (pv or {}).get("stage"), "note": (pv or {}).get("note"), "strats": strats}
