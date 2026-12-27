@@ -14,10 +14,18 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 LAST = 45                 # 09:45 前（最後一根 09:40～09:45）
 UP, LO, HI = 0.02, 0.03, 0.09
 TOP = 10
 TITLE = "📈 當沖比暴增"
+try:   # 名稱和網站對齊（scripts/site_names.py）
+    from site_names import LIVE as _SN
+    TITLE = "📈 " + _SN["dt50_V1X"][0]
+except Exception:  # noqa: BLE001
+    pass
 COLOR = "#0891B2"
 COND = ("✅ 進場條件：昨天當沖比比自己前 20 日平均高 ≥ 15 個百分點、收紅沒收漲停；今天開盤在 0～+5%、可先賣後買的前 10 檔當候選；"
         "09:45 前盤中最高比開盤高 ≥ 昨收的 2%、最高漲幅 +3%～+9%，5 分 K 收盤跌破前一根最低 → 下一分鐘放空；停損昨收 +7.5%；沒停損收盤回補。只推播、不下單")
