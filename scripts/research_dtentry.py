@@ -31,6 +31,31 @@ MINS = (0, 1, 2, 3, 5, 7, 10, 15, 20, 22, 30, 45, 60, 90)
 _W: dict = {}
 
 
+def _cache(f):
+    """一個月的 1 分 K → /tmp/w/m_YYYY-MM.npz，只留用得到的股票日（之後 sim 讀這個，快很多）"""
+    ks, ix, o = [], [0], []
+    for k, v in json.loads(gzip.decompress(Path(f).read_bytes())).items():
+        if k in _W and v and v[1]:
+            ks.append(k)
+            o.append(np.array(v[1], np.int32))
+            ix.append(ix[-1] + len(v[1]))
+    np.savez(f"/tmp/w/m_{Path(f).name[:7]}.npz", k=np.array(ks), ix=np.array(ix), a=np.vstack(o))
+
+
+def cache():
+    """訊號（feat）＋其他前一晚就選好的名單（dt50 兩輪；算「其他熱門股、同業」盤中平均用）"""
+    from multiprocessing import get_context
+    R = ROOT / "data" / "research"
+    rd = lambda p: json.loads(gzip.decompress((R / p).read_bytes()))  # noqa: E731
+    _W.update({r[0] + "|" + r[1]: 1 for r in rd("dtentry/feat.json.gz")["rows"]})
+    for p in ("dt50/signals.json.gz", "dt50/second/signals.json.gz", "blackk2/signals.json.gz"):
+        for v in rd(p).values():
+            _W.update({r[0] + "|" + r[1]: 1 for r in v})
+    Path("/tmp/w").mkdir(exist_ok=True)
+    with get_context("fork").Pool(3) as p:
+        p.map(_cache, [f for f in sorted(glob.glob(str(R / "intraday_1m/*.gz"))) if Path(f).name >= "2020-06"])
+
+
 def five(a, last):
     """[(5 分 K 起點, 高, 低, 收)]，只到 last 分鐘以前收完的"""
     out = []
@@ -466,10 +491,142 @@ def scan(ks=None, show=True):
     return res
 
 
+def _one(k):
+    import contextlib
+    import io
+    b = io.StringIO()
+    with contextlib.redirect_stdout(b):
+        r = scan([k])
+    return r, b.getvalue()
+
+
+def scan_all():
+    from multiprocessing import get_context
+    res = {}
+    with get_context("fork").Pool(4) as p:
+        for r, t in p.imap(_one, NAME, chunksize=1):
+            res.update(r)
+            print(t, end="", flush=True)
+    (OUTD / "scan.json").write_text(json.dumps(res, ensure_ascii=False, separators=(",", ":"), default=float), encoding="utf-8")
+
+
 def pd_series(x, q):
     import pandas as pd
     return pd.Series(x, index=q.index)
 
 
+SLIP = {0: .10, 1: .201, 2: .179, 3: .162, 5: .157, 7: .15, 10: .145, 15: .14, 20: .134}   # 抽樣 626 筆的真實滑價（成交價比買一高多少 %，quotes.json）；09:20 以後用 0.134
+FAM = {"one": "單一條件", "score": "現行＋分數", "fix": "換固定時間", "wait": "等轉弱", "mix": "混合", "both": "換進場＋分數"}
+
+
+def real_cost(t):
+    """每筆依進場分鐘扣真實滑價（收盤集合競價補，出場不另外算）"""
+    ks = np.array(sorted(SLIP))
+    v = np.array([SLIP[x] for x in ks])
+    return costs.cost("stock_daytrade") + v[np.clip(np.searchsorted(ks, np.nan_to_num(t), side="right") - 1, 0, len(ks) - 1)] / 100
+
+
+def rebuild(k, q, row, CO, dp=0, name=None):
+    """掃描裡的一列 → (每筆毛報酬, 進場分鐘, 留下的遮罩, 沒加條件的報酬)"""
+    V = {("now", "現行"): q.base, **versions(k, q)}
+    n = name or row["name"]
+    if row["fam"] == "one":
+        lo, hi = row["cut"]
+        x = q[row["gate"]].astype(float)
+        t = np.where(x.isna(), 9, np.where(x <= lo, 0, np.where(x > hi, 2, 1)))
+        keep, r = pd_series(t != row["w"], q), q.base
+        return r.where(keep), q.t_base, keep, r
+    r = V[(row["fam"], n)]
+    early = n[:5] in ("09:00", "09:01", "09:02", "09:03") or (BASE[k] == "m0" and row["fam"] == "now")
+    S, ct = (q.s1, CO["s1_切點"]) if early else (q.s5, CO["s5_切點"])
+    p = row["p"] + dp if row["p"] else 0
+    keep = S >= ct[p] if p else pd_series(np.ones(len(q), bool), q)
+    if row["fam"] == "now":
+        t = q.t_base
+    elif n[2:3] == ":":
+        t = pd_series(float(int(n[:2]) * 60 + int(n[3:5]) - 540), q)
+    else:
+        t = pd_series(30.0, q)
+    return r.where(keep), t, keep, r
+
+
+def winners(rows, B):
+    """每一族只留樣本內夏普最高、總獲利 ≥ 七成的一個（機械挑，不看樣本外）"""
+    out = {}
+    for f, sel in (("one", lambda t: t["fam"] == "one"), ("score", lambda t: t["fam"] == "now" and t["p"]), ("fix", lambda t: t["fam"] == "fix" and not t["p"]), ("wait", lambda t: t["fam"] == "wait" and not t["p"]),
+                   ("mix", lambda t: t["fam"] == "mix" and not t["p"]), ("both", lambda t: t["fam"] in ("fix", "wait", "mix") and t["p"])):
+        xs = [t for t in rows if sel(t) and t["is"]["sum"] >= KEEP * B["is"]["sum"] and abs(t["is"]["sh"] - B["is"]["sh"]) > 1e-9]
+        if xs:
+            out[f] = max(xs, key=lambda t: t["is"]["sh"])
+    return out
+
+
+def _judge(k):
+    import warnings
+    warnings.filterwarnings("ignore")
+    A = json.loads((OUTD / "scan.json").read_text())
+    if k not in A or k in LONG:
+        return k, None
+    SC, CO = scores()
+    q = load(k).merge(SC, on=["d", "c"], how="left")
+    B, c0 = A[k]["base"], cap_of(q)
+    fb = met(q, q.base, c0, full=True)
+    res = {}
+    for f, w in winners(A[k]["rows"], B).items():
+        r, t, keep, r0 = rebuild(k, q, w, CO)
+        cap = w["cap"]
+        a, b, full = w["is"], w["oos"], met(q, r, cap, full=True)
+        d = full["p"] - fb["p"]
+        o = {"fam": f, "name": w["name"], "p": w["p"], "cap": cap, "is": a, "oos": b, "tdiff": float(d.mean() / d.std(ddof=1) * len(d) ** .5)}
+        o["c1"] = a["sh"] > B["is"]["sh"] and a["sum"] >= KEEP * B["is"]["sum"]
+        o["c2"] = b["sh"] > B["oos"]["sh"] and b["avg"] > B["oos"]["avg"] and b["sum"] >= KEEP * B["oos"]["sum"]
+        o["c3"] = b["dd"] >= B["oos"]["dd"] - 2 and a["dd"] >= B["is"]["dd"] - 2
+        gated, changed, c4 = w["p"] or f == "one", f in ("fix", "wait", "mix", "both"), True
+        if gated:
+            pl = placebo(q, r0, keep, cap, 1000)
+            o["pl"], o["plp"] = float(np.median(pl)), float((pl >= b["sh"]).mean())
+            c4 = o["plp"] < .05
+        if changed:
+            f0 = met(q, r0, ncap(q, r0, c0), full=True)
+            d0 = f0["p"] - fb["p"]
+            o["tentry"] = float(d0.mean() / d0.std(ddof=1) * len(d0) ** .5)
+            c4 = c4 and o["tentry"] >= 2
+        o["c4"] = bool(c4)
+        s2 = [met(q, x, c, *R_, cost=COST + .002) for x, c in ((r, cap), (q.base, c0)) for R_ in (IS, OOS)]
+        o["slip2"] = [x["sh"] for x in s2]
+        rc = [met(q, x - pd_series(real_cost(tt), q), c, *R_, cost=0) for x, tt, c in ((r, t, cap), (q.base, q.t_base, c0)) for R_ in (IS, OOS)]
+        o["real"], o["realbase"] = rc[:2], rc[2:]
+        nb = []
+        if w["p"]:
+            nb += [rebuild(k, q, w, CO, dp=x)[0] for x in (-10, 10) if w["p"] + x in CO["s5_切點"]]
+        if w["name"][2:3] == ":":
+            m = int(w["name"][3:5])
+            nx = next((x for x in MINS if x > m), None)
+            if nx:
+                nb.append(rebuild(k, q, w, CO, name=w["name"].replace(f":{m:02d}", f":{nx:02d}"))[0])
+        o["nb"] = [[met(q, x, ncap(q, x, c0), *R_).get("sh") for R_ in (IS, OOS)] for x in nb]
+        o["c5"] = bool(s2[1]["sh"] > s2[3]["sh"] and rc[1]["sh"] > rc[3]["sh"] and rc[0]["sh"] > rc[2]["sh"] and all(y[0] > B["is"]["sh"] * .95 and y[1] > B["oos"]["sh"] * .95 for y in o["nb"]))
+        o["pass"] = sum(o[c] for c in ("c1", "c2", "c3", "c4", "c5"))
+        res[f] = o
+    return k, {"base": B, "fam": res}
+
+
+def judge():
+    from multiprocessing import get_context
+    out = {}
+    with get_context("fork").Pool(4) as p:
+        for k, v in p.imap(_judge, NAME):
+            if not v:
+                continue
+            out[k] = v
+            B = v["base"]
+            print(f"\n## {NAME[k]} 現行 內{B['is']['sh']:.2f}/{B['is']['avg']:+.2f}/{B['is']['dd']:.0f} 外{B['oos']['sh']:.2f}/{B['oos']['avg']:+.2f}/{B['oos']['dd']:.0f}")
+            for f, o in v["fam"].items():
+                a, b = o["is"], o["oos"]
+                print(f" {FAM[f]:7s}{o['name'][:30]:32s}≥{o['p']:2d} 內{a['sh']:.2f}/{a['avg']:+.2f}/{a['dd']:.0f} 外{b['sh']:.2f}/{b['avg']:+.2f}/{b['dd']:.0f} 總比{a['sum'] / B['is']['sum']:.2f}/{b['sum'] / B['oos']['sum']:.2f} "
+                      f"{''.join('✓' if o[c] else '✗' for c in ('c1', 'c2', 'c3', 'c4', 'c5'))} 隨機p{o.get('plp', float('nan')):.2f} 進場t{o.get('tentry', float('nan')):+.1f} 真實滑價 {o['real'][0]['sh']:.2f}/{o['real'][1]['sh']:.2f} 對 {o['realbase'][0]['sh']:.2f}/{o['realbase'][1]['sh']:.2f} 鄰近{[[round(z, 2) for z in y] for y in o['nb']]}", flush=True)
+    (OUTD / "judge.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":"), default=float), encoding="utf-8")
+
+
 if __name__ == "__main__":
-    {"sim": sim, "scan": scan}[sys.argv[1]]()
+    {"cache": cache, "sim": sim, "scan": scan_all, "judge": judge}[sys.argv[1]]()
