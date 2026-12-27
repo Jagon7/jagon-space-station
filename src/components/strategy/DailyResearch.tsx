@@ -8,13 +8,16 @@ type Item = { kind: string; idea: string; verdict: string; summary: string; doc:
 type Data = { updatedAt: string | null; days: { date: string; items: Item[] }[]; phenomena: { event: string; title: string; doc: string }[] };
 
 const REPO = "https://github.com/Jagon7/jagon-space-station/blob/main/";
-// 判定字串原樣顯示；開頭是「可用／小量試行／有現象」就用顯眼顏色
+// 判定字串原樣顯示；含「可用／小量試行／有現象」（不限開頭，例：「sw 不建議；dt 小量試行」）就用顯眼顏色
+const isOk = (v: string) => /可用/.test(v) && !/不可用/.test(v);
+const isTrial = (v: string) => /小量試行/.test(v);
+const isPhen = (v: string) => /(?<!沒)有現象/.test(v);
 const vcls = (v: string) =>
-  v.startsWith("可用") ? "bg-[#16a34a]/20 text-[#4ade80] ring-1 ring-[#4ade80]/40"
-    : v.startsWith("小量試行") ? "bg-[#f59e0b]/15 text-[#fbbf24] ring-1 ring-[#fbbf24]/40"
-      : v.startsWith("有現象") ? "bg-[#4f8cff]/15 text-[#93b4ff] ring-1 ring-[#93b4ff]/40"
+  isOk(v) ? "bg-[#16a34a]/20 text-[#4ade80] ring-1 ring-[#4ade80]/40"
+    : isTrial(v) ? "bg-[#f59e0b]/15 text-[#fbbf24] ring-1 ring-[#fbbf24]/40"
+      : isPhen(v) ? "bg-[#4f8cff]/15 text-[#93b4ff] ring-1 ring-[#93b4ff]/40"
         : "bg-[#64748b]/25 text-[#94a3b8]";
-const hot = (v: string) => /^(可用|小量試行|有現象)/.test(v);
+const hot = (v: string) => isOk(v) || isTrial(v) || isPhen(v);
 
 type PItem = Item & { track?: boolean };
 type Project = { date: string; title: string; doc: string; concl: string; status?: string; items: PItem[] };
@@ -54,7 +57,6 @@ function Projects() {
           </div>
         </section>
       ))}
-      <h2 className="pt-2 text-sm font-semibold text-white">每日研究</h2>
     </div>
   );
 }
@@ -84,8 +86,7 @@ export default function DailyResearch() {
       </section>
       <p className="text-[11px] text-[#8b97ab]">更新：{data.updatedAt ?? "不知道"}。判定括號裡是八步驗證過幾項／沒過幾項，或掃描找到幾格現象。</p>
 
-      <Projects />
-
+      <h2 className="text-sm font-semibold text-white">每日研究（每天凌晨自動跑，最新在最上面）</h2>
       {!data.days.length ? <section className="rounded-xl border border-[#243247] bg-[#0d1220] p-6 text-center text-sm text-[#8b97ab]">還沒有每日研究紀錄。</section> : days.map((d) => (
         <section key={d.date} className="rounded-xl border border-[#243247] bg-[#0d1220]">
           <div className="flex flex-wrap items-baseline gap-x-3 px-4 pt-3 pb-2">
@@ -112,6 +113,8 @@ export default function DailyResearch() {
       {data.days.length > 7 ? (
         <button onClick={() => setAll(!all)} className="w-full rounded-xl border border-[#243247] py-2 text-xs text-[#93b4ff] hover:bg-[#141c2e]">{all ? "只看最近 7 天" : `顯示全部 ${data.days.length} 天`}</button>
       ) : null}
+
+      <Projects />
 
       <section className="rounded-xl border border-[#243247] bg-[#0d1220]">
         <div className="px-4 pt-3 pb-2 text-sm font-semibold text-white">已掃過的現象（{data.phenomena.length} 個）</div>
