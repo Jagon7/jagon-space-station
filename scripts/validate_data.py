@@ -246,7 +246,17 @@ def check_journals():
                 if "basis" in x:   # 2026-12-19 起：dt_entry 時點口徑（09:05／09:20 的 1 分 K 開盤價）
                     import dt_entry as DE
                     m1 = globals().setdefault("_M1", DE.M1())
-                    ret = DE.short_at(k, v[2], v[3], v[5], x["ref"], m1.bars(d, x["code"]) if x["basis"] == "1m" else None)["ret"] or 0.0
+                    # 用紀錄當時的進場分鐘重算（2026-12-27 漲停隔日黑K 改 09:01 之前的紀錄是 09:05；不然舊紀錄會被當成不一致）
+                    at, keep = x.get("entryAt") or "", DE.ENTRY_M.get(k)
+                    if at[:3] == "09:" and at[3:5].isdigit():
+                        DE.ENTRY_M[k] = int(at[3:5])
+                    try:
+                        ret = DE.short_at(k, v[2], v[3], v[5], x["ref"], m1.bars(d, x["code"]) if x["basis"] == "1m" else None)["ret"] or 0.0
+                    finally:
+                        if keep is None:
+                            DE.ENTRY_M.pop(k, None)
+                        else:
+                            DE.ENTRY_M[k] = keep
                 old = -(v[5] / v[2] - 1) * 100
                 if abs(old - x["ret"]) <= 0.011 and abs(ret - x["ret"]) > 0.011:
                     ret = old
