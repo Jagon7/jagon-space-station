@@ -17,8 +17,8 @@ from pathlib import Path
 
 from build_strategy import TPE, _load
 
-ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "climb", "volsurge", "dtFade", "blackbody", "weakpop", "covernext", "txMomo", "txRebound", "bottom"]
-DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria", "blackbody", "weakpop", "covernext"}
+ORDER = ["luLock", "exhaust", "exdiv", "g85", "gWeak", "euphoria", "txTrial", "txRegime", "txS21", "theme", "txNight", "newHigh", "climb", "volsurge", "dtFade", "blackbody", "covernext", "txMomo", "txRebound", "bottom"]
+DT = {"g85", "dtFade", "gWeak", "luLock", "exhaust", "euphoria", "blackbody", "covernext"}
 # 營運 2026-12-19 改的當沖放空時間（PR 449，依研究 docs/research/dt_besttime.md）；strategy_notes 的「怎麼應用」是研究寫的，可能還沒跟上
 ENTRY = {
     "g85": "選股改離 20 日線 < 15%（原 < 20%）；開平～開高 3% 才做，09:01～09:05 市價放空（不掛開盤單；放空前已碰停損就不做），收盤回補。研究：09:01 進場全期夏普 1.69，開盤 09:00 為 1.02",

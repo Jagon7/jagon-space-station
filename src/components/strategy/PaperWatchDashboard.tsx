@@ -14,7 +14,7 @@ type Strat = {
   live?: boolean; href?: string; cond?: string; research?: { verdict?: string | null; doc?: string | null; weak?: string };
 };
 const REPO = "https://github.com/Jagon7/jagon-space-station/blob/main/";
-type Data = { updatedAt: string; strategies: Strat[]; links: { name: string; href: string; note: string }[] };
+type Data = { updatedAt: string; strategies: Strat[]; links: { name: string; href: string; note: string }[]; cancelled?: { name: string; href: string; note: string }[] };
 
 const fmt = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toFixed(2)) : typeof v === "boolean" ? (v ? "是" : "否") : String(v));
 const cls = (col: string, v: unknown) => (typeof v === "number" && /報酬|跌幅|漲跌|平均/.test(col) ? (v > 0 ? "text-[#f87171]" : v < 0 ? "text-[#4ade80]" : "") : "");
@@ -105,6 +105,14 @@ export default function PaperWatchDashboard() {
           {data.links.map((l) => <li key={l.href}><Link href={l.href} className="text-[#93b4ff] hover:underline">{l.name}</Link> <span className="text-[#7c8aa0]">{l.note}</span></li>)}
           {data.strategies.filter((x) => x.live && x.href).map((x) => <li key={x.key}><span className="mr-1 text-[#7c8aa0]">{x.group}</span><Link href={x.href!} className="text-[#93b4ff] hover:underline">{x.name}</Link> <span className="text-[#7c8aa0]">{x.start ? `${x.start} 起記` : ""}</span></li>)}
         </ul>
+        {(data.cancelled ?? []).length > 0 && (
+          <>
+            <div className="mb-1 mt-3 font-semibold text-slate-400">已取消</div>
+            <ul className="space-y-1">
+              {data.cancelled!.map((l) => <li key={l.href}><Link href={l.href} className="text-[#7c8aa0] line-through hover:underline">{l.name}</Link> <span className="text-[#7c8aa0]">{l.note}</span></li>)}
+            </ul>
+          </>
+        )}
       </section>
       {groups.map((g) => {
         const xs = data.strategies.filter((s) => s.group === g && !s.live);
