@@ -19,7 +19,7 @@ const vcls = (v: string) =>
         : "bg-[#64748b]/25 text-[#94a3b8]";
 const hot = (v: string) => isOk(v) || isTrial(v) || isPhen(v);
 
-type PItem = Item & { track?: boolean };
+type PItem = Item & { track?: boolean; live?: string };
 type Project = { date: string; title: string; doc: string; concl: string; status?: string; items: PItem[] };
 
 // 專題研究（大規模發想）：public/data/research_projects.json（build_views.build_research_projects 照抄研究報告）
@@ -50,7 +50,7 @@ function Projects() {
                 <tr key={i} className={`border-b border-[#1a2436] align-top ${hot(x.verdict) ? "bg-[#141c2e]" : ""}`}>
                   <td className="px-3 py-2 whitespace-nowrap text-[#8b97ab]">{x.kind}</td>
                   <td className="px-3 py-2 text-slate-200 min-w-[180px] max-w-[260px]"><a href={REPO + x.doc} target="_blank" rel="noreferrer" className="hover:underline">{x.idea}</a></td>
-                  <td className="px-3 py-2 min-w-[110px]"><span className={`inline-block rounded px-1.5 py-px ${vcls(x.verdict)}`}>{x.verdict}</span>{x.track && <span className="mt-1 block w-fit whitespace-nowrap rounded bg-[#3b82f6]/15 px-1.5 py-px text-[#93b4ff]">紙上追蹤（12-28 起）</span>}</td>
+                  <td className="px-3 py-2 min-w-[110px]"><span className={`inline-block rounded px-1.5 py-px ${vcls(x.verdict)}`}>{x.verdict}</span>{x.live ? <a href={x.live} className="mt-1 block w-fit whitespace-nowrap rounded bg-[#16a34a]/20 px-1.5 py-px text-[#4ade80] hover:underline">上線・紙上紀錄 →</a> : x.track && <span className="mt-1 block w-fit whitespace-nowrap rounded bg-[#3b82f6]/15 px-1.5 py-px text-[#93b4ff]">紙上追蹤（12-28 起）</span>}</td>
                   <td className="px-3 py-2 text-[#a3adbd] min-w-[300px]">{x.summary || "—"}</td>
                 </tr>))}</tbody>
             </table>

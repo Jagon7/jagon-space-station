@@ -511,6 +511,15 @@ def build_paper_watch(data_dir: Path, out: Path):
         open=_pw_table(pb.get("open")), trades=_pw_table((pb.get("trades") or [])[::-1]),
         summary=[["訊號", sm.get("signals")], ["已出場（B 版）", sm.get("closed")], ["目標", sm.get("note")]])
 
+    from site_names import LIVE, RESEARCH
+    reg = (_load(data_dir / "research" / "registry.json", {}) or {}).get("items") or {}
+    for x in S:
+        if x["key"] in LIVE:
+            nm, href, grp, cond = LIVE[x["key"]]
+            rid, weak = RESEARCH.get(x["key"], (None, ""))
+            r = reg.get(rid or "") or {}
+            x.update({"name": nm, "href": href, "group": grp, "cond": cond, "live": True,
+                      "research": {"verdict": r.get("verdict"), "doc": r.get("doc"), "weak": weak}})
     links = [{"name": "股性黑K（試行）", "href": "/blackbody", "note": "網頁＋推播，12-28 起記"},
              {"name": "弱勢股急漲（不建議・只記錄）", "href": "/weakpop", "note": "網頁＋推播，12-28 起記"}]
     _dump(out / "paper_watch.json", {"updatedAt": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes"), "strategies": S, "links": links})

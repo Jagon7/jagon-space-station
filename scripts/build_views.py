@@ -458,9 +458,14 @@ def build_research_projects():
     out = second + out
     # 使用者 2026-12-25 選紙上追蹤（12-28 起只記錄，不推播、不下單；研究 PR 648、653、655、660、662、681、685），其他都沒有追蹤
     tracked = ("隔夜強、日內弱", "當沖比暴增＋等力竭", "全市場人氣王收紅＋週轉率", "剛被列注意股", "營收連三月驚喜", "慢漲＋營收好＋不貴", "鎖漲停打開低接", "公布前先漲＋好營收＋不貴", "低應計＋營收加速")
+    from site_names import LIVE, RESEARCH_ALIAS   # 2026-12-27 使用者決定上線 8 個；研究頁顯示名稱和網站其他地方一致
     for p in out:
         for x in p["items"]:
             x["track"] = any(x["idea"].startswith(t) for t in tracked)
+            lk = next((v for a, v in RESEARCH_ALIAS.items() if x["idea"].startswith(a)), None)
+            if lk:
+                x["idea"] = f"{LIVE[lk][0]}（研究原名：{x['idea']}）"
+                x["live"] = LIVE[lk][1]
         k = sum(x["track"] for x in p["items"])
         p["status"] = ("紙上追蹤" if k == len(p["items"]) else f"{k} 個紙上追蹤、其他沒有追蹤") + "（2026-12-28 起只記錄，不推播、不下單）" if k else "沒有追蹤"
     (ROOT / "public" / "data" / "research_projects.json").write_text(json.dumps({"projects": out}, ensure_ascii=False), encoding="utf-8")
