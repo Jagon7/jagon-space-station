@@ -34,7 +34,7 @@ TRIAL = {
                   "cond": "✅ 進場條件：昨晚名單照 Z 往下，扣掉不能先賣後買、開盤漲跌停、開盤 ≥ 停損價（昨收 +7.5%）的取前 10 檔（不遞補）；"
                           "09:05 限價掛當下成交價放空，09:05 前已碰停損不做；沒停損收盤回補。紙上試行，只查行情、不會下單"},
     "weakpop": {"title": "🧪【不建議・只記錄】弱勢股急漲", "at": (9, 1), "entry_at": (9, 5), "late": (9, 7), "top": 10,
-                "entry": "09:05 放空・最晚 09:07", "color": "#0F766E", "gapOpen": True,
+                "entry": "09:05 放空・最晚 09:07", "color": "#0F766E", "gapOpen": True, "push": False,   # 2026-12-27 使用者取消：只記錄、不推
                 "cond": "✅ 進場條件：昨晚名單照 Z 往下，扣掉不能先賣後買、開盤漲跌停、開盤 ≥ 停損價、開盤位階不在 −3%～+7% 的取前 10 檔（不遞補）；"
                         "09:05 限價掛當下成交價放空；沒停損收盤回補。回測不建議，只記錄、不會下單"},
 }
@@ -189,8 +189,7 @@ class OpenWatch:
         if o >= stop - 1e-6:
             return gap, "開盤已過停損價"
         if self.S[k].get("entry_at"):   # 試行
-            ok = (x["gapMin"] - 1e-9 <= gap <= x["gapMax"] + 1e-9) if self.S[k].get("gapIncl") else (x["gapMin"] < gap < x["gapMax"])
-            if self.S[k].get("gapOpen") and not ok:
+            if self.S[k].get("gapOpen") and not ((x["gapMin"] - 1e-9 <= gap <= x["gapMax"] + 1e-9) if self.S[k].get("gapIncl") else (x["gapMin"] < gap < x["gapMax"])):
                 return gap, f"開盤位階 {gap:+.1f}% 不在 {x['gapMin']:+g}%～{x['gapMax']:+g}%"
             return gap, ""
         if k == "g85":
@@ -229,7 +228,7 @@ class OpenWatch:
         late = (now.hour * 60 + now.minute) - (cfg["at"][0] * 60 + cfg["at"][1]) > 5
         self.log(f"{cfg['title']} 今日標的：" + ("、".join(f"{x['name']} 開 {g:+.1f}%" for x, o, g, _ in go) or "沒有") +
                  "｜不做：" + "、".join(f"{x['name']}（{w}）" for x, g, w in skip))
-        if not self.send:
+        if not self.send or cfg.get("push") is False:
             return
         try:
             from line_flex import Msg
@@ -335,7 +334,8 @@ class OpenWatch:
         for (k, c), g, px, t in hits:
             self._record(k, None, (), (), stop=(c, px, t))
         self.log("當沖停損：" + "、".join(f"{self.S[k]['title']} {self.c[k][c]['name']} {t} 碰 {g['stop']:g}" for (k, c), g, px, t in hits))
-        if not self.send:
+        hits = [h for h in hits if self.S[h[0][0]].get("push") is not False]
+        if not self.send or not hits:
             return
         try:
             from line_flex import Msg
