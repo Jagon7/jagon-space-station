@@ -94,6 +94,9 @@ export default function G85Dashboard() {
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
   const bt = data.backtest, ru = data.rule, s = data.summary, ts = data.trades.stats, tr = data.trades.trades;
   const main = bt.groups?.find((g) => g.group.startsWith("A："));
+  // 回測的 A 條件含前一日漲停股；現行規則不做前一天收漲停的 → 用「A＋前一日漲停」子集反推不含漲停的部分（約略值）
+  const aLu = bt.groups?.find((g) => g.group === "A＋前一日漲停");
+  const aNoLu = main && aLu && main.n > aLu.n ? { n: main.n - aLu.n, avg: (main.avg * main.n - aLu.avg * aLu.n) / (main.n - aLu.n), win: (main.win * main.n - aLu.win * aLu.n) / (main.n - aLu.n) } : null;
   const bMain = bt.bGroups?.find((g) => g.group.startsWith("B 指數"));
   const cur = pick ?? tr.find((t) => t.bars.length && t.side === "short") ?? tr[0];
   const stock = (code: string, name: string, mk?: string) => (
@@ -168,7 +171,7 @@ export default function G85Dashboard() {
           我們把他 {ts.from.slice(0, 7).replace("-", "/")}～{ts.to.slice(0, 7).replace("-", "/")} 公開的 {ts.n} 張對帳單逐筆對照當天小時 K：
           <b className="text-white">{Math.round(shorts / ts.n * 100)}% 是「現股當沖先賣後買」</b>，{ts.sellFirstHour}% 的賣單成交在 09:00～10:00、{ts.buyAfterNoon}% 的買回在 12:00 之後。
           {ts.daily.n} 張「當日損益」裡 {ts.daily.win} 張賺錢（勝率 {Math.round(ts.daily.win / ts.daily.n * 100)}%），平均每天 {wan(ts.daily.avg)}。</p>
-        <p><b className="text-[#f59e0b]">打法 A｜強勢股開高走低（主力）</b>：前一天就很熱的股票（成交金額前 {ru.top} 名，<b className="text-white">前一天漲停或近 5 日漲 ≥ {ru.run5}%</b>），
+        <p><b className="text-[#f59e0b]">打法 A｜強勢股開高走低（主力）</b>：前一天就很熱的股票（成交金額前 {ru.top} 名，<b className="text-white">近 5 日漲 ≥ {ru.run5}%（前一天收漲停的不做）</b>），
           隔天<b className="text-white">開高 {ru.gap[0]}～{ru.gap[1]}%</b> → 開盤第一個小時趁衝高分批賣（他平均賣在比開盤高 {ts.sellVsOpen}%、當天高低區間的 {Math.round(ts.sellPos * 100)}% 位置），
           中午後到收盤前在低檔分批買回（平均買在區間 {Math.round(ts.buyPos * 100)}% 的位置、比昨收 {pct(ts.buyVsPc, 1)}）。</p>
         <p><b className="text-[#06b6d4]">打法 B｜大跌開低反彈（偶爾）</b>：指數大跌、熱門股開在跌停附近時先買、拉高賣（例：晟田開跌停 43.7 買、48 賣，當天 +336 萬）。他也說「開低走低我不會空」。</p>
@@ -179,7 +182,7 @@ export default function G85Dashboard() {
       <KpiRow>
         <Kpi label={`${md(data.next)} 觀察（A 打法候選）`} value={data.cand.length} unit="檔" sub={data.cand.slice(0, 4).map((c) => c.name).join("、") || "—"} color="text-[#f59e0b]" />
         <Kpi label={`近 ${s.days} 天：每天最熱 3 檔的 A 訊號`} value={pct(s.top3.avg)} color={gain(s.top3.avg)} sub={`${s.top3.n} 筆・勝率 ${s.top3.win ?? "—"}%`} />
-        <Kpi label="5 年回測：A 條件" value={main ? pct(main.avg) : "—"} color={gain(main?.avg)} sub={main ? `${main.n.toLocaleString()} 筆・勝率 ${main.win}%・扣成本 ${pct(main.net)}` : undefined} />
+        <Kpi label="5 年回測：A 條件（舊定義，含前一天漲停）" value={main ? pct(main.avg) : "—"} color={gain(main?.avg)} sub={main ? `${main.n.toLocaleString()} 筆・勝率 ${main.win}%・扣成本 ${pct(main.net)}` : undefined} />
         <Kpi label={`85g 公開的 ${ts.daily.n} 天當日損益`} value={wan(ts.daily.sum)} color="text-[#f05252]" sub={`勝率 ${Math.round(ts.daily.win / ts.daily.n * 100)}%`} />
       </KpiRow>
 
@@ -309,7 +312,7 @@ export default function G85Dashboard() {
           <SortTable<G> rows={bt.bGroups} columns={cG} rowKey={(g) => g.group} />
           <section className="rounded-xl border border-[#243247] bg-[#0d1220] p-5 text-[13px] leading-relaxed text-slate-300 space-y-2">
             <h3 className="text-sm text-white font-semibold">回測重點</h3>
-            <p>1. 熱門股本身就有「開盤後往下」的傾向，但扣成本後幾乎打平，所以要挑「前一天漲停或近 5 日大漲」的強勢股：A 條件平均 {main ? pct(main.avg) : "—"}、勝率 {main?.win}%，2021～2026 每一年都是正的。</p>
+            <p>1. 熱門股本身就有「開盤後往下」的傾向，但扣成本後幾乎打平，所以要挑近 5 日大漲的強勢股。注意：這組回測的 A 條件是舊定義（前一日成交前 100、開高 0～4%、前一日漲停或前 5 日漲 ≥ 10%，<b className="text-white">含前一天收漲停的股票</b>），和現行規則（前 {ru.top} 名、開高 {ru.gap[0]}～{ru.gap[1]}%、5 日漲 ≥ {ru.run5}%、前一天收漲停的不做）不同：A 條件平均 {main ? pct(main.avg) : "—"}、勝率 {main?.win}%，2021～2026 每一年都是正的；其中前一天漲停的 {aLu ? `${aLu.n.toLocaleString()} 筆平均 ${pct(aLu.avg)}、勝率 ${aLu.win}%` : "不知道"}，扣掉後約 {aNoLu ? `${aNoLu.n.toLocaleString()} 筆平均 ${pct(aNoLu.avg)}、勝率 ${aNoLu.win.toFixed(1)}%` : "不知道"}（由兩組相減推算）。現行規則的完整回測數字網頁沒有，見策略總表。</p>
             <p>2. 開高 4～9.5% 的平均更高但勝率只有五成出頭（少數大跌拉高平均）；開低的強勢股不要放空（扣成本為負）；開漲停的不要碰（勝率兩成）。</p>
             <p>3. 他的優勢在「賣在開盤後的衝高、買在下午低檔」：對帳單中位數賣在比開盤高 {ts.sellVsOpen}%、買回在當天區間 {Math.round(ts.buyPos * 100)}% 的低檔，所以實際每趟報酬（約 0.4～0.9%）比回測的開盤賣、收盤買回還好。</p>
             <p>4. 風險：A 條件的股票有 {bt.aRisk?.up3}% 的時候盤中會從開盤再漲 3% 以上；他的虧損日都是「收在高檔、收盤比開盤高」的強勢日，一定要設停損、不加碼。</p>
