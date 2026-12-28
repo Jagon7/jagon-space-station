@@ -104,5 +104,19 @@
 "exit:285",
 "signal:31",
 "trial:card"
+],
+"2026-12-28": [
+"exit:285",
+"momo:add:19:2",
+"momo:add:40:2",
+"momo:add:42:3",
+"momo:exit:101:3",
+"momo:exit:35:2",
+"momo:signal:16",
+"momo:signal:38",
+"reb:exit:284",
+"reb:signal:59",
+"signal:39",
+"trial:card"
 ]
 }
