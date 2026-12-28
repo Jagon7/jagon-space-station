@@ -1,58 +1,6 @@
 {
-  "date": "2026-12-24",
+  "date": "2026-12-28",
   "data": [
-    {
-      "code": "2756",
-      "name": "聯發國際",
-      "cbSeries": "第58次",
-      "filingDate": "2026-09-10",
-      "bookBuildDate": "2026-09-10",
-      "listingDate": "2026-09-25",
-      "amount": 4.0,
-      "conversionPrice": null,
-      "closePrice": 62.3,
-      "market": "上櫃",
-      "underwriter": "統一綜合證券股份有限公司"
-    },
-    {
-      "code": "8442",
-      "name": "威宏-KY",
-      "cbSeries": "第59次",
-      "filingDate": "2026-09-14",
-      "bookBuildDate": "2026-09-14",
-      "listingDate": "2026-09-25",
-      "amount": 2.0,
-      "conversionPrice": null,
-      "closePrice": 40.85,
-      "market": "上市",
-      "underwriter": "富邦綜合證券股份有限公司"
-    },
-    {
-      "code": "2646",
-      "name": "星宇航空",
-      "cbSeries": "第60次",
-      "filingDate": "2026-09-14",
-      "bookBuildDate": "2026-09-14",
-      "listingDate": "2026-09-25",
-      "amount": 5.0,
-      "conversionPrice": null,
-      "closePrice": 17.15,
-      "market": "上市",
-      "underwriter": "元大證券股份有限公司"
-    },
-    {
-      "code": "6174",
-      "name": "安碁",
-      "cbSeries": "第61次",
-      "filingDate": "2026-09-16",
-      "bookBuildDate": "2026-09-16",
-      "listingDate": "2026-09-25",
-      "amount": 3.0,
-      "conversionPrice": null,
-      "closePrice": 32.4,
-      "market": "上櫃",
-      "underwriter": "兆豐證券股份有限公司"
-    },
     {
       "code": "8996",
       "name": "高力",
@@ -351,6 +299,19 @@
       "closePrice": 345.5,
       "market": "上櫃",
       "underwriter": "富邦綜合證券股份有限公司"
+    },
+    {
+      "code": "6725",
+      "name": "矽科宏晟",
+      "cbSeries": "第85次",
+      "filingDate": "2026-12-28",
+      "bookBuildDate": "2026-12-28",
+      "listingDate": "2027-01-08",
+      "amount": 6.0,
+      "conversionPrice": null,
+      "closePrice": 166.0,
+      "market": "上櫃",
+      "underwriter": "台新綜合證券股份有限公司"
     }
   ]
 }
