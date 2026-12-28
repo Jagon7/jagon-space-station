@@ -1,9 +1,34 @@
 {
  "start": "2026-12-28",
- "updatedAt": "2026-12-26T23:45+08:00",
- "dataTo": "2026-12-24",
+ "updatedAt": "2026-12-28T21:12+08:00",
+ "dataTo": "2026-12-28",
  "note": "只記錄、比較；規格與門檻 docs/research/verify3.md",
  "summary": {
+  "momo": {
+   "days": 1,
+   "heldDays": 0,
+   "days1320": 1,
+   "t": null,
+   "diffPctPerDay": 0.0,
+   "now": {
+    "totalPct": 0.0,
+    "mdd": 0.0,
+    "sharpe": null,
+    "closed": 0
+   },
+   "new": {
+    "totalPct": 0.0,
+    "mdd": 0.0,
+    "sharpe": null,
+    "closed": 0
+   },
+   "newClose": {
+    "totalPct": 0.0,
+    "mdd": 0.0,
+    "sharpe": null,
+    "closed": 0
+   }
+  },
   "open": {
    "euphoria": {
     "days": 0,
@@ -20,12 +45,29 @@
     "n": 0,
     "avg": null,
     "live": {
-     "days": 0,
-     "n": 0,
-     "avg": null
+     "days": 1,
+     "n": 2,
+     "avg": 3.31
     }
    },
    "sameDay": 0
   }
- }
+ },
+ "momo": {
+  "days": {
+   "2026-12-28": {
+    "now": 0.0,
+    "newClose": 0.0,
+    "new": 0.0,
+    "rank": "13:20"
+   }
+  },
+  "trades": {
+   "now": [],
+   "newClose": [],
+   "new": []
+  }
+ },
+ "fade": [],
+ "open": []
 }
