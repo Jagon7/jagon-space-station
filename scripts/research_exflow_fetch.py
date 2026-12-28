@@ -45,6 +45,12 @@ def need(_):
     print(len(out))
 
 
+def closed():
+    """交易日 07:58～13:36 不抓永豐（流量留給盤中）"""
+    t = datetime.fromtimestamp(time.time() + 8 * 3600, timezone.utc)
+    return t.weekday() < 5 and 7 * 60 + 58 <= t.hour * 60 + t.minute <= 13 * 60 + 36
+
+
 def ticks(a):
     """a[0]＝最多幾檔、a[1]＝流量剩多少 MB 就停"""
     import shioaji as sj
@@ -54,6 +60,8 @@ def ticks(a):
     for f in glob.glob(str(OUTD / "ticks" / "*.json.gz")):
         have |= set(rd(Path(f)))
     todo = [x for x in json.loads((OUTD / "need.json").read_text()) if f"{x[0]}|{x[1]}" not in have][:lim]
+    if closed():
+        return print("盤中時段不抓")
     api = sj_login()
     u0 = api.usage()
     print(f"已有 {len(have)}，要抓 {len(todo)}；流量已用 {u0.bytes / 1e6:.0f}／{u0.limit_bytes / 1e6:.0f} MB", flush=True)
@@ -65,7 +73,7 @@ def ticks(a):
                 print(n, "剩", round(r), "MB", round(time.time() - t0), "秒", flush=True)
             if r < reserve:
                 break
-        if bad > 20:
+        if bad > 20 or closed():
             break
         e = t + 6
         try:
