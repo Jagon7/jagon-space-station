@@ -349,6 +349,12 @@ class T(unittest.TestCase):
         self.go((9, 20), 1)
         self.assertEqual(self.b.sent, 0)
 
+    def test_watch_running(self):
+        r = lambda at, s="in_progress": {"created_at": at, "status": s}  # noqa: E731
+        self.assertTrue(A.running([r("2026-12-29T00:15:06Z")], "2026-12-29"))
+        for x in (r("2026-12-29T00:15:06Z", "queued"), r("2026-12-29T00:15:06Z", "completed"), r("2026-12-28T00:15:06Z")):
+            self.assertFalse(A.running([x], "2026-12-29"))
+
     def test_simulation_locked(self):
         src = Path(A.__file__).read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"Shioaji\(([^)]*)\)", src), ["simulation=True"])
