@@ -1,7 +1,7 @@
 name: Day-trade Auto Order (Simulation)
 
 # 當沖策略自動下單：只進永豐「模擬環境」（scripts/autotrade_sim.py，寫死 simulation=True）。
-# 提早 08:17 啟動，吸收 GitHub 排程延遲；金鑰或金額上限沒設定就直接結束。
+# 主要由 Cloudflare 08:15 觸發（workers/scheduler）；下面的 cron 是備援，常延後到下午；金鑰或金額上限沒設定就直接結束。
 on:
   schedule:
     - cron: '17 0 * * 1-5'    # 08:17 台灣時間

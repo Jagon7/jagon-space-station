@@ -20,6 +20,7 @@ const PLAN = [
   ["08:00", ALL, "ideas-notify.yml", { daily: "true" }],  // 🔬 每日研究結果（凌晨 02:17 研究排程的產出；沒產出也發原因）
   ["08:05", TUE_SAT, "fetch-etf.yml"],
   ["08:45", TUE_SAT, "active-cost.yml"],   // 晚公布的投信持股早上補到後，再重算一次建倉成本
+  ["08:15", WD, "autotrade-sim.yml", { check: "false" }],   // 永豐模擬環境自動下單（2026-12-28 GitHub 08:17 排程沒觸發，改由這裡準時觸發）；休市日程式自己結束
   ["08:25", WD, "g85-morning.yml"],      // 85g 當沖標的，等到 08:30 才發
   ["08:35", TUE_SAT, "fetch-intel.yml"],
   ["08:40", WD, "flow-live.yml"],

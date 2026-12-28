@@ -15,7 +15,7 @@
   13:20 起全部回補（實測 13:20 補夏普 2.49、收盤補 2.37），留 10 分鐘處理沒補到的
 部位完全由券商回報推算（委託的自訂欄位＝策略字母＋代號＋E 進場／X 回補）→ 程式重開不會重複送單；送單結果不明時先對帳、不盲目重送
 紀錄：data/strategy/autotrade_sim.json（只有價格、報酬、滑價檔數，不寫張數和金額）；異常與收盤總結發 Telegram
-用法：python scripts/autotrade_sim.py run｜check（只驗證登入和設定，不下單）
+用法：python scripts/autotrade_sim.py run｜check（只驗證登入和設定，不下單）｜watch（flow-live 08:40 啟動時檢查今天的 run 有沒有在跑，沒有就發 Telegram）
 """
 from __future__ import annotations
 
@@ -474,17 +474,43 @@ def summary(rep):
     return "\n".join(out + ["這是永豐模擬環境，不是真的成交"])
 
 
+def running(runs, today):
+    """GitHub 的執行紀錄裡，今天 08:00 後有沒有正在跑的"""
+    t = lambda r: datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")).astimezone(TPE)  # noqa: E731
+    return any(r["status"] == "in_progress" and t(r).strftime("%Y-%m-%d") == today and t(r).hour >= 8 for r in runs)
+
+
+def watch(today):
+    import requests
+    h = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
+    try:
+        r = requests.get(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/autotrade-sim.yml/runs?per_page=10", headers=h, timeout=20)
+        r.raise_for_status()
+        ok, why = running(r.json()["workflow_runs"], today), "還沒啟動"
+    except Exception as e:  # noqa: BLE001
+        ok, why = False, f"查不到有沒有啟動（{type(e).__name__}）"
+    log("模擬下單", "正在跑" if ok else why)
+    if not ok:
+        telegram(f"⚠️ 今天的模擬下單{why}，三個策略可能都不會送單")
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd not in ("run", "check"):
-        raise SystemExit("用法：autotrade_sim.py run｜check")
-    n, d = caps()
+    if cmd not in ("run", "check", "watch"):
+        raise SystemExit("用法：autotrade_sim.py run｜check｜watch")
     now = datetime.now(TPE)
     today = now.strftime("%Y-%m-%d")
     hol = json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", [])
-    if cmd == "run" and (now.weekday() > 4 or today in hol):
+    if cmd != "check" and (now.weekday() > 4 or today in hol):
         log("今天休市")
         return
+    if cmd == "watch":
+        watch(today)
+        return
+    if cmd == "run" and (now.hour, now.minute) >= EXIT_AT:   # GitHub 備援排程常晚到下午才跑，不能蓋掉當天紀錄
+        log("13:20 以後才啟動，不跑")
+        return
+    n, d = caps()
     b = SimBroker()
     log("模擬環境登入成功、商品檔已載入")
     mb = b.left_mb()
