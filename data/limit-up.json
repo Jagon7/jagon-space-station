@@ -13,10 +13,10 @@
       "openPrice": 175.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 1086,
-      "instiTrust": 0,
-      "instiDealer": -27,
-      "instiTotal": 1060,
+      "instiForeign": -276,
+      "instiTrust": 1655,
+      "instiDealer": 29,
+      "instiTotal": 1409,
       "reason": "機器人題材"
     },
     {
@@ -121,10 +121,10 @@
       "openPrice": 46.45,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -1970,
-      "instiTrust": 5660,
-      "instiDealer": 17,
-      "instiTotal": 3707,
+      "instiForeign": -591,
+      "instiTrust": 5387,
+      "instiDealer": -45,
+      "instiTotal": 4751,
       "reason": "機器人題材"
     },
     {
@@ -175,10 +175,10 @@
       "openPrice": 66.6,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -199,
+      "instiForeign": 83,
       "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": -198,
+      "instiDealer": 9,
+      "instiTotal": 92,
       "reason": "機器人題材"
     },
     {
@@ -193,10 +193,10 @@
       "openPrice": 45.85,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 16,
+      "instiForeign": 256,
       "instiTrust": 0,
-      "instiDealer": -6,
-      "instiTotal": 11,
+      "instiDealer": -105,
+      "instiTotal": 151,
       "reason": "機器人題材"
     },
     {
@@ -211,10 +211,10 @@
       "openPrice": 140.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -52,
+      "instiForeign": -7,
       "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": -52,
+      "instiDealer": -21,
+      "instiTotal": -28,
       "reason": ""
     },
     {
@@ -229,10 +229,10 @@
       "openPrice": 85.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -21,
+      "instiForeign": 272,
       "instiTrust": 0,
-      "instiDealer": -1,
-      "instiTotal": -22,
+      "instiDealer": 12,
+      "instiTotal": 284,
       "reason": ""
     },
     {
@@ -269,7 +269,7 @@
       "instiTrust": -1,
       "instiDealer": 0,
       "instiTotal": 704,
-      "reason": ""
+      "reason": "機器人題材"
     },
     {
       "code": "2033",
@@ -283,10 +283,10 @@
       "openPrice": 70.3,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 135,
+      "instiForeign": 295,
       "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": 135,
+      "instiDealer": 8,
+      "instiTotal": 303,
       "reason": ""
     },
     {
@@ -301,10 +301,10 @@
       "openPrice": 36.05,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -144,
+      "instiForeign": -105,
       "instiTrust": 0,
-      "instiDealer": -1,
-      "instiTotal": -145,
+      "instiDealer": 9,
+      "instiTotal": -95,
       "reason": "受惠通信網路族群走強"
     },
     {
@@ -337,10 +337,10 @@
       "openPrice": 62.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -4,
-      "instiTrust": 0,
-      "instiDealer": -1,
-      "instiTotal": -5,
+      "instiForeign": -90,
+      "instiTrust": -1,
+      "instiDealer": 55,
+      "instiTotal": -36,
       "reason": ""
     },
     {
@@ -373,10 +373,10 @@
       "openPrice": 27.2,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -158,
+      "instiForeign": 132,
       "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": -158,
+      "instiDealer": -1,
+      "instiTotal": 131,
       "reason": "機器人題材"
     },
     {
@@ -485,7 +485,7 @@
       "instiTrust": 1,
       "instiDealer": 0,
       "instiTotal": 109,
-      "reason": ""
+      "reason": "新藥／生技進展"
     },
     {
       "code": "6994",
@@ -499,10 +499,10 @@
       "openPrice": 13.85,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 30,
+      "instiForeign": 325,
       "instiTrust": 0,
       "instiDealer": 0,
-      "instiTotal": 30,
+      "instiTotal": 325,
       "reason": ""
     },
     {
@@ -517,10 +517,10 @@
       "openPrice": 33.35,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -116,
+      "instiForeign": -51,
       "instiTrust": 0,
       "instiDealer": 0,
-      "instiTotal": -116,
+      "instiTotal": -51,
       "reason": "生技醫療族群同步漲停（3 檔）"
     },
     {
@@ -535,10 +535,10 @@
       "openPrice": 13.85,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 35,
+      "instiForeign": 8,
       "instiTrust": 0,
-      "instiDealer": -3,
-      "instiTotal": 32,
+      "instiDealer": -2,
+      "instiTotal": 6,
       "reason": "機器人題材"
     },
     {
@@ -553,10 +553,10 @@
       "openPrice": 11.0,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 4,
+      "instiForeign": -22,
       "instiTrust": 0,
-      "instiDealer": 1,
-      "instiTotal": 5,
+      "instiDealer": -2,
+      "instiTotal": -24,
       "reason": ""
     },
     {
@@ -571,10 +571,10 @@
       "openPrice": 9.91,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": -11,
+      "instiForeign": 142,
       "instiTrust": 0,
-      "instiDealer": 0,
-      "instiTotal": -11,
+      "instiDealer": -1,
+      "instiTotal": 141,
       "reason": "機器人題材"
     },
     {
@@ -625,10 +625,10 @@
       "openPrice": 12.4,
       "limitTime": "--:--",
       "market": "上市",
-      "instiForeign": 5,
+      "instiForeign": 30,
       "instiTrust": 0,
       "instiDealer": 0,
-      "instiTotal": 5,
+      "instiTotal": 30,
       "reason": "機器人題材"
     },
     {
