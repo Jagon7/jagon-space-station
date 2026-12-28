@@ -34,6 +34,7 @@ class Spec:
     notes: list[str] = field(default_factory=list)
     idea: str = ""               # 交易想法：看到什麼現象、打算怎麼交易（一般人聽得懂的白話）
     economics: str = ""          # 經濟意涵：誰在虧錢給你、為什麼不會馬上被套利掉、什麼情況會失效
+    factors: list = field(default_factory=list)  # 進場因子（必填）：[(看什麼＋門檻, 為什麼看, 實測結果或「沒拆測」)]，白話，見 BACKTEST_SOP 0.6
 
 
 @dataclass

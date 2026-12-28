@@ -58,6 +58,13 @@ def fill_params(text: str, params: dict) -> str:
 RULE_FIELDS = ("capital_note", "universe", "entry", "exit", "sizing", "stop", "execution")
 
 
+def factor_lines(factors) -> list[str]:
+    """Spec.factors → 條列（看什麼 → 為什麼看 → 實測）；沒填要在報告上看得出來"""
+    if not factors:
+        return ["- ⚠ 沒寫（必填，見 docs/BACKTEST_SOP.md 第 0.6 節）"]
+    return [f"- **{what}** → {why}。實測：{tested or '沒拆測'}" for what, why, tested in factors]
+
+
 def build(out: dict, conclusion: str, optimizations: list[tuple[str, str]], application: str,
           cases: list[str] | None = None, data_check: str = "", survivorship: str = "", live_check: str = "") -> str:
     """optimizations：[(項目, 結果或「未測」)]，不滿 10 個會補「未測」提醒；cases：歷史案例（實際日期、標的）"""
@@ -86,7 +93,8 @@ def build(out: dict, conclusion: str, optimizations: list[tuple[str, str]], appl
     L += ["## 3. 交易想法與經濟意涵", "",
           f"- **交易想法**：{sp.get('idea') or '不知道（沒寫）'}",
           f"- **經濟意涵**：{sp.get('economics') or '不知道（沒寫）'}",
-          f"- **一句話假設**：{sp['hypothesis']}", ""]
+          f"- **一句話假設**：{sp['hypothesis']}", "",
+          "### 進場因子與看它的原因", "", *factor_lines(sp.get("factors")), ""]
     L += ["## 4. 交易策略框架、資料時長與資料檢核", "",
           f"- 資料時長：{f.get('from', sp['start'])}～{f.get('to', '不知道')}" + (f"（約 {yrs:.1f} 年）" if yrs else ""),
           f"- 標的：{sp['universe']}",
