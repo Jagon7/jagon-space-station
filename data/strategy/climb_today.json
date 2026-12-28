@@ -1,52 +1,67 @@
 {
- "date": "2026-12-24",
- "savedAt": "2026-12-24T13:25+08:00",
+ "date": "2026-12-28",
+ "savedAt": "2026-12-28T13:25+08:00",
  "events": [
   {
-   "code": "5353",
-   "name": "台林",
+   "code": "6416",
+   "name": "瑞祺電通",
    "action": "trigger",
-   "time": "09:07:06",
-   "px": 34.4
+   "time": "10:31:31",
+   "px": 194.5
   },
   {
-   "code": "5353",
-   "name": "台林",
-   "action": "buy",
-   "kind": "chase",
-   "time": "09:07:17",
-   "px": 34.45,
-   "late": false
-  },
-  {
-   "code": "6423",
-   "name": "億而得",
-   "action": "trigger",
-   "time": "10:22:12",
-   "px": 126.5
-  },
-  {
-   "code": "6752",
-   "name": "叡揚",
-   "action": "trigger",
-   "time": "11:41:44",
-   "px": 145.0
-  },
-  {
-   "code": "6470",
-   "name": "宇智",
-   "action": "trigger",
-   "time": "11:57:57",
-   "px": 53.5
-  },
-  {
-   "code": "6470",
-   "name": "宇智",
+   "code": "6416",
+   "name": "瑞祺電通",
    "action": "locked",
-   "time": "11:57:57",
-   "px": 53.5
+   "time": "10:31:31",
+   "px": 194.5
+  },
+  {
+   "code": "4106",
+   "name": "雃博",
+   "action": "trigger",
+   "time": "11:39:09",
+   "px": 26.85
+  },
+  {
+   "code": "2397",
+   "name": "友通",
+   "action": "trigger",
+   "time": "11:57:14",
+   "px": 69.8
+  },
+  {
+   "code": "2397",
+   "name": "友通",
+   "action": "buy",
+   "kind": "close",
+   "time": "13:15:01",
+   "px": 69.8
+  },
+  {
+   "code": "4106",
+   "name": "雃博",
+   "action": "buy",
+   "kind": "close",
+   "time": "13:15:01",
+   "px": 26.3
   }
  ],
- "confirm": [],
- "free": 9
+ "confirm": [
+  {
+   "code": "2397",
+   "name": "友通",
+   "px": 69.8,
+   "amount": 97664700,
+   "buy": true
+  },
+  {
+   "code": "4106",
+   "name": "雃博",
+   "px": 26.3,
+   "amount": 55426250,
+   "buy": true
+  }
+ ],
+ "free": 7
 }
