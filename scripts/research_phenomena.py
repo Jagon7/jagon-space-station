@@ -15,7 +15,7 @@
      （隔天跳空／開→收：0.5%；3 天以上：1.5%）；樣本外只列出來驗證，不拿來挑
      2026-12-26 起多列「月 t」（按月分群）：10、20 天的持有期重疊，每天算的 t 太樂觀；只供判讀，不是門檻
   6 報告列出總共掃了幾格（多重比較），通過的格子依樣本內 t 排序
-資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）；除權 swing50/exright（2012 起，rights_*、stockdiv_ex 用）；融資買進 margin_stock_hist／recent（2013 起，mgate_* 事件反推融資資格）
+資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）；除權 swing50/exright（2012 起，rights_*、stockdiv_ex 用）；融資買進 margin_stock_hist／recent（2013 起，mgate_* 事件反推融資資格）；三大法人 swing50/insti_*（2012-05 起，foreign_*、trust_* 用）
 輸出：data/research/phenomena/<事件>.json、docs/research/phenomena/<事件>.md
 用法：python scripts/research_phenomena.py <事件> [<事件> ...]｜all｜list
 """
@@ -300,6 +300,54 @@ def margin_gate(idle: int = 40) -> dict:
     return out
 
 
+def insti_net(k: int) -> np.ndarray:
+    """法人當天買賣超（張）：k＝0 外資、1 投信。swing50/insti_*（2012-05-02 起；檔案省略全部是 0 的股票 → 有資料的日子補 0）；收盤後公布 → 最快 t+1 開盤能用"""
+    if ("INSTI", k) in G:
+        return G[("INSTI", k)]
+    di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
+    X = [np.full(G["C"].shape, np.nan) for _ in range(2)]
+    for f in sorted((N.P.DATA / "research" / "swing50").glob("insti_*.json.gz")):
+        for d, v in json.load(gzip.open(f)).items():
+            t = di.get(d)
+            if t is None or not v:
+                continue
+            for q in (0, 1):
+                X[q][t] = 0.0
+            for c, x in v.items():
+                j = ci.get(c)
+                if j is not None:
+                    X[0][t, j], X[1][t, j] = x[0], x[1]
+    G[("INSTI", 0)], G[("INSTI", 1)] = X
+    return G[("INSTI", k)]
+
+
+def insti_share(k: int) -> np.ndarray:
+    """法人買賣超 ÷ 當天成交量；絕對值 > 100% 的多半是盤後鉅額轉讓，不是在市場上倒貨 → 不算"""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        x = insti_net(k) * 1000 / G["V"]
+        return np.where(np.abs(x) <= 1, x, np.nan)
+
+
+def insti_day(k: int, side: int) -> np.ndarray:
+    """法人「整體」大賣（side −1）／大買（+1）的日子：股池合計買賣超金額 ÷ 股池成交值，落在自己前 250 天（不含今天）的最低／最高 20%"""
+    U, X = N.liquid(False), insti_net(k) * 1000 * G["C"]
+    ok = np.isfinite(X).any(1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        s = np.where(ok, np.nansum(np.where(U, X, 0), axis=1) / np.nansum(np.where(U, G["VAL"], 0), axis=1), np.nan) * side
+    out = np.zeros(len(s), bool)
+    for t in range(1, len(s)):
+        h = s[max(0, t - 250):t]
+        h = h[np.isfinite(h)]
+        out[t] = len(h) >= 120 and np.isfinite(s[t]) and s[t] >= np.quantile(h, 0.8)
+    return out
+
+
+def _ev_insti(k: int, side: int, share: float) -> np.ndarray:
+    """法人單日急著賣（side −1）／急著買（+1）：買賣超占成交量 ≥ share、股價同方向 ≥ 3%"""
+    with np.errstate(invalid="ignore"):
+        return (insti_share(k) * side >= share) & (N.feats()["r1"] * side >= 0.03)
+
+
 def _ev_drop(kind: str) -> np.ndarray:
     """個股當天跌 ≥ 4%、加權當天跌幅 < 1%（不是大盤急殺）；group＝同族群其他股票平均也跌 ≥ 3%；solo＝同族群平均跌幅 < 1%"""
     calm = ~_crash_day(-0.01)[:, None]
@@ -466,6 +514,13 @@ def _extra_layers(name: str) -> dict:
             v = G["V"] / N.feats()["v20p"]
             return {"當天量": {"≥ 2 倍均量": b(v >= 2), "< 2 倍均量": b(v < 2)},
                     "收盤": {"收跌停": b(G["C"] <= N.feats()["ld"]), "沒收跌停": b(G["C"] > N.feats()["ld"])}}
+    if name in ("foreign_dump", "foreign_grab", "trust_dump"):
+        k, side = (1 if name == "trust_dump" else 0), (1 if name == "foreign_grab" else -1)
+        me, other, act = ("投信", "外資", "賣") if k else ("外資", "投信", "買" if side > 0 else "賣")
+        d, o = insti_day(k, side)[:, None] & np.ones(G["C"].shape, bool), insti_net(1 - k)
+        with np.errstate(invalid="ignore"):
+            return {f"{me}整體": {f"{me}整體大{act}日": d, f"{me}整體沒有大{act}": ~d},
+                    f"{other}同一天": {f"{other}買超": b(o > 0), f"{other}賣超或沒動": b(o <= 0)}}
     if name.startswith("rights_"):
         X = np.full(G["C"].shape, np.nan)
         lag = {"rights_pre": -6, "rights_ex": 0, "rights_late": 20}[name]
@@ -555,6 +610,13 @@ def _events() -> dict:
             # 取消＝不能再借錢買、舊融資到期不能展延，只剩賣方 → 10～20 天續弱。開放和取消互為對照；若兩邊同方向，就不是槓桿資格造成的
             "mgate_open": ("開放融資：初次可融資（新上市），或停 ≥ 40 個交易日後恢復融資的第一天", lambda: margin_gate()["first"] | margin_gate()["reopen"]),
             "mgate_halt": ("取消融資：原本天天有融資買進（20 日均 ≥ 30 張），連續 5 天有成交但融資買進為 0", lambda: margin_gate()["halt"]),
+            # 2026-12-29（跑之前寫死）：法人急著賣，是被迫還是有消息 —— 一天賣掉成交量的一大塊、把股價壓下來，不計價格的賣方要付衝擊成本
+            # 事前假設：法人「整體」大賣的日子＝國外客戶贖回、降風險，什麼都賣（流動性）→ 3～10 天彈回；
+            # 整體沒有大賣、單獨倒這一檔＝對這家公司有看法（資訊）→ 10～20 天續弱。兩邊同方向 → 分不出來，假設不成立
+            # foreign_grab（急著買）是鏡像對照：若只是單日漲跌反轉，兩邊會對稱
+            "foreign_dump": ("外資急賣：外資賣超 ≥ 成交量 20%、個股當天跌 ≥ 3%", lambda: _ev_insti(0, -1, 0.20)),
+            "foreign_grab": ("外資急買（對照）：外資買超 ≥ 成交量 20%、個股當天漲 ≥ 3%", lambda: _ev_insti(0, 1, 0.20)),
+            "trust_dump": ("投信急賣：投信賣超 ≥ 成交量 10%、個股當天跌 ≥ 3%", lambda: _ev_insti(1, -1, 0.10)),
             "stockdiv_ex": ("無償配股除權日（對照）：純除權、配股率 ≥ 5%、沒有現增", lambda: _ev_rights("stock", 0)),
         }
 
