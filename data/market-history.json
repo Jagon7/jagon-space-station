@@ -805,23 +805,23 @@
       "topSectors": [
         {
           "name": "生技醫療",
-          "count": 9
-        },
-        {
-          "name": "電子零組件",
-          "count": 4
+          "count": 3
         },
         {
           "name": "通信網路",
-          "count": 3
-        },
-        {
-          "name": "半導體",
-          "count": 3
+          "count": 2
         },
         {
           "name": "電機機械",
-          "count": 3
+          "count": 2
+        },
+        {
+          "name": "金融保險",
+          "count": 1
+        },
+        {
+          "name": "汽車",
+          "count": 1
         }
       ]
     }

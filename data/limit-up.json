@@ -22,7 +22,7 @@
     {
       "code": "4174",
       "name": "浩鼎",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 10.0,
       "volume": 5702,
       "tradeValue": 969614000.0,
@@ -40,7 +40,7 @@
     {
       "code": "3680",
       "name": "家登",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 10.0,
       "volume": 2350,
       "tradeValue": 951901500.0,
@@ -58,7 +58,7 @@
     {
       "code": "3441",
       "name": "聯一光",
-      "sector": "光電",
+      "sector": "其他",
       "change": 9.64,
       "volume": 6265,
       "tradeValue": 830746500.0,
@@ -76,7 +76,7 @@
     {
       "code": "8099",
       "name": "大世科",
-      "sector": "資訊服務",
+      "sector": "其他",
       "change": 9.88,
       "volume": 2855,
       "tradeValue": 492487500.0,
@@ -94,7 +94,7 @@
     {
       "code": "6907",
       "name": "雅特力-KY",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.65,
       "volume": 3566,
       "tradeValue": 484428000.0,
@@ -130,7 +130,7 @@
     {
       "code": "6584",
       "name": "南俊國際",
-      "sector": "電子零組件",
+      "sector": "其他",
       "change": 9.97,
       "volume": 1110,
       "tradeValue": 333134000.0,
@@ -148,7 +148,7 @@
     {
       "code": "5353",
       "name": "台林",
-      "sector": "通信網路",
+      "sector": "其他",
       "change": 9.91,
       "volume": 7982,
       "tradeValue": 301899150.0,
@@ -256,7 +256,7 @@
     {
       "code": "3379",
       "name": "彬台",
-      "sector": "電機機械",
+      "sector": "其他",
       "change": 9.86,
       "volume": 4407,
       "tradeValue": 152940850.0,
@@ -310,7 +310,7 @@
     {
       "code": "2061",
       "name": "風青",
-      "sector": "電器電纜",
+      "sector": "其他",
       "change": 9.89,
       "volume": 1967,
       "tradeValue": 75911350.0,
@@ -346,7 +346,7 @@
     {
       "code": "1784",
       "name": "訊聯",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.91,
       "volume": 1011,
       "tradeValue": 58826700.0,
@@ -382,7 +382,7 @@
     {
       "code": "4721",
       "name": "美琪瑪",
-      "sector": "化工",
+      "sector": "其他",
       "change": 9.87,
       "volume": 739,
       "tradeValue": 43858300.0,
@@ -400,7 +400,7 @@
     {
       "code": "8071",
       "name": "能率網通",
-      "sector": "電子零組件",
+      "sector": "其他",
       "change": 9.97,
       "volume": 2176,
       "tradeValue": 40355950.0,
@@ -418,7 +418,7 @@
     {
       "code": "4153",
       "name": "鈺緯",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.95,
       "volume": 907,
       "tradeValue": 31460000.0,
@@ -436,7 +436,7 @@
     {
       "code": "4160",
       "name": "訊聯基因",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.93,
       "volume": 461,
       "tradeValue": 19053250.0,
@@ -472,7 +472,7 @@
     {
       "code": "4747",
       "name": "強生*",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.88,
       "volume": 1001,
       "tradeValue": 17962050.0,
@@ -580,7 +580,7 @@
     {
       "code": "6733",
       "name": "博晟生醫",
-      "sector": "生技醫療",
+      "sector": "其他",
       "change": 9.9,
       "volume": 145,
       "tradeValue": 3864250.0,
@@ -598,7 +598,7 @@
     {
       "code": "3259",
       "name": "鑫創",
-      "sector": "半導體",
+      "sector": "其他",
       "change": 9.88,
       "volume": 164,
       "tradeValue": 2189400.0,
@@ -634,7 +634,7 @@
     {
       "code": "5355",
       "name": "佳總",
-      "sector": "電子零組件",
+      "sector": "其他",
       "change": 9.62,
       "volume": 96,
       "tradeValue": 1013750.0,
