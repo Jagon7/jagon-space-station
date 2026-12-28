@@ -62,16 +62,6 @@
       "market": "上市"
     },
     {
-      "code": "4198",
-      "name": "欣大健康",
-      "count": 3,
-      "condition": "連續3個營業日",
-      "period": "115/12/23~115/12/30",
-      "endDate": "2026-12-30",
-      "announceDate": "115/12/22",
-      "market": "上櫃"
-    },
-    {
       "code": "6241",
       "name": "鑫永洋",
       "count": 3,
@@ -99,6 +89,26 @@
       "period": "115/12/24~115/12/31",
       "endDate": "2026-12-31",
       "announceDate": "115/12/23",
+      "market": "上櫃"
+    },
+    {
+      "code": "4198",
+      "name": "欣大健康",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/29~116/01/05",
+      "endDate": "2027-01-05",
+      "announceDate": "115/12/28",
+      "market": "上櫃"
+    },
+    {
+      "code": "5212",
+      "name": "凌網",
+      "count": 4,
+      "condition": "連續5個營業日",
+      "period": "115/12/29~116/01/05",
+      "endDate": "2027-01-05",
+      "announceDate": "115/12/28",
       "market": "上櫃"
     }
   ]
