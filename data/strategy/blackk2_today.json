@@ -1,7 +1,7 @@
 {
 "date": "2026-12-29",
 "asof": "2026-12-28",
-"dtReady": false,
+"dtReady": true,
 "blackbody": [
 {
 "code": "2466",
@@ -393,7 +393,7 @@
 "ld": 479.0,
 "limitUpT": false,
 "dup": false,
-"block": "",
+"block": "暫停先賣後買",
 "score": 1.46,
 "belowThreshold": false,
 "ev": null,
