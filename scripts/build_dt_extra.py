@@ -559,12 +559,23 @@ def build_paper_watch(data_dir: Path, out: Path):
     # 4. 改良版 EP 跳空（research_qulla_live.py → qm_ep_paper.json，23:30 記）
     qm = _load(st / "qm_ep_paper.json", None)
     dd, day = _pw_latest((qm or {}).get("days") or {})
+    qtr = (qm or {}).get("trades") or []
+    qbt = (qm or {}).get("backtest")
+    if isinstance(qbt, dict):   # 研究回測摘要 → 一句話
+        qbt = (f"回測夏普 {qbt.get('sharpe')}、每筆 {qbt.get('avg')}%、勝率 {qbt.get('win')}%、DD {qbt.get('mdd')}%、平均持有 {qbt.get('hold')} 天；"
+               f"晚 3 分鐘進場每筆 {qbt.get('late3')}%、晚 10 分鐘 {qbt.get('late10')}%、收盤買 {qbt.get('close')}%")
+    if day and not day.get("why"):   # 當天有候選：cands／n 是筆數，名單在 trades（in＝當天）
+        thin = "、".join(day.get("thin") or [])
+        day = {**day, "why": f"候選 {day.get('cands', '不知道')} 檔、進場 {day.get('n', '不知道')} 檔" + (f"；成交太薄沒做：{thin}" if thin else "")}
+    qday = [t for t in qtr if t.get("in") == dd]
+    QK = ["code", "name", "time", "px", "stop", "gap", "yoy", "ret", "hold"]
+    QL = {"gap": "跳空%", "yoy": "營收年增%", "ret": "目前報酬%（扣成本）"}
     add(key="qm_ep", group="波段", name="改良版 EP 跳空（Qullamaggie）", start=(qm or {}).get("start", "2026-12-28"), src="data/strategy/qm_ep_paper.json",
-        backtest=((qm or {}).get("backtest") if isinstance((qm or {}).get("backtest"), str) else None),
+        backtest=qbt if isinstance(qbt, str) else None,
         note=(qm or {}).get("note", "還沒有紀錄檔，12-28 起每天 23:30 記"),
-        latest=None if not day else {"date": dd, "label": f"{dd}", "why": day.get("why", ""), **_pw_table(day.get("rows") or day.get("cands"))},
-        open=_pw_table((qm or {}).get("open") if isinstance((qm or {}).get("open"), list) else None),
-        trades=_pw_table(((qm or {}).get("trades") or [])[::-1][:60]),
+        latest=None if not day else {"date": dd, "label": f"{dd} 盤中進場（收盤後用 1 分 K 重播）", "why": day.get("why", ""), **_pw_table(qday, QK, QL)},
+        open=_pw_table([t for t in qtr if not t.get("done")], QK, QL),
+        trades=_pw_table([t for t in qtr if t.get("done")][::-1][:60], QK, {**QL, "ret": "報酬%（扣成本）"}),
         summary=[[k2, v2] for k2, v2 in ((qm or {}).get("summary") or {}).items() if not isinstance(v2, (dict, list))])
 
     # 5. 處置股下跌・出關前 3 天做多（disprule_paper.py，20:50 記，12-23 起）

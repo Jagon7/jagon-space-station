@@ -62,6 +62,7 @@ function Card({ s, today }: { s: Strat; today: string }) {
       <div className="mt-2 border-t border-[#1a2436]">
         <div className="px-4 pt-2 text-xs font-semibold text-slate-300">最新名單{s.latest?.label ? `：${s.latest.label}` : ""}</div>
         {s.latest ? (s.latest.rows.length ? <>
+          {s.latest.why ? <div className="px-4 pt-1 text-[11px] text-[#8b97ab]">{s.latest.why}</div> : null}
           <T t={L!} empty="" />
           {s.latest.rows.length > 10 ? <button onClick={() => setAllL(!allL)} className="px-4 pt-1 text-xs text-[#93b4ff] hover:underline">{allL ? "只看前 10 檔" : `看全部 ${s.latest.rows.length} 檔`}</button> : null}
         </> : <div className="px-4 py-2 text-xs text-[#7c8aa0]">0 檔{s.latest.why ? `：${s.latest.why}` : ""}</div>)
