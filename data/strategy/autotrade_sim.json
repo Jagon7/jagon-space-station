@@ -1,0 +1,246 @@
+{
+"note": "永豐模擬環境的當沖自動下單紀錄，不是真的成交；ret＝扣成本 %；slipTicks＝進場比訊號當下成交價差幾檔（正的＝比較差）；張數與金額不公開",
+"days": [
+{
+"date": "2026-12-29",
+"rows": [
+{
+"strat": "blackbody",
+"code": "2466",
+"name": "冠西電",
+"stop": 417.5,
+"entry": 390.5,
+"why": "13:20 回補",
+"slipTicks": -6.0,
+"exit": 408.5,
+"ret": -4.84
+},
+{
+"strat": "blackbody",
+"code": "3406",
+"name": "玉晶光",
+"stop": 711,
+"entry": 687.0,
+"why": "停損",
+"slipTicks": -2.0,
+"exit": 711.0,
+"ret": -3.72
+},
+{
+"strat": "blackbody",
+"code": "3026",
+"name": "禾伸堂",
+"stop": 334.5,
+"entry": 320.0,
+"why": "停損",
+"slipTicks": -1.0,
+"exit": 333.167,
+"ret": -4.34
+},
+{
+"strat": "blackbody",
+"code": "3081",
+"name": "聯亞",
+"stop": 1415,
+"skip": "一張就超過單檔上限"
+},
+{
+"strat": "blackbody",
+"code": "8046",
+"name": "南電",
+"stop": 487.5,
+"entry": 479.5,
+"why": "停損",
+"slipTicks": 1.0,
+"exit": 480.0,
+"ret": -0.33
+},
+{
+"strat": "blackbody",
+"code": "6173",
+"name": "信昌電",
+"stop": 137.0,
+"entry": 129.643,
+"why": "停損",
+"slipTicks": -0.29,
+"exit": 138.5,
+"ret": -7.06
+},
+{
+"strat": "blackbody",
+"code": "6510",
+"name": "精測",
+"stop": 1800,
+"skip": "一張就超過單檔上限"
+},
+{
+"strat": "blackbody",
+"code": "3167",
+"name": "大量",
+"stop": 502,
+"skip": "掛 3 次都沒成交，不追"
+},
+{
+"strat": "blackbody",
+"code": "2368",
+"name": "金像電",
+"stop": 648,
+"entry": 629.0,
+"why": "停損",
+"slipTicks": -5.0,
+"exit": 649.0,
+"ret": -3.41
+},
+{
+"strat": "blackbody",
+"code": "3701",
+"name": "大眾控",
+"stop": 49.8,
+"entry": 47.102,
+"why": "13:20 回補",
+"slipTicks": -4.05,
+"exit": 48.705,
+"ret": -3.63
+},
+{
+"strat": "exhaust",
+"code": "2374",
+"name": "佳能",
+"stop": 68.5,
+"entry": 65.02,
+"why": "13:20 回補",
+"slipTicks": -3.2,
+"exit": 63.7,
+"ret": 1.8
+},
+{
+"strat": "gWeak",
+"code": "2464",
+"name": "盟立",
+"stop": 207.0,
+"entry": 191.5,
+"why": "13:20 回補",
+"slipTicks": 0.0,
+"exit": 200.5,
+"ret": -4.93
+},
+{
+"strat": "gWeak",
+"code": "3008",
+"name": "大立光",
+"stop": 4360,
+"skip": "一張就超過單檔上限"
+},
+{
+"strat": "gWeak",
+"code": "2059",
+"name": "川湖",
+"stop": 6310,
+"skip": "一張就超過單檔上限"
+},
+{
+"strat": "gWeak",
+"code": "4540",
+"name": "全球傳動",
+"stop": 77.2,
+"skip": "進場前已碰停損價"
+},
+{
+"strat": "gWeak",
+"code": "2374",
+"name": "佳能",
+"stop": 68.5,
+"entry": 64.307,
+"why": "13:20 回補",
+"slipTicks": -1.07,
+"exit": 63.7,
+"ret": 0.71
+},
+{
+"strat": "gWeak",
+"code": "1597",
+"name": "直得",
+"stop": 141.5,
+"entry": 134.857,
+"why": "13:20 回補",
+"slipTicks": -1.71,
+"exit": 133.5,
+"ret": 0.78
+},
+{
+"strat": "gWeak",
+"code": "3019",
+"name": "亞光",
+"stop": 135.5,
+"entry": 127.0,
+"why": "13:20 回補",
+"slipTicks": 0.0,
+"exit": 127.0,
+"ret": -0.23
+},
+{
+"strat": "gWeak",
+"code": "4510",
+"name": "高鋒",
+"stop": 45.3,
+"entry": 43.215,
+"why": "13:20 回補",
+"slipTicks": -5.3,
+"exit": 41.289,
+"ret": 4.23
+},
+{
+"strat": "gWeak",
+"code": "3090",
+"name": "日電貿",
+"stop": 129.5,
+"entry": 124.5,
+"why": "13:20 回補",
+"slipTicks": 1.0,
+"exit": 123.0,
+"ret": 0.98
+},
+{
+"strat": "exhaust",
+"code": "1597",
+"name": "直得",
+"stop": 141.5,
+"entry": 134.857,
+"why": "13:20 回補",
+"slipTicks": -1.71,
+"exit": 133.5,
+"ret": 0.78
+},
+{
+"strat": "exhaust",
+"code": "2316",
+"name": "楠梓電",
+"stop": 169.0,
+"entry": 161.0,
+"why": "13:20 回補",
+"slipTicks": 0.0,
+"exit": 155.833,
+"ret": 2.98
+},
+{
+"strat": "exhaust",
+"code": "6215",
+"name": "和椿",
+"stop": 92.8,
+"entry": 88.557,
+"why": "13:20 回補",
+"slipTicks": 0.43,
+"exit": 90.143,
+"ret": -2.02
+},
+{
+"strat": "exhaust",
+"code": "4540",
+"name": "全球傳動",
+"stop": 77.2,
+"skip": "進場前已碰停損價"
+}
+]
+}
+]
+}
