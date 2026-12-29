@@ -116,6 +116,7 @@ export default function ThemeIgniteDashboard() {
     { key: "ab50", label: "站上 MA50", align: "right", sort: (r) => r.ab50, render: (r) => num(`${r.ab50}%`, r.ab50 >= 80 ? "text-[#f59e0b]" : "text-slate-300") },
     { key: "top", label: "分數最高", render: (r) => <span className="whitespace-nowrap text-xs text-slate-300">{r.members.filter((m) => m.valYi >= 0.3).slice(0, 3).map((m) => m.name).join("、")}</span> },
   ];
+  const today = data.today.filter((x) => x.strong), nWeak = data.today.length - today.length;   // 沒過量能／站上 50 日線條件的不推、不列
   const strongRecent = data.recent.filter((r) => r.strong);
   const cols: Column<Ev>[] = [
     { key: "date", label: "點火日", sort: (r) => r.date, render: (r) => num(md(r.date)) },
@@ -130,17 +131,18 @@ export default function ThemeIgniteDashboard() {
   return (
     <div>
       <KpiRow>
-        <Kpi label={`今天點火（${md(data.asof)} 收盤）`} value={data.today.length} unit="個族群" sub={`⭐ 較強 ${data.today.filter((x) => x.strong).length} 個`} color={data.today.length ? "text-[#ea580c]" : "text-white"} />
+        <Kpi label={`今天點火（${md(data.asof)} 收盤）`} value={today.length} unit="個族群" sub={nWeak ? `另有 ${nWeak} 個不符合條件，已排除` : undefined} color={today.length ? "text-[#ea580c]" : "text-white"} />
         <Kpi label="接近點火（相對新高 3% 內）" value={data.near.length} unit="個族群" />
         <Kpi label="近 120 個交易日點火" value={data.recent.length} unit="次" sub={`⭐ ${strongRecent.length} 次`} />
         <Kpi label="點火後 120 日超額（回測 2023+）" value={pct(bt.ignite120[2])} sub={`一般族群 ${pct(bt.base120[2])}；⭐ 一年內翻倍 ${bt.dblVol[2]}%（一般 ${bt.dblBase[2]}%）`} color="text-[#f05252]" />
       </KpiRow>
 
       <h2 className="mb-3 text-base font-semibold text-white">今天點火</h2>
-      {data.today.length ? (
-        <div className="mb-8 grid gap-3 lg:grid-cols-2">{data.today.map((e) => <Card key={e.group} e={e} onOpen={open} />)}</div>
+      {nWeak > 0 && <p className="mb-2 text-xs text-[#7c8aa0]">另有 {nWeak} 個族群創新高，但量沒放大 1.5 倍、也不到 8 成成員站上 50 日線，已排除。</p>}
+      {today.length ? (
+        <div className="mb-8 grid gap-3 lg:grid-cols-2">{today.map((e) => <Card key={e.group} e={e} onOpen={open} />)}</div>
       ) : (
-        <p className="mb-8 text-sm text-[#8b97ab]">{md(data.asof)} 沒有族群第一次創一年相對新高。</p>
+        <p className="mb-8 text-sm text-[#8b97ab]">{md(data.asof)} 沒有族群符合點火條件。</p>
       )}
 
       <h2 className="mb-3 text-base font-semibold text-white">接近點火（觀察）</h2>

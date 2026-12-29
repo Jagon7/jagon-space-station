@@ -18,14 +18,16 @@ from build_strategy import TPE, _load, next_trading_day
 
 MIN_YIELD, MIN_VAL, HOLD, AHEAD = 4.0, 5e7, 4, 14
 HQ_MIN = 2.0  # 總公司分點近 30 天淨買超占成交比重（%）
+WEAK_MKT = -1.0  # 除息前一天加權漲跌 ≤ 這個值（%）就不做
 
 
 def build(data_dir: Path, public_dir: Path):
     ev = (_load(data_dir / "fund" / "events.json", {}) or {}).get("exdiv", [])
-    days = []
+    days, mkt = [], {}   # mkt＝{日期: 加權漲跌 %}
     for f in sorted((data_dir / "daily").glob("20*.json"))[-60:]:
         doc = _load(f, {})
         if doc.get("q"):
+            mkt[doc.get("date", f.stem)] = (doc.get("ix") or [None, None])[1]
             days.append((doc.get("date", f.stem), doc["q"]))
     if not days:
         return
@@ -92,6 +94,19 @@ def build(data_dir: Path, public_dir: Path):
         for _ in range(HOLD - 1):
             d = next_trading_day(d, holidays)
         a["exit"] = d
+    # 因子分數低於門檻的（推播、網頁名單都不列）：明天除息的、持有中的；兩週內其他的要到前一天才算得準，先不判斷
+    # 除息前一天加權跌 ≥ 1% 也不做（2026-12-13 使用者同意，夏普 1.85 → 2.22；2026-12-29 才發現推播程式漏了這條）
+    ctx: dict = {}
+    for x in [u for u in upcoming if u["ok"] and u["tomorrow"]] + active:
+        try:
+            import strat_score as SS
+            if x["date"] not in ctx:
+                ctx[x["date"]] = SS.Ctx(x["date"])
+            b = max((d for d in dates if d < x["date"]), default=None)
+            x["weakMkt"] = mkt.get(b) is not None and mkt[b] <= WEAK_MKT
+            x["low"] = x["weakMkt"] or (SS.score("exdiv", x["code"], ctx[x["date"]]) or {}).get("status") == "no"
+        except Exception as e:  # noqa: BLE001
+            print(f"除權息黑K {x['code']} 評分失敗，不排除：{e}")
     upcoming.sort(key=lambda x: (x["date"], -(x["y"] or 0)))
     done.sort(key=lambda x: x["date"], reverse=True)
     bt = _load(data_dir / "strategy" / "exdiv_bt.json", {}) or {}
