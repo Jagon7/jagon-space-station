@@ -18,12 +18,42 @@
    "missing": [],
    "thin": [],
    "why": "隔夜溢價不夠，不進場（只記對照）"
+  },
+  "2026-12-29": {
+   "recordedAt": "2026-12-29T21:21+08:00",
+   "premium": 0.247,
+   "gate": false,
+   "touched": 79,
+   "n": 1,
+   "missing": [],
+   "thin": [],
+   "why": "隔夜溢價不夠，不進場（只記對照）"
   }
  },
- "trades": [],
+ "trades": [
+  {
+   "code": "6902",
+   "name": "GOGOLOOK",
+   "in": "2026-12-29",
+   "min": 189,
+   "time": "12:09",
+   "px": 159.5,
+   "close": 161.0,
+   "opens": 1,
+   "relock": true,
+   "lockMin": 43,
+   "barWan": 95.7,
+   "val20Yi": 1.01,
+   "marginDays": 1.79,
+   "luPrev": true,
+   "seq": 1,
+   "gate": false,
+   "gateAge": 0
+  }
+ ],
  "over": [],
  "summary": {
-  "asof": "2026-12-28",
+  "asof": "2026-12-29",
   "target": 60,
   "closed": 0,
   "avg": null,
@@ -35,5 +65,5 @@
   },
   "note": "有開關的已出場 0 筆；滿 60 筆轉回研究評估（回測每筆 +0.71%、勝率 59%）"
  },
- "updatedAt": "2026-12-28T21:20+08:00"
+ "updatedAt": "2026-12-29T21:21+08:00"
 }
