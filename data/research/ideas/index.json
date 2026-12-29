@@ -1,6 +1,65 @@
 {
- "updatedAt": "2026-12-28T02:43+08:00",
+ "updatedAt": "2026-12-30T02:38+08:00",
  "days": [
+  {
+   "date": "2026-12-30",
+   "items": [
+    {
+     "kind": "現象掃描",
+     "idea": "融資擠滿（mcrowd_full，融資占股本第一次 ≥ 15%）",
+     "verdict": "沒有現象",
+     "summary": "「擠滿後續弱」不成立；只過 1 格、樣本外縮到 −0.18%；樣本外 10 天 +3.80% 但樣本內 +0.90%（t 1.1）沒過門檻，只當線索",
+     "doc": "docs/research/ideas/20261230.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "融資退潮（mcrowd_empty，融資從最高點少一半）",
+     "verdict": "沒有現象（樣本少）",
+     "summary": "0 格通過；樣本內只有 41 筆，10 天 +2.43%（t 1.1）／樣本外 −0.18%",
+     "doc": "docs/research/ideas/20261230.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "投信擠滿（tcrowd_full，60 天買超第一次 ≥ 股本 5%）",
+     "verdict": "有現象，但做不到",
+     "summary": "隔天多跳高 +0.51%／樣本外 +0.27%，但投信買賣超收盤後才公布、買不到；隔天開盤才跟著買沒有超額",
+     "doc": "docs/research/ideas/20261230.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "投信撤退（tcrowd_exit，買滿後 5 天賣超 ≥ 股本 0.5%）",
+     "verdict": "有現象，但做不到或不穩",
+     "summary": "「撤退後續弱」不成立（20 天 +0.74%／樣本外 −0.05%）；過 4 格，2 格是隔天跳空來不及，2 格盤中的樣本外變號或只剩 −0.17%",
+     "doc": "docs/research/ideas/20261230.md"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-29",
+   "items": [
+    {
+     "kind": "現象掃描＋波段",
+     "idea": "外資急賣（foreign_dump，賣超 ≥ 量 20%、跌 ≥ 3%）→ sw_fdumptrust 投信同一天買超、抱 20 天做多",
+     "verdict": "小量試行（7／2）但不建議做",
+     "summary": "「整體大賣日會彈、單獨倒一檔續弱」不成立；投信有買的 20 天超額 +1.52%／樣本外 +0.41%，不夠付成本；夏普 0.62、每筆 +1.45%、回撤 −37.6%，年化 +12.3% 和加權指數一樣，只是大盤 beta",
+     "doc": "docs/research/ideas/20261229.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "投信急賣（trust_dump，賣超 ≥ 量 10%、跌 ≥ 3%）",
+     "verdict": "沒有現象",
+     "summary": "只過 1 格≈運氣，3～20 天超額都不顯著",
+     "doc": "docs/research/ideas/20261229.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "外資急買（foreign_grab，對照：買超 ≥ 量 20%、漲 ≥ 3%）",
+     "verdict": "有現象（放空方向，1 格），未做成策略",
+     "summary": "通過 5 格、4 格樣本外消失；剩下 ≥ 10 億 × 20 天跌，隔天開→收 −0.54%／樣本外 −0.39%，扣成本後太薄",
+     "doc": "docs/research/ideas/20261229.md"
+    }
+   ]
+  },
   {
    "date": "2026-12-28",
    "items": [
@@ -382,6 +441,16 @@
    "doc": "docs/research/phenomena/disp_release.md"
   },
   {
+   "event": "foreign_dump",
+   "title": "現象掃描：外資急賣：外資賣超 ≥ 成交量 20%、個股當天跌 ≥ 3%（foreign_dump）",
+   "doc": "docs/research/phenomena/foreign_dump.md"
+  },
+  {
+   "event": "foreign_grab",
+   "title": "現象掃描：外資急買（對照）：外資買超 ≥ 成交量 20%、個股當天漲 ≥ 3%（foreign_grab）",
+   "doc": "docs/research/phenomena/foreign_grab.md"
+  },
+  {
    "event": "gap_down_rebound",
    "title": "現象掃描：開低 ≤ −3% 但收紅（開低走高）（gap_down_rebound）",
    "doc": "docs/research/phenomena/gap_down_rebound.md"
@@ -435,6 +504,16 @@
    "event": "margin_redeem",
    "title": "現象掃描：融資大額現金償還：當天現償 ≥ 300 張、≥ 前一天融資餘額的 5%（margin_redeem）",
    "doc": "docs/research/phenomena/margin_redeem.md"
+  },
+  {
+   "event": "mcrowd_empty",
+   "title": "現象掃描：融資退潮：融資占股本 120 天內曾 ≥ 15%，今天第一次降到最高點的一半以下（mcrowd_empty）",
+   "doc": "docs/research/phenomena/mcrowd_empty.md"
+  },
+  {
+   "event": "mcrowd_full",
+   "title": "現象掃描：融資擠滿：融資餘額占發行股數第一次 ≥ 15%（前 60 天都沒到）（mcrowd_full）",
+   "doc": "docs/research/phenomena/mcrowd_full.md"
   },
   {
    "event": "mgate_halt",
@@ -515,6 +594,21 @@
    "event": "stockdiv_ex",
    "title": "現象掃描：無償配股除權日（對照）：純除權、配股率 ≥ 5%、沒有現增（stockdiv_ex）",
    "doc": "docs/research/phenomena/stockdiv_ex.md"
+  },
+  {
+   "event": "tcrowd_exit",
+   "title": "現象掃描：投信撤退：近 40 天內曾買到股本 5% 以上，第一次出現 5 天合計賣超 ≥ 股本 0.5%（tcrowd_exit）",
+   "doc": "docs/research/phenomena/tcrowd_exit.md"
+  },
+  {
+   "event": "tcrowd_full",
+   "title": "現象掃描：投信擠滿：投信近 60 天合計買超第一次 ≥ 股本 5%（前 60 天都沒到）（tcrowd_full）",
+   "doc": "docs/research/phenomena/tcrowd_full.md"
+  },
+  {
+   "event": "trust_dump",
+   "title": "現象掃描：投信急賣：投信賣超 ≥ 成交量 10%、個股當天跌 ≥ 3%（trust_dump）",
+   "doc": "docs/research/phenomena/trust_dump.md"
   }
  ]
 }
