@@ -1,0 +1,58 @@
+name: Deploy Live Positions
+
+# 把 workers/live（自動下單即時部位的後端）部署到 Cloudflare，並接到網站的 /api/autotrade。
+# 密碼放 secrets.AUTOTRADE_PAGE_KEY（至少 16 個字，使用者自己設）；換密碼：改 secret 後手動跑一次這支。
+on:
+  push:
+    branches: [main]
+    paths: ['workers/live/**', '.github/workflows/deploy-live.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Deploy worker
+        working-directory: workers/live
+        run: npx --yes wrangler@3.114.0 deploy
+      - name: Set AUTOTRADE_PAGE_KEY
+        working-directory: workers/live
+        env:
+          AUTOTRADE_PAGE_KEY: ${{ secrets.AUTOTRADE_PAGE_KEY }}
+        run: |
+          if [ -z "$AUTOTRADE_PAGE_KEY" ]; then echo "::warning::還沒設定 AUTOTRADE_PAGE_KEY，頁面會顯示還沒設定密碼"; exit 0; fi
+          printf '%s' "$AUTOTRADE_PAGE_KEY" | npx --yes wrangler@3.114.0 secret put AUTOTRADE_PAGE_KEY
+      - name: Bind to the Pages project
+        env:
+          CF_PROJECT: ${{ secrets.CF_PAGES_PROJECT || vars.CF_PAGES_PROJECT || 'jagon-space-station' }}
+        # 只加 LIVE 這個服務綁定，其他設定不動；回應裡有網址，不印出來。下一次網站部署後生效
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          u = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/{os.environ['CF_PROJECT']}"
+          def call(method, body=None):
+              r = urllib.request.Request(u, method=method, data=body and json.dumps(body).encode(),
+                                         headers={"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "Content-Type": "application/json"})
+              try:
+                  return json.load(urllib.request.urlopen(r, timeout=30))["result"]
+              except urllib.error.HTTPError as e:
+                  raise SystemExit(f"Cloudflare API {method} 失敗：HTTP {e.code}")
+          get = lambda: (call("GET")["deployment_configs"]["production"].get("services") or {})
+          s = get()
+          if s.get("LIVE", {}).get("service") != "jss-live":
+              call("PATCH", {"deployment_configs": {"production": {"services": {**s, "LIVE": {"service": "jss-live", "environment": "production"}}}}})
+              s = get()
+          assert s["LIVE"]["service"] == "jss-live"
+          print("已接上 LIVE → jss-live")
+          PY

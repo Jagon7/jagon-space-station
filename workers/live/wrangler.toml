@@ -1,0 +1,12 @@
+name = "jss-live"
+main = "index.js"
+compatibility_date = "2024-09-23"
+workers_dev = false   # 不開對外網址，只能經由網站的 /api/autotrade 進來
+
+[[durable_objects.bindings]]
+name = "BOX"
+class_name = "Box"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Box"]

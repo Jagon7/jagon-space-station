@@ -14,7 +14,7 @@
   進場 限價賣在買一（現股先賣），20 秒沒成交就刪單改價，最多 3 次；停損 昨收 +7.5% → 限價買在漲停價（等於市價，鎖漲停就排隊）
   13:20 起全部回補（實測 13:20 補夏普 2.49、收盤補 2.37），留 10 分鐘處理沒補到的
 部位完全由券商回報推算（委託的自訂欄位＝策略字母＋代號＋E 進場／X 回補）→ 程式重開不會重複送單；送單結果不明時先對帳、不盲目重送
-紀錄：data/strategy/autotrade_sim.json（只有價格、報酬、滑價檔數，不寫張數和金額）；異常與收盤總結發 Telegram
+紀錄：data/strategy/autotrade_sim.json（只有價格、報酬、滑價檔數，不寫張數和金額）；委託、成交、退單、停損、異常、收盤總結發 Telegram，即時部位送到網頁 /autotrade（autotrade_feed.py）
 用法：python scripts/autotrade_sim.py run｜check（只驗證登入和設定，不下單）｜watch（flow-live 08:40 啟動時檢查今天的 run 有沒有在跑，沒有就發 Telegram）
 """
 from __future__ import annotations
@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autotrade_feed  # noqa: E402
 from bt import costs  # noqa: E402
 from build_strategy import tick  # noqa: E402
 
@@ -167,6 +168,7 @@ class Engine:
         self.b, self.name_cap, self.day_cap, self.signals, self.alert, self.halt = broker, name_cap, day_cap, signals, alert, halt
         self.pos: dict[str, dict] = {}      # 策略字母＋代號 → 狀態
         self.o: list[dict] = []
+        self.q: dict[str, dict] = {}        # 最近一輪的快照（給即時部位用）
         self.alerted: set = set()
         self.synced: datetime | None = None
         self.q_ok: dict[str, datetime] = {}      # 代號 → 最後一次拿到快照
@@ -206,7 +208,7 @@ class Engine:
             p["unknown"] = (side, n0, amt, now)
             self.once((key, "unk", now), f"{p['name']}{key[1:]} 送單結果不明（{e}），先對帳、不重送")
         except Exception as e:  # noqa: BLE001  券商明確退單
-            p["err"] = p.get("err", 0) + 1
+            p["err"], p["errType"] = p.get("err", 0) + 1, type(e).__name__
             if side == "E":
                 p["skip"] = f"委託失敗（{type(e).__name__}）"
             else:
@@ -262,6 +264,7 @@ class Engine:
         except Exception as e:  # noqa: BLE001
             log(f"快照失敗 {type(e).__name__}")
             q = {}
+        self.q.update(q)
         self._quote_alert(now, live, q)
         order = list(STRATS)
         for key in sorted(self.pos, key=lambda k: order.index(BY_LETTER[k[0]])):
@@ -494,6 +497,13 @@ def watch(today):
         telegram(f"⚠️ 今天的模擬下單{why}，三個策略可能都不會送單")
 
 
+def tell(feed, now, eng):
+    try:
+        feed.update(now, eng)
+    except Exception as e:  # noqa: BLE001  通知出錯不能影響下單和停損
+        eng.once(("feed", type(e).__name__, now.hour), f"即時通知出錯（{type(e).__name__}），委託和停損照常執行")
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd not in ("run", "check", "watch"):
@@ -522,18 +532,21 @@ def main():
         return
     if mb is not None and mb < 100:
         telegram(f"行情流量只剩 {mb:.0f} MB，盤中快照可能會斷")
-    eng = Engine(b, n, d, make_signals(today, b, telegram), telegram, halt=os.environ.get("AUTOTRADE_HALT", "") == "1")
+    feed = autotrade_feed.from_env({k: STRATS[v][1] for k, v in BY_LETTER.items()}, COST, log).start()   # 通知在背景送，不擋停損
+    eng = Engine(b, n, d, make_signals(today, b, feed.say), feed.say, halt=os.environ.get("AUTOTRADE_HALT", "") == "1")
     while (now := datetime.now(TPE)).hour * 60 + now.minute < END_AT[0] * 60 + END_AT[1]:
         if (now.hour, now.minute) >= (8, 50):
             try:
                 eng.step(now)
             except Exception as e:  # noqa: BLE001  一輪出錯不能讓停損停掉
                 eng.once(("step", type(e).__name__, now.hour), f"程式這一輪出錯（{type(e).__name__}），下一輪繼續")
+        tell(feed, now, eng)
         time.sleep(3)
     try:
         eng.o = b.orders()
     except Exception as e:  # noqa: BLE001
         log(f"收盤對帳失敗 {type(e).__name__}，用最後一次回報")
+    tell(feed, datetime.now(TPE), eng)
     log("收盤剩餘行情流量 MB", b.left_mb())
     rep = eng.report(today)
     try:
@@ -542,7 +555,9 @@ def main():
         doc = {"note": "永豐模擬環境的當沖自動下單紀錄，不是真的成交；ret＝扣成本 %；slipTicks＝進場比訊號當下成交價差幾檔（正的＝比較差）；張數與金額不公開", "days": []}
     doc["days"] = [x for x in doc["days"] if x["date"] != today] + [rep]
     OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding="utf-8")
-    telegram(summary(rep))
+    feed.flush()
+    feed.say(summary(rep))
+    feed.close()
     log("完成", len(rep["rows"]), "檔")
 
 
