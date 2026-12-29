@@ -11,7 +11,7 @@ from test_autotrade_sim import Fake
 class T(unittest.TestCase):
     def setUp(self):
         self.b, self.sig, self.tg, self.st, self.ok = Fake(), [], [], [], True
-        self.e = A.Engine(self.b, 1e6, 2e7, lambda now: self.sig)
+        self.e = A.Engine(self.b, 2e6, 2e7, lambda now: self.sig)
         self.f = F.Feed({k: A.STRATS[v][1] for k, v in A.BY_LETTER.items()}, A.COST, send=self._send, post=self.st.append, log=lambda *a: None)
 
     def _send(self, t):
@@ -33,6 +33,7 @@ class T(unittest.TestCase):
             self.sig.append(("blackbody", c, {"name": "測", "stop": px * 1.075}))
 
     def test_merge_and_nothing_missing(self):
+        self.e.strat_cap = 1e7
         self.go((9, 0))
         self.add(*[str(1000 + i) for i in range(10)])
         self.go((9, 5), 8)
@@ -124,7 +125,7 @@ class T(unittest.TestCase):
         self.go((9, 5), 6)
         self.tg.clear()
         self.sig.clear()
-        self.e = A.Engine(self.b, 1e6, 2e7, lambda now: [])
+        self.e = A.Engine(self.b, 2e6, 2e7, lambda now: [])
         f = F.Feed(self.f.names, A.COST, send=self._send, post=self.st.append)
         self.go((9, 30), 6, f)
         self.assertEqual(len(self.tg), 1)

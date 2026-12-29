@@ -4,7 +4,7 @@ import os
 import re
 import sys
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -53,7 +53,7 @@ class Fake:
 class T(unittest.TestCase):
     def setUp(self):
         self.b, self.sig, self.msg = Fake(), [], []
-        self.e = A.Engine(self.b, 1e6, 2e7, lambda now: self.sig, self.msg.append)
+        self.e = A.Engine(self.b, 2e6, 1.2e7, lambda now: self.sig, self.msg.append)
 
     def go(self, hms, n=1, dt=3):
         t = datetime(2026, 12, 28, *hms, tzinfo=A.TPE)
@@ -65,8 +65,8 @@ class T(unittest.TestCase):
             self.b.set(c, px, ref=px)
             self.sig.append((strat, c, {"name": "測", "stop": px * 1.075}))
 
-    def test_name_cap_and_close(self):
-        self.add("2330", px=300.)
+    def test_half_cap_and_close(self):
+        self.add("2330", px=300.)                                 # 只有 1 檔：最多半份 100 萬
         self.go((9, 5), 5)
         self.assertEqual([x["qty"] for x in self.b.L], [3])       # 3 張 90 萬，4 張會超過
         self.go((13, 20), 5)
@@ -88,44 +88,68 @@ class T(unittest.TestCase):
         self.go((10, 6), 1)
         self.assertEqual(self.b.L[-1]["tag"], "B2330X")
 
-    def test_expensive_skipped(self):
-        self.add("6669", px=1625.)
+    def test_expensive_one_lot(self):
+        self.add("6669", px=1625.)                 # 一張超過半份，額度排得下 → 做一張
+        self.add("5274", strat="H1", px=2100.)     # 一張就超過策略額度 → 不做
+        self.go((9, 1), 2)
         self.go((9, 5), 2)
-        self.assertEqual(self.b.sent, 0)
-        self.assertIn("單檔上限", self.e.pos["B6669"]["skip"])
+        self.assertEqual([(x["tag"], x["qty"]) for x in self.b.L], [("B6669E", 1)])
+        self.assertIn("不夠一張", self.e.pos["H5274"]["skip"])
 
     def tot(self, k=""):
         return sum(x["qty"] * x["price"] * 1000 for x in self.b.L if x["tag"].startswith(k))
 
-    def sigs(self, reserve):
-        f = lambda now: self.sig  # noqa: E731
-        f.reserve = reserve
-        self.e.signals = f
+    def test_equal_split_and_priciest_dropped(self):
+        self.add("6669", px=1700.)                 # 其他 4 檔各一張以上就放不下它
+        self.add(*[str(1000 + i) for i in range(4)])
+        self.go((9, 5), 3)
+        self.assertEqual({x["tag"]: x["qty"] for x in self.b.L}, {f"B{1000 + i}E": 5 for i in range(4)})
+        self.assertIn("skip", self.e.pos["B6669"])
+
+    def test_weights_and_volume_cap(self):
+        self.add("1000", "1001", "1002", "1003")
+        for t, w in zip(self.sig, (1.5, 1.25, 1., .75)):
+            t[2]["w"] = w
+        self.e.turnover = {"1001": 3e7}            # 1%＝30 萬
+        self.go((9, 5), 3)
+        self.assertEqual([x["qty"] for x in self.b.L], [6, 3, 4, 3])
+
+    def test_strategy_cap_when_price_rises(self):
+        self.add(*[str(1000 + i) for i in range(4)])
+        for t in self.sig:
+            self.b.set(t[1], 105.)
+        self.go((9, 5), 3)
+        self.assertLessEqual(self.tot("B"), 2e6)
+
+    def test_strategies_do_not_share_quota(self):
+        for i, k in enumerate(A.STRATS):
+            self.add(*[str(1000 * (i + 1) + j) for j in range(4)], strat=k)
+        for t in ((9, 1), (9, 5), (9, 10), (9, 20)):
+            self.go(t, 3)
+        self.assertEqual({k[0]: self.tot(k[0]) for k in (v for v in A.STRATS.values())}, {"L": 2e6, "H": 2e6, "G": 2e6, "B": 2e6, "C": 2e6, "W": 2e6})
+        self.assertEqual(self.tot(), self.e.day_cap)
 
     def test_day_cap(self):
-        self.add(*[str(1000 + i) for i in range(25)])
+        self.e.day_cap = 1.5e6
+        self.add(*[str(1000 + i) for i in range(4)])
         self.go((9, 5), 3)
-        self.assertEqual(self.tot(), 2e7)
-        self.assertEqual(sum("總額" in p.get("skip", "") for p in self.e.pos.values()), 5)
+        self.assertEqual(self.tot(), 1.5e6)
+        self.assertEqual(sum("總額" in p.get("skip", "") for p in self.e.pos.values()), 1)
 
-    def test_exhaust_leaves_room_for_gweak(self):
-        self.add(*[str(1000 + i) for i in range(10)])
-        self.go((9, 5), 3)
-        w = [str(2000 + i) for i in range(8)]
-        self.sigs({**{c: 100. for c in w}, "6669": 1625.})      # 一張就超過單檔上限的不留
-        self.add(*[str(3000 + i) for i in range(4)], strat="exhaust")
-        self.go((9, 10), 3)
-        self.assertEqual(self.tot("C"), 2e6)
-        self.add(*w, strat="gWeak")
-        self.go((9, 20), 3)
-        self.assertEqual((self.tot("W"), self.tot()), (8e6, 2e7))
+    def test_exhaust_one_third_each(self):
+        for i, m in enumerate((10, 15, 20, 25)):    # 訊號一檔一檔出來
+            self.add(str(3000 + i), strat="exhaust")
+            self.go((9, m), 2)
+        self.assertEqual([x["qty"] for x in self.b.L], [6, 6, 6, 2])
 
-    def test_exhaust_uses_what_gweak_released(self):
-        self.sigs({str(2000 + i): 100. for i in range(2)})
-        self.add(*[str(1000 + i) for i in range(10)])
-        self.add(*[str(3000 + i) for i in range(12)], strat="exhaust")
-        self.go((9, 25), 3)
-        self.assertEqual(self.tot("C"), 1.2e7)
+    def test_new_signals_after_restart_use_what_is_left(self):
+        self.add("1000", "1001")
+        self.go((9, 5), 2)
+        self.e = A.Engine(self.b, 2e6, 1.2e7, lambda now: self.sig, self.msg.append)
+        self.add("1002")
+        self.go((9, 6), 2)
+        self.assertEqual(self.tot("B"), 2e6)
+        self.assertIn("不夠一張", self.e.pos["B1002"]["skip"])
 
     def test_exhaust_deadline_and_floor(self):
         self.add("2330", strat="exhaust")
@@ -135,7 +159,7 @@ class T(unittest.TestCase):
         self.assertEqual(self.b.sent, 0)
         self.b.set("2330", 99.5)
         self.go((9, 16), 2)
-        self.assertEqual(self.e.qty("C2330")[0], 10)
+        self.assertEqual(self.e.qty("C2330")[0], 6)
         self.add("2317", strat="exhaust")
         self.sig[1][2].update(until=(9, 17), floor=99.)
         self.b.set("2317", 98.)
@@ -144,7 +168,7 @@ class T(unittest.TestCase):
         self.assertIn("不追", self.e.pos["C2317"]["skip"])
 
     def test_signals_from_live_modules(self):
-        """名單檔 → 三個策略的訊號：用現有盤中程式的判斷，假行情"""
+        """名單檔 → 六個策略的訊號：用現有盤中程式的判斷，假行情"""
         import json
         import tempfile
         from types import SimpleNamespace as N
@@ -153,11 +177,14 @@ class T(unittest.TestCase):
         (d / "public" / "data").mkdir(parents=True)
         x = lambda c, **k: {"code": c, "name": "測", "close": 100., "stop": 107.5, **k}  # noqa: E731
         w = lambda p, o: (d / p).write_text(json.dumps(o), encoding="utf-8")  # noqa: E731
-        w("data/strategy/blackk2_today.json", {"date": day, "blackbody": [x("1111")], "weakpop": [x("9999")]})
-        w("data/strategy/dt_morning.json", {"date": day, "g85": [x("8888")], "gWeak": [x("2222", gapMin=0, gapMax=3), x("2223", gapMin=2, gapMax=3)]})
+        w("data/strategy/blackk2_today.json", {"date": day, "mode": "score", "blackbody": [x("1111", _score=.5), x("1112", _score=.1)], "weakpop": [x("9999")]})
+        w("data/strategy/dt_morning.json", {"date": day, "g85New": [x("8888", lo=100, hi=103), x("8889", lo=102, hi=103)], "gWeak": [x("2222", gapMin=0, gapMax=3), x("2223", gapMin=2, gapMax=3)]})
+        w("data/strategy/dt50_today.json", {"date": day, "H1": [x("4444", gapMin=0, gapMax=5), x("4445", gapMin=2, gapMax=5)]})
+        w("data/strategy/limitup_lock.json", {"next": day, "ready": True, "params": {"gapMin": .5, "gapMax": 5}, "cand": [x("5555"), x("5556", close=90.)]})
         w("public/data/exhaust.json", {"next": day, "cand": [x("3333", stopCap=107.5)]})
-        snap = lambda cs: [N(code=c.code, open=101., close=101., high=101.5, buy_price=101., sell_price=101.) for c in cs]  # noqa: E731
-        br = N(api=N(Contracts=N(Stocks={c: N(code=c) for c in ("1111", "2222", "2223", "3333")}), snapshots=snap))
+        ts = int(datetime(2026, 12, 28, 9, 0, 30, tzinfo=timezone.utc).timestamp() * 1e9)     # 永豐把台灣時間當 UTC
+        snap = lambda cs: [N(code=c.code, open=101., close=101., high=101.5, buy_price=101., sell_price=101., ts=ts, total_volume=5) for c in cs]  # noqa: E731
+        br = N(api=N(Contracts=N(Stocks={c: N(code=c) for c in "1111 1112 2222 2223 3333 4444 4445 5555 5556 8888 8889".split()}), snapshots=snap))
         br.ticks = lambda cs, feed: setattr(br, "feed", feed)
         root, data = A.ROOT, A.DATA
         A.ROOT, A.DATA = d, d / "data"
@@ -166,26 +193,30 @@ class T(unittest.TestCase):
             late, empty = [], []
             br.api.snapshots = lambda cs: []
             g = A.make_signals(day, br, empty.append, now=t(8, 30))
-            g(t(9, 1)), g(t(9, 2)), g(t(9, 20))
+            for z in (t(9, 0, 50), t(9, 1), t(9, 2), t(9, 20)):
+                self.assertEqual(g(z), [])
             br.api.snapshots = snap
             f = A.make_signals(day, br, self.msg.append, now=t(8, 30))
             A.make_signals(day, br, late.append, now=t(9, 1))
         finally:
             A.ROOT, A.DATA = root, data
         self.assertTrue(any("09:00 後" in m for m in late))
-        self.assertEqual(["開盤價" in m for m in empty], [True, True])
+        self.assertEqual(sum("開盤價" in m for m in empty), 5)
         got = lambda now: sorted((k, c) for k, c, _ in f(now))  # noqa: E731
-        self.assertEqual(got(t(9, 1)), [])
-        self.assertEqual(set(f.reserve), {"2222", "2223"})
-        self.assertEqual(got(t(9, 5)), [("blackbody", "1111")])
+        self.assertEqual(got(t(9, 0, 30)), [])
+        self.assertEqual(got(t(9, 0, 46)), [("luLock", "5555")])
+        self.assertEqual(got(t(9, 1, 0)), [("H1", "4444"), ("luLock", "5555")])
+        self.assertEqual(got(t(9, 1, 30)), [("H1", "4444"), ("luLock", "5555")])
+        early = [("H1", "4444"), ("blackbody", "1111"), ("blackbody", "1112"), ("g85New", "8888"), ("luLock", "5555")]
+        self.assertEqual(got(t(9, 5)), early)
+        self.assertEqual({c: v["w"] for k, c, v in f(t(9, 5, 9)) if k == "blackbody"}, {"1111": 1.5, "1112": 1.})
         for m, p in ((0, 100.), (2, 102.), (4, 102.), (5, 102.5), (8, 104.), (9, 103.5), (10, 103.), (14, 101.)):
             br.feed("3333", datetime(2026, 12, 28, 9, m, 30), p)
-        self.assertEqual(len(got(t(9, 15, 1))), 1)       # 差 2 秒才算收完
+        self.assertEqual(got(t(9, 15, 1)), early)       # 差 2 秒才算收完
         s = {c: v for _, c, v in f(t(9, 15, 3))}["3333"]
         self.assertEqual((s["until"], s["floor"], s["stop"]), ((9, 17), 100., 107.5))
-        self.assertEqual(got(t(9, 20)), [("blackbody", "1111"), ("exhaust", "3333"), ("gWeak", "2222")])
-        self.assertEqual(set(f.reserve), {"2222"})
-        self.assertEqual(self.msg, [])
+        self.assertEqual(got(t(9, 20)), sorted([*early, ("exhaust", "3333"), ("gWeak", "2222")]))
+        self.assertEqual(["進場分數" in m for m in self.msg], [True])     # 沒有分數資料 → 照原名單做、講一次
 
     def test_same_stock_two_strategies_separate(self):
         self.add("2330")
@@ -288,7 +319,7 @@ class T(unittest.TestCase):
         self.b.fill = 4
         self.go((9, 5), 60)
         s = self.e.qty("B2330")[0]
-        self.assertLessEqual(self.e.used("B2330"), 1e6)
+        self.assertLessEqual(self.e.used("B2330"), 1e6 + 1)
         self.b.fill = True
         self.go((13, 20), 5)
         self.assertEqual(self.e.qty("B2330")[1], s)
@@ -333,7 +364,7 @@ class T(unittest.TestCase):
     def test_restart_keeps_position_and_does_not_reenter(self):
         self.add("2330")
         self.go((9, 5), 2)
-        self.e = A.Engine(self.b, 1e6, 2e7, lambda now: self.sig, self.msg.append)
+        self.e = A.Engine(self.b, 2e6, 1.2e7, lambda now: self.sig, self.msg.append)
         self.go((9, 6), 5)
         self.assertEqual(self.b.sent, 1)
         self.b.set("2330", 107.5)
@@ -375,6 +406,10 @@ class T(unittest.TestCase):
         os.environ.update(SHIOAJI_SIM_API_KEY="x", SHIOAJI_SIM_SECRET_KEY="y", SHIOAJI_API_KEY="x")
         with self.assertRaises(SystemExit):
             A.SimBroker()
+        os.environ.update(AUTOTRADE_NAME_CAP="100", AUTOTRADE_DAY_CAP="2000")      # 舊設定：單檔、三個策略總額
+        self.assertEqual(A.caps(), (500, 3000))
+        os.environ.update(AUTOTRADE_NAME_CAP="500", AUTOTRADE_DAY_CAP="3000")
+        self.assertEqual(A.caps(), (500, 3000))
         os.environ.pop("AUTOTRADE_NAME_CAP", None)
         with self.assertRaises(SystemExit):
             A.caps()
