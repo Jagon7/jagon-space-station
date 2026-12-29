@@ -547,7 +547,7 @@ def daily(today):
         bad.append(f"網頁（{type(e).__name__}）")
     if os.environ.get("TELEGRAM_BOT_TOKEN"):
         telegram(Y.text(d))
-        pics = [(f"{c}.png", "", Y.draw(d, c)) for c, x in d["charts"].items() if x["bars"]]
+        pics = [(f"{c}.png", next(r["name"] for r in d["rows"] if r["code"] == c) + c, Y.draw(d, c)) for c, x in d["charts"].items() if x["bars"]]
         if not Y.album(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"], pics, log):
             bad.append("Telegram 圖")
     if bad:

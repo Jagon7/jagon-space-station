@@ -5,7 +5,7 @@ import { Kpi, KpiRow } from "@/components/data-ui";
 import { API, box, money, px, tone } from "./shared";
 
 // 每日結果：scripts/autotrade_daily.py 收盤後送進 workers/live（?days=1 日期清單、?day= 一天的明細＋1 分 K）。和即時部位同一組密碼。
-type Sum = { n: number; win: number; pnl: number; ret: number | null; amount: number; stops: number; open: number };
+type Sum = { n: number; win: number; pnl: number; ret: number | null; amount: number; stops: number; open: number; fills?: number; odd?: number; adj?: number };
 type Row = { strat: string; code: string; name: string; qty: number; covered: number; entry: number; exit: number | null; in: [string, string]; out: [string, string] | null;
   amount: number; stop: number | null; why: string | null; pnl: number | null; ret: number | null; fills: [number, "S" | "B", number, number][] };
 type Chart = { prev: number | null; bars: [number, number, number, number, number][]; vwap: (number | null)[]; vol: number };
@@ -27,7 +27,7 @@ function marks(rows: Row[]) {
 
 function IntradayChart({ c, rows }: { c: Chart; rows: Row[] }) {
   const [at, setAt] = useState<number | null>(null);
-  const W = 640, H = 380, L = 52, R = 10, T = 10, PB = 268, VT = 288, VB = 356;
+  const W = 480, H = 330, L = 50, R = 8, T = 10, PB = 226, VT = 244, VB = 304;
   const M = useMemo(() => marks(rows), [rows]);
   const g = useMemo(() => {
     const ys = [...c.bars.flatMap((b) => [b[1], b[2]]), ...M.map((m) => m.p), ...(c.prev ? [c.prev] : [])];
@@ -58,14 +58,14 @@ function IntradayChart({ c, rows }: { c: Chart; rows: Row[] }) {
           c.bars.forEach((q, i) => { if (Math.abs(q[0] - m) < Math.abs(c.bars[k][0] - m)) k = i; });
           setAt(k);
         }}>
-        {ticks.map((p) => <g key={p}><line x1={L} x2={W - R} y1={Y(p)} y2={Y(p)} stroke="#1a2436" /><text x={L - 6} y={Y(p) + 4} textAnchor="end" fontSize="11" fill="#8b97ab">{px(Math.round(p * 10) / 10)}</text></g>)}
-        {[0, 60, 120, 180, 240].map((m) => <g key={m}><line x1={X(m)} x2={X(m)} y1={T} y2={VB} stroke="#1a2436" /><text x={X(m)} y={H - 8} textAnchor="middle" fontSize="11" fill="#8b97ab">{clock(m)}</text></g>)}
+        {ticks.map((p) => <g key={p}><line x1={L} x2={W - R} y1={Y(p)} y2={Y(p)} stroke="#1a2436" /><text x={L - 6} y={Y(p) + 4} textAnchor="end" fontSize="13" fill="#8b97ab">{px(Math.round(p * 10) / 10)}</text></g>)}
+        {[0, 60, 120, 180, 240].map((m) => <g key={m}><line x1={X(m)} x2={X(m)} y1={T} y2={VB} stroke="#1a2436" /><text x={X(m)} y={H - 8} textAnchor="middle" fontSize="13" fill="#8b97ab">{clock(m)}</text></g>)}
         {c.prev && <line x1={L} x2={W - R} y1={Y(c.prev)} y2={Y(c.prev)} stroke="#8b97ab" />}
         {g.stop && <line x1={L} x2={W - R} y1={Y(g.stop)} y2={Y(g.stop)} stroke="#fb923c" strokeDasharray="5 4" />}
         <polyline points={line((i) => c.vwap[i])} fill="none" stroke="#c084fc" strokeWidth="1.3" />
         <polyline points={line((i) => c.bars[i][3])} fill="none" stroke="#f5c542" strokeWidth="1.6" />
         {c.bars.map((b) => <rect key={b[0]} x={X(b[0]) - 0.8} width="1.6" y={VB - (b[4] / g.vm) * (VB - VT)} height={(b[4] / g.vm) * (VB - VT)} fill="#7aa2f7" />)}
-        <text x={L - 6} y={VT + 8} textAnchor="end" fontSize="11" fill="#8b97ab">{g.vm.toLocaleString("en-US")}</text><text x={L - 6} y={VB} textAnchor="end" fontSize="11" fill="#8b97ab">張</text>
+        <text x={L - 6} y={VT + 8} textAnchor="end" fontSize="13" fill="#8b97ab">{g.vm.toLocaleString("en-US")}</text><text x={L - 6} y={VB} textAnchor="end" fontSize="13" fill="#8b97ab">張</text>
         {cur && <line x1={X(cur[0])} x2={X(cur[0])} y1={T} y2={VB} stroke="#4f8cff" />}
         {M.map((m, i) => <g key={i}><circle cx={X(m.m)} cy={Y(m.p)} r="8.5" fill={m.side === "S" ? "#16803c" : "#d23b3b"} stroke="#fff" strokeWidth="1.3" /><text x={X(m.m)} y={Y(m.p) + 4} textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff">{m.side}</text></g>)}
       </svg>
@@ -123,6 +123,7 @@ export default function DailyResults({ tok, onBad }: { tok: string; onBad: () =>
           <Kpi label="賺／全部" value={`${day.sum.win}／${day.sum.n}`} unit="筆" sub={`停損 ${day.sum.stops}`} />
           <Kpi label="累計進場（萬元）" value={Math.round(day.sum.amount / 1e4).toLocaleString("en-US")} />
         </KpiRow>
+        {!!day.sum.odd && <p className="text-xs leading-relaxed text-[#a3adbd]">模擬環境的成交價不完全真實：{day.sum.fills} 筆成交中有 {day.sum.odd} 筆，價格超出那一分鐘市場真正的高低價。改用當分鐘碰得到的價格算，損益約 <b className={`font-mono ${tone(day.sum.adj ?? null)}`}>{money(day.sum.adj ?? null)}</b> 元（估計）。</p>}
         {day.sum.open > 0 && <div role="alert" className="rounded-xl border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-4 py-3 text-sm text-[#fbbf24]">有 {day.sum.open} 筆收盤前沒有補回。</div>}
 
         <section className={box}>
@@ -149,7 +150,8 @@ export default function DailyResults({ tok, onBad }: { tok: string; onBad: () =>
         <section>
           <h2 className="mb-1 text-sm font-semibold text-white">進出場圖</h2>
           <p className="mb-3 text-xs text-[#8b97ab]"><b className="text-[#4ade80]">S</b> 是放空進場，<b className="text-[#f87171]">B</b> 是回補出場；同一分鐘的成交合成一點。下方是每分鐘成交量。</p>
-          <div className="grid gap-4 lg:grid-cols-2">{Object.entries(day.charts).map(([code, c]) => {
+          <div className="grid gap-4 lg:grid-cols-2">{[...new Set(day.rows.map((r) => r.code))].map((code) => {
+            const c = day.charts[code];
             const rs = day.rows.filter((r) => r.code === code);
             return (
               <article key={code} id={`c${code}`} className={`${box} scroll-mt-20 p-3`}>

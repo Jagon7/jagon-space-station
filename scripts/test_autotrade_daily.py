@@ -46,6 +46,11 @@ class T(unittest.TestCase):
         for x in ("12/29", "冠西電2466 空 2 張", "進 09:05:14 均 390.5", "出 13:20:05 均 400", "還沒補回", "測9999（沒成交）"):
             self.assertIn(x, t)
 
+    def test_reality(self):
+        B = [[5, 101., 99., 100., 1], [260, 98., 97., 97., 1]]
+        r = {"code": "1", "qty": 1, "covered": 1, "fills": [[32700, "S", 102., 1], [48000, "B", 97.5, 1]]}
+        self.assertEqual(Y.reality([r], {"1": {"bars": B}}, 0.), (2, 1, 3500))      # 102 沒出現過，改用 101
+
     def test_draw(self):
         self.assertTrue(Y.draw(self.d, "2466").startswith(b"\x89PNG"))
 

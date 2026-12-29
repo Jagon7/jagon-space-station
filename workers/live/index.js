@@ -20,6 +20,12 @@ export class Box extends DurableObject {
   bad = new Map(); // IP → [次數, 起算時間]
 
   async fetch(req) {
+    // 先讀完內容再判斷：沒讀就回覆，連線會卡住
+    const text = req.method === "PUT" && Number(req.headers.get("content-length") || 0) <= MAX ? await req.text() : "";
+    return this.handle(req, text);
+  }
+
+  async handle(req, text) {
     const key = this.env.AUTOTRADE_PAGE_KEY || "";
     if (key.length < 16) return json({ error: "還沒設定密碼（至少 16 個字）" }, 503);
     const ip = req.headers.get("cf-connecting-ip") || "?", now = Date.now();
@@ -36,8 +42,7 @@ export class Box extends DurableObject {
     const q = new URL(req.url).searchParams, day = q.get("day");
     if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: "日期不對" }, 400);
     if (write) {
-      const text = await req.text();
-      if (text.length > MAX) return json({ error: "太大" }, 413);
+      if (!text || text.length > MAX) return json({ error: "太大" }, 413);
       let doc;
       try { doc = JSON.parse(text); } catch { return json({ error: "格式不對" }, 400); }
       if (day) {

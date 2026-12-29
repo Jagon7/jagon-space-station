@@ -43,6 +43,23 @@ def vwap(B):
     return out
 
 
+def reality(rows, charts, cost):
+    """模擬成交價有些市場當分鐘根本沒出現過 → (成交筆數, 超出當分鐘高低價的筆數, 改用當分鐘碰得到的價格後的損益)"""
+    n = odd = 0
+    pnl = 0.
+    for r in rows:
+        B = {b[0]: b for b in charts[r["code"]]["bars"]}
+        v = {"S": 0., "B": 0.}
+        for t, s, px, q in r["fills"]:
+            b = B.get(t // 60 - 540)
+            c = min(max(px, b[2]), b[1]) if b else px
+            n, odd = n + 1, odd + (abs(c - px) > 1e-6)
+            v[s] += c * q
+        if r["covered"] == r["qty"]:
+            pnl += (v["S"] - v["B"] - v["S"] * cost) * 1000
+    return n, odd, round(pnl)
+
+
 def build(day, orders, rep, names, cost, getbars, info, mode="sim"):
     """orders＝SimBroker.orders()；rep＝當天的 autotrade_sim.json 紀錄；names＝字母 → (策略代碼, 名稱)"""
     meta = {(r["strat"], r["code"]): r for r in rep["rows"]}
@@ -72,10 +89,11 @@ def build(day, orders, rep, names, cost, getbars, info, mode="sim"):
     for c in dict.fromkeys(r["code"] for r in rows):
         i, B = info(c), getbars(c)
         charts[c] = {"prev": i and i[1], "bars": [b[:5] for b in B], "vwap": vwap(B), "vol": sum(b[4] for b in B)}
+    fills, odd, adj = reality(rows, charts, cost)
     done = [r for r in rows if r["ret"] is not None]
     skips = [{"strat": next((n for s, n in names.values() if s == r["strat"]), r["strat"]), "code": r["code"], "name": r["name"], "why": r["skip"]} for r in rep["rows"] if "skip" in r]
     return {"date": day, "mode": mode, "cost": cost, "rows": rows, "skips": skips, "charts": charts,
-            "sum": {"n": len(rows), "win": sum(r["ret"] > 0 for r in done), "pnl": sum(r["pnl"] for r in done), "ret": round(sum(r["ret"] for r in done) / len(done), 2) if done else None,
+            "sum": {"fills": fills, "odd": odd, "adj": adj, "n": len(rows), "win": sum(r["ret"] > 0 for r in done), "pnl": sum(r["pnl"] for r in done), "ret": round(sum(r["ret"] for r in done) / len(done), 2) if done else None,
                     "amount": sum(r["amount"] for r in rows), "stops": sum(r["why"] == "停損" for r in rows), "open": sum(r["qty"] > r["covered"] for r in rows)}}
 
 
@@ -85,6 +103,8 @@ def text(d):
     md = f"{int(d['date'][5:7])}/{int(d['date'][8:])}"
     out = [f"📋 {md} 每日結果：{s['n']} 筆，{s['win']} 賺 {s['n'] - s['win'] - s['open']} 賠，合計 {s['pnl']:+,} 元，平均每筆 {s['ret']:+.2f}%（扣估計成本）" if s["ret"] is not None else f"📋 {md} 每日結果：沒有已平倉的交易",
            f"累計進場 {s['amount'] / 1e4:,.0f} 萬、停損 {s['stops']} 筆、沒補回 {s['open']} 筆、沒進場 {len(d['skips'])} 筆"]
+    if s["odd"]:
+        out.append(f"模擬成交 {s['fills']} 筆中有 {s['odd']} 筆超出當分鐘真實高低價；改用碰得到的價格算約 {s['adj']:+,} 元（估計）")
     last = None
     for r in d["rows"]:
         if r["strat"] != last:
