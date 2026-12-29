@@ -2399,6 +2399,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt_exflow": {
+   "name": "早盤力竭（排除法人拉抬）",
+   "kind": "daytrade",
+   "verdict": "可用",
+   "date": "2026-12-29",
+   "sharpe": 1.9023811694498003,
+   "ann": 31.312705770700983,
+   "mdd": -14.371792708404572,
+   "n": 463,
+   "oosSharpe": 1.532116074373697,
+   "script": "scripts/research_exflow_report.py",
+   "doc": "docs/research/dt_exflow.md",
+   "live": "期中結果（58% 資料），未上線",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
