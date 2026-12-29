@@ -2,26 +2,6 @@
   "date": "2026-12-29",
   "data": [
     {
-      "code": "6590",
-      "name": "普鴻",
-      "count": 1,
-      "condition": "連續5個營業日",
-      "period": "115/12/22~115/12/29",
-      "endDate": "2026-12-29",
-      "announceDate": "115/12/21",
-      "market": "上櫃"
-    },
-    {
-      "code": "7717",
-      "name": "萊德光電-KY",
-      "count": 1,
-      "condition": "連續5個營業日及沖銷標準",
-      "period": "115/12/18~115/12/29",
-      "endDate": "2026-12-29",
-      "announceDate": "115/12/17",
-      "market": "上櫃"
-    },
-    {
       "code": "6614",
       "name": "資拓宏宇",
       "count": 1,
@@ -78,7 +58,7 @@
       "condition": "最近十個營業日已有六次",
       "period": "115/12/30～116/01/06",
       "endDate": "2027-01-06",
-      "announceDate": "*115/12/29",
+      "announceDate": "115/12/29",
       "market": "上市"
     },
     {
@@ -88,7 +68,7 @@
       "condition": "連續三次",
       "period": "115/12/30～116/01/06",
       "endDate": "2027-01-06",
-      "announceDate": "*115/12/29",
+      "announceDate": "115/12/29",
       "market": "上市"
     },
     {
@@ -98,7 +78,7 @@
       "condition": "最近十個營業日已有六次",
       "period": "115/12/30～116/01/06",
       "endDate": "2027-01-06",
-      "announceDate": "*115/12/29",
+      "announceDate": "115/12/29",
       "market": "上市"
     },
     {
@@ -138,7 +118,7 @@
       "condition": "連續三次及當日沖銷標準",
       "period": "115/12/30～116/01/08",
       "endDate": "2027-01-08",
-      "announceDate": "*115/12/29",
+      "announceDate": "115/12/29",
       "market": "上市"
     }
   ]
