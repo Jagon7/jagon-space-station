@@ -54,6 +54,14 @@ def main():
     measure(f"kbars 2330 {today}", lambda: api.kbars(contract=cons[0], start=today, end=today), 1)
     measure(f"ticks 2330 {today}", lambda: api.ticks(contract=cons[0], date=today), 1)
     _ = day
+    a = used()
+    for _ in range(10):
+        api.snapshots(cons[:400])
+    for c in cons[:5]:
+        api.kbars(contract=c, start=today, end=today)
+    print(f"快照 400 檔×10、kbars×5 剛做完：{(used() - a) / 1e3:.1f} KB")
+    time.sleep(60)
+    print(f"等 60 秒後再讀：{(used() - a) / 1e3:.1f} KB（看用量是不是晚記）")
     u = api.usage()
     print(f"{datetime.now(TPE):%H:%M:%S} 結束：已用 {u.bytes / 1e6:.2f} MB，剩 {u.remaining_bytes / 1e6:.2f} MB")
     api.logout()
