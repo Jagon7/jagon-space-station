@@ -243,6 +243,17 @@ def poster(site, key):
     return post
 
 
+def check(site, key):
+    """上線檢查：沒密碼要被擋、讀和寫的密碼要通過；不改到現有資料（寫入故意送錯格式，通過密碼才會回 400）"""
+    if not site or not key:
+        return "沒設定密碼或網址"
+    import requests
+    u = site.rstrip("/") + "/api/autotrade"
+    got = [requests.get(u, timeout=20).status_code, requests.get(u, headers={"x-read": token(key, "read")}, timeout=20).status_code,
+           requests.put(u, data="x", headers={"x-write": token(key, "write")}, timeout=20).status_code]
+    return "正常" if got == [401, 200, 400] else f"不對：沒密碼／讀／寫 應為 401／200／400，實際 {got}"
+
+
 def from_env(names, cost, log):
     def send(text):
         if not os.environ.get("TELEGRAM_BOT_TOKEN"):
