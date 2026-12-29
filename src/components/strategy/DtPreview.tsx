@@ -6,7 +6,7 @@ import { useStaticJson } from "@/lib/static-json";
 // 當沖明日預覽：營運 notify.py 每晚寫 data/strategy/dt_preview.json，順序跟 Telegram 推播一樣（策略照 strat_ev 預期報酬、策略內照因子分數）
 type Row = { code: string; name?: string; score?: number | null; ev?: number | null; scoreWhy?: string; close?: number; stop?: number;
   openLo?: number; openHi?: number; gapMax?: number; group?: string; main?: string; top1?: number };
-type Strat = { key: string; name: string; th: number | null; evAll: number | null; winAll: number | null; rows: Row[]; low?: string[] };
+type Strat = { key: string; name: string; th: number | null; evAll: number | null; winAll: number | null; sharpe?: number | null; rows: Row[]; low?: string[] };
 type Data = { ready: boolean; asof: string | null; next: string | null; updatedAt: string | null; stage?: string | null; strats: Strat[] };
 
 const sg = (v: number | null | undefined, n = 2) => (v == null ? "不知道" : `${v > 0 ? "+" : ""}${v.toFixed(n)}%`);
@@ -30,7 +30,7 @@ export default function DtPreview({ only, title = "明日名單（跟 Telegram �
         </div>
         {data.stage ? <div className={`text-[11px] ${data.stage === "draft" ? "text-[#f59e0b]" : "text-[#8b97ab]"}`}>{stageText(data.stage, data.updatedAt)}</div> : null}
         <div className="text-[11px] text-[#8b97ab]">
-          策略照研究的預期每筆報酬排，策略內照因子分數高到低（同推播）。預期每筆＝研究回測同分數的平均（扣成本，data/research/strat_ev.json）。
+          策略照策略總表的回測夏普高→低排（2026-12-30 起），策略內照因子分數高到低（同推播）。預期每筆＝研究回測同分數的平均（扣成本，data/research/strat_ev.json）。
           分數低於門檻的，推播和這裡都不列，只寫檔數。明早 08:30 正式版可能依美股和最新公告再調整。
         </div>
       </div>
@@ -42,7 +42,7 @@ export default function DtPreview({ only, title = "明日名單（跟 Telegram �
         <div key={s.key} className="border-t border-[#243247]">
           <div className="flex flex-wrap items-baseline gap-x-3 px-4 pt-2 text-xs">
             <span className="text-slate-200 font-semibold">推播第 {rank(s.key)} 順位・{s.name}</span>
-            <span className="text-[#8b97ab]">整體每筆 {sg(s.evAll)}{s.winAll != null ? `、勝率 ${s.winAll}%` : ""}・門檻：{s.key === "g85" ? "進場分數在前一半（09:00 開盤後才定）" : s.th == null ? "沒有" : `分數 ≥ ${s.th}`}</span>
+            <span className="text-[#8b97ab]">{s.sharpe !== undefined && `夏普 ${s.sharpe == null ? "不知道" : s.sharpe.toFixed(2)}・`}整體每筆 {sg(s.evAll)}{s.winAll != null ? `、勝率 ${s.winAll}%` : ""}・門檻：{s.key === "g85" ? "進場分數在前一半（09:00 開盤後才定）" : s.th == null ? "沒有" : `分數 ≥ ${s.th}`}</span>
           </div>
           {s.rows.length ? (
             <div className="overflow-x-auto">
