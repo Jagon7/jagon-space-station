@@ -64,3 +64,4 @@ data/research/dm_live.json
 # 黑K 重疊研究的訊號中間檔（6.7MB，Actions 可重產）
 data/research/blackk2/overlap_signals.json.gz
 data/research/blackk2/overlap_need_1m.json
+/data/research/corescore/panel.npz
