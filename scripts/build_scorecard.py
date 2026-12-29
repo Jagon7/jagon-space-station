@@ -28,7 +28,7 @@ ENTRY = {
     "theme": "21:00 推播後，隔天 13:25～13:30 收盤集合競價買前 60 天漲最多的 3 檔（隔天收盤漲停的那檔不買）；抱滿 120 個交易日，第 121 天 09:00 開盤賣。不設停損、部位減半不變。2026-12-25 起族群改成一檔只歸一個主要業務，下面的回測數字已是新分類、新買賣時點",
     "exhaust": "2026-12-20 起只做散戶擁擠（藍燈：週轉前 50、當沖比 ≥ 60%），高週轉（白燈）拿掉；時間不變，盤中 09:05～09:25 偵測到訊號即時空。只做散戶擁擠的 1 分 K 回測：1,144 筆、每筆 +0.75%、勝率 62.7%、夏普 2.37、DD −13.0%（docs/research/exhaust_ab.md）。下面的回測數字仍是舊的散戶擁擠＋高週轉合併",
 }
-ENTRY["blackbody"] = "2026-12-27 使用者決定上線，只推播、記錄，不下單。前一晚推播 Z 由大到小的名單；09:00 扣掉開盤已到停損價（昨收 +7.5%）的再取 10 檔，09:05 放空、收盤回補。研究 09:05 版（2020-06 起）：夏普 2.54、每筆 +0.35%、DD −22.4%；每筆多付 0.2% 滑價夏普掉到 1.09"
+ENTRY["blackbody"] = "2026-12-30 進場起改用偏黑分數（2026-12-29 使用者決定），不下正式單。前一晚約 22:00 推名單：收黑時跌得深、今天收紅K的股票照偏黑分數排；09:01 扣掉不能先賣後買、開盤漲跌停、開盤已到停損價（昨收 +7.5%）的取 10 檔，09:05 放空、收盤回補。下面的回測就是這個規則（2021-06 起，已扣成本 0.23%、滑價 0.10%）"
 ENTRY["weakpop"] = "不建議（只記錄、不下單）。隔天開盤在 −3%～+7% 才 09:05 放空、收盤回補，停損昨收 +7.5%，最多 10 檔。研究 09:05 版：夏普 0.98、每筆 +0.12%；每筆多付 0.2% 滑價就變虧損"
 ENTRY["covernext"] = "上線，只推播、記錄，不下單。融券最後回補日的下一個交易日 09:00 開盤空個股期、13:30 收盤後補；停損是股票碰到昨收 +7.5%；成交大的優先，最多 10 檔。下面的回測用股票價格算，個股期能不能賺到一樣多還不知道，正在記期貨買賣價，滿 30 筆比較"
 _L1227 = "2026-12-27 使用者決定上線，只推播、記錄，不下單。"
@@ -39,13 +39,13 @@ ENTRY["ovndip"] = _L1227 + "鎖過漲停、打開後低接，隔天開盤賣；�
 ENTRY["dispDrop"] = _L1227 + "處置中下跌的股票，出關前 3 天開盤買、最後處置日收盤賣，最多 5 檔"
 ENTRY["earlyRev"] = _L1227 + "營收截止日後第 1 個交易日晚上出名單（公布前先漲＋好營收＋不貴），隔天開盤買，抱 20 個交易日、隔天開盤賣，最多 10 檔"
 ENTRY_SINCE = "2026-12-19"
-ENTRY_SINCE_K = {"exhaust": "2026-12-20", "newHigh": "2026-12-23", "theme": "2026-12-23", "blackbody": "2026-12-27", "weakpop": "2026-12-25", "covernext": "2026-12-27",
+ENTRY_SINCE_K = {"exhaust": "2026-12-20", "newHigh": "2026-12-23", "theme": "2026-12-23", "blackbody": "2026-12-30", "weakpop": "2026-12-25", "covernext": "2026-12-27",
                  "g85": "2026-12-28", "luLock": "2026-12-28",
                  **{_k: "2026-12-27" for _k in ("overnightWeak", "hotRed", "dtSurge", "ovndip", "dispDrop", "earlyRev")}}
 
 
 # strategy_notes.json 還沒收錄的策略，先用 registry 的名稱、判定、上線狀態（結論、停損等等標「不知道」）
-REG_ID = {"euphoria": "dt_euphoria", "volsurge": "sw_volsurge_focus", "climb": "sw_climb_hybrid", "blackbody": "dt_blackbody", "weakpop": "dt_weakpop", "covernext": "dt_covernext",
+REG_ID = {"euphoria": "dt_euphoria", "volsurge": "sw_volsurge_focus", "climb": "sw_climb_hybrid", "blackbody": "dt_blackk3", "weakpop": "dt_weakpop", "covernext": "dt_covernext",
           "overnightWeak": "dt50_h1", "hotRed": "dt50b_a24", "dtSurge": "dt50_v1", "ovndip": "sw_ovndip", "dispDrop": "sw_disprule", "earlyRev": "sx_early_rev"}
 # 2026-12-27 上線的 6 個：顯示名稱讀 scripts/site_names.py（全站一致）；研究判定是原版規則的要註明
 SITE_KEY = {"overnightWeak": "dt50_H1", "hotRed": "dt50_HOT", "dtSurge": "dt50_V1X", "ovndip": "sw_ovndip", "dispDrop": "sw_disprule", "earlyRev": "sx_early_rev"}

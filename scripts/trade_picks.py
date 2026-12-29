@@ -188,7 +188,7 @@ def build_dt(asof: str, nxt: str) -> dict | None:
         tags = [DT[k] for k in ks] + (["弱勢股急漲"] if c in L["B"] else []) + (["散戶擁擠力竭（盤中才確認）"] if c in L["X"] and ("X", c) not in low else [])
         rows.append({"code": c, "name": name, "strats": tags, "winRate": _r(st["bk"], 1), "winN": st["n"], "payoff": _r(st["pay"]), "sharpe": _r(st["shp"]), "ev": _r(st["ev"]),
                      "score": _r(s1 * 100, 0), "close": close, "stop": _tick_floor(close * (1 + DT_STOP / 100)), "cond": L[b[0]][c][2],
-                     "why": f"用「{DT[b[0]]}・{VNAME[q]}」的歷史值（扣成本每筆 {st['ev']:+.2f}%，{st['nTrade']:,} 筆成交）" + ("；股性黑K還在紙上試行" if b[0] == "A" else ""),
+                     "why": f"用「{DT[b[0]]}・{VNAME[q]}」的歷史值（扣成本每筆 {st['ev']:+.2f}%，{st['nTrade']:,} 筆成交）" + ("；股性黑K 12-30 起改用偏黑分數排，歷史值是舊排法的" if b[0] == "A" else ""),
                      "_k": (-s1, -s2, -(val or 0))})
     rows.sort(key=lambda r: r.pop("_k"))
     m, rnd = res["main"], res["random"]

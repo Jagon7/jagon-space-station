@@ -348,7 +348,7 @@ def _plain(s: str) -> str:
 
 
 def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
-    """股性黑K（dt_blackbody）、弱勢股急漲（dt_weakpop）試行頁：研究報告的 09:05 版數字（照抄表格，不重算）、registry、
+    """股性黑K（dt_blackk3，2026-12-30 起用偏黑分數）、弱勢股急漲（dt_weakpop）試行頁：研究報告的 09:05 版數字（照抄表格，不重算）、registry、
     營運紙上紀錄 data/strategy/dt_trial.json（還沒產生就空）、回測最近幾筆。候選讀 dt_preview.json（網站端）。"""
     import csv, shutil
     reg = (_load(data_dir / "research" / "registry.json", {}) or {}).get("items") or {}
@@ -358,14 +358,14 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
     bk = _load(data_dir / "strategy" / "blackk2_live.json", None) or {}
     doc = {"asof": live.get("asof"), "updatedAt": live.get("updatedAt"), "ready": bool(live), "strats": {},
            "list": {"ready": bool(bk), "asof": bk.get("asof"), "next": bk.get("next"), "updatedAt": bk.get("updatedAt"), "dtReady": bk.get("dtReady"),
-                    "top": bk.get("top"), "note": bk.get("note")}}
-    for key, rid in (("blackbody", "dt_blackbody"), ("weakpop", "dt_weakpop")):
+                    "top": bk.get("top"), "note": bk.get("note"), "mode": bk.get("mode"), "missing": bk.get("missing") or []}}
+    for key, rid in (("blackbody", "dt_blackk3"), ("weakpop", "dt_weakpop")):
         r = reg.get(rid) or {}
         md = root / "docs" / "research" / f"{rid}.md"
         sec = _md_sections(md.read_text(encoding="utf-8")) if md.exists() else {}
         def pick(prefix):
             return next((v for k, v in sec.items() if k.startswith(prefix)), [])
-        concl = [_plain(x) for x in pick("1. 結論") if x.strip()]
+        concl = [re.sub(r"^- ", "", _plain(x)) for x in pick("1. 結論") if x.strip() and not x.startswith("![")]
         t0905, period = [], None
         for x in pick("09:05 放空版"):
             c = [y.strip() for y in x.strip().strip("|").split("|")]
@@ -374,6 +374,9 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
                     period = c[0].replace("項目", "").strip("（）() ")
                 else:
                     t0905.append([c[0], c[1]])
+        if rid == "dt_blackk3":   # 這份報告全部就是 09:05 版：數字在第 2 節、期間在第 4 節
+            t0905 = [[_plain(y) for y in x.strip().strip("|").split("|")] for x in pick("2. 關鍵數值") if x.startswith("|")][2:]
+            period = next((_plain(x.lstrip("- ")).replace("資料時長：", "") for x in pick("4. 交易策略框架") if x.startswith("- 資料時長")), None)
         idea = [_plain(x.lstrip("- ")) for x in pick("3. 交易想法") if x.strip().startswith("-")]
         # 報告寫於上線前（「現在不上線。使用者同意才做紙上試行。」），2026-12-25 使用者已決定試行 → 拿掉這兩句免得誤會
         apply_ = [re.sub(r"現在不上線。\s*|使用者同意才做紙上試行。\s*", "", _plain(x)).strip() for x in pick("7. 怎麼應用")
@@ -381,7 +384,7 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
         apply_ = [x for x in apply_ if x]
         cases = [_plain(x.lstrip("- ")) for x in pick("7. 怎麼應用") if x.strip().startswith("-")]
         imgs = []
-        for x in pick("09:05 放空版") + pick("視覺化與持股明細"):
+        for x in pick("09:05 放空版") + pick("視覺化與持股明細") + (pick("1. 結論") if rid == "dt_blackk3" else []):
             m = re.search(r"!\[([^\]]*)\]\((img/[^)]+)\)", x)
             if m and (root / "docs" / "research" / m.group(2)).exists():
                 img_out.mkdir(parents=True, exist_ok=True)
@@ -395,6 +398,10 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
             for row in rows[1:][-recent:][::-1]:
                 if len(row) >= 7:
                     bt_recent.append({"date": row[0], "code": row[1], "name": row[2], "ret": _r(float(row[5]) if row[5] else None), "exit": row[6]})
+        f = data_dir / "research" / "reports" / "dt_blackk3_trades.csv"
+        if rid == "dt_blackk3" and f.exists():
+            with f.open(encoding="utf-8-sig") as fh:
+                bt_recent = [{"date": r["進場日"], "code": r["代號"], "name": r["名稱"], "ret": _r(float(r["報酬%（扣成本）"])), "exit": r["出場原因"]} for r in list(csv.DictReader(fh))[-recent:][::-1]]
         st = (live.get("strats") or {}).get(key) or {}
         doc["strats"][key] = {"id": rid, "name": r.get("name"), "verdict": r.get("verdict"), "live": r.get("live"), "date": r.get("date"),
                               "full": {"sharpe": _r(r.get("sharpe")), "ann": _r(r.get("ann"), 1), "mdd": _r(r.get("mdd"), 1), "n": r.get("n"), "oosSharpe": _r(r.get("oosSharpe"))},
@@ -593,7 +600,7 @@ def build_paper_watch(data_dir: Path, out: Path):
             r = reg.get(rid or "") or {}
             x.update({"name": nm, "href": href, "group": grp, "cond": cond, "live": True,
                       "research": {"verdict": r.get("verdict"), "doc": r.get("doc"), "weak": weak}})
-    links = [{"name": "股性黑K", "href": "/blackbody", "note": "2026-12-27 上線，網頁＋推播，12-28 起記"}]
+    links = [{"name": "股性黑K", "href": "/blackbody", "note": "2026-12-27 上線，12-30 起改用偏黑分數；網頁＋推播"}]
     cancelled = [{"name": "弱勢股急漲", "href": "/weakpop", "note": "2026-12-27 使用者取消，不推播；頁面只留研究數字和已有的紀錄"},
                  {"name": "高當沖比反轉（高當沖比＋開高走低）", "href": "/daytrade-review", "note": "2026-12-27 使用者取消，不推播、不列名單；舊紀錄在當沖每日復盤"}]
     _dump(out / "paper_watch.json", {"updatedAt": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes"), "strategies": S, "links": links, "cancelled": cancelled})
