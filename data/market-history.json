@@ -799,31 +799,10 @@
     },
     {
       "date": "2026-12-28",
-      "limitUpCount": 37,
-      "marketMood": "中性",
+      "limitUpCount": 0,
+      "marketMood": "弱勢",
       "taiexChange": -0.45,
-      "topSectors": [
-        {
-          "name": "生技醫療",
-          "count": 3
-        },
-        {
-          "name": "通信網路",
-          "count": 2
-        },
-        {
-          "name": "電機機械",
-          "count": 2
-        },
-        {
-          "name": "金融保險",
-          "count": 1
-        },
-        {
-          "name": "汽車",
-          "count": 1
-        }
-      ]
+      "topSectors": []
     }
   ]
 }
