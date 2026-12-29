@@ -125,6 +125,11 @@ def merged(F):
     return [(sum(t * q for t, _, q in L) / (n := sum(q for *_, q in L)), s, sum(p * q for _, p, q in L) / n, n) for (_, s), L in G.items()]
 
 
+def pp(p, prev, sep="（{}）"):
+    """價格（相對昨收的漲跌幅）"""
+    return f"{p:g}" + (sep.format(f"{(p / prev - 1) * 100:+.2f}%") if prev else "")
+
+
 def draw(d, code):
     """一檔一張：分時價、當日均價、昨收、停損、S 進場／B 回補、每分鐘成交量 → png bytes"""
     import matplotlib
@@ -153,10 +158,22 @@ def draw(d, code):
     lo, hi = min(ys), max(ys)
     stop = next((r["stop"] for r in R if r["stop"]), None)
     if stop and stop <= hi + (hi - lo) * .35:
-        a.axhline(stop, color="#fb923c", lw=1.1, ls=(0, (5, 4)), label=f"停損 {stop:g}")
+        a.axhline(stop, color="#fb923c", lw=1.1, ls=(0, (5, 4)), label=f"停損 {pp(stop, prev)}")
         hi = max(hi, stop)
     pad = (hi - lo) * .12 or 1
     a.set_ylim(lo - pad, hi + pad)
+    if prev:      # 右軸：相對昨收 %，和左軸同一個刻度
+        L, H = ((v / prev - 1) * 100 for v in a.get_ylim())
+        st = next((v for v in (.1, .2, .5, 1, 2, 2.5, 5, 10) if (H - L) / v <= 7), 20)
+        pc = [k * st for k in range(-int(-L // st), int(H // st) + 1)]
+        at = [prev * (1 + v / 100) for v in pc]
+        a.set_yticks(at, [f"{v:.2f}" if v < 100 else f"{v:.1f}" for v in at])
+        z = a.secondary_yaxis("right")
+        z.set_yticks(at, [f"{v:+g}%" if v else "0%" for v in pc])
+        z.tick_params(colors=dim, labelsize=10, length=0)
+        z.spines["right"].set_color("#33415a")
+    for q, i, w, dy in ((max(B, key=lambda q: q[1]), 1, "高", 7), (min(B, key=lambda q: q[2]), 2, "低", -7)):
+        a.annotate(f"{w} {pp(q[i], prev, ' {}')}", (q[0], q[i]), xytext=(0, dy), textcoords="offset points", color=ink, fontsize=10, ha="right" if q[0] > 160 else "left", va="bottom" if dy > 0 else "top", zorder=7)
     pts = [(m, i) for i, r in enumerate(R) for m in merged(r["fills"])]
     for (t, s, px, _), _i in pts:
         a.scatter([t / 60 - 540], [px], s=190, color=dn if s == "S" else up, edgecolors="white", linewidths=1.2, zorder=5)
@@ -168,10 +185,10 @@ def draw(d, code):
     a.legend(loc="lower center", bbox_to_anchor=(.5, 1.0), ncol=4, frameon=False, labelcolor=dim, fontsize=10)
     L = [f"{r['name']} {code}　{r['strat']}　空 {r['qty']} 張　" + (f"{r['ret']:+.2f}%　{r['pnl']:+,} 元" if r["ret"] is not None else "還沒補回") for r in R]
     for r in R:
-        L.append(f"S 進場 {r['in'][0]}～{r['in'][1]} 均 {r['entry']:g}" + (f"　B 回補 {r['out'][0]}～{r['out'][1]} 均 {r['exit']:g}（{r['why']}）" if r["out"] else ""))
-    L.append(f"{d['date']}　當天總成交量 {C['vol']:,} 張" + ("　模擬單" if d["mode"] == "sim" else ""))
+        L.append(f"S 進場 {r['in'][0]}～{r['in'][1]} 均 {pp(round(r['entry'], 2), prev)}" + (f"　B 回補 {r['out'][0]}～{r['out'][1]} 均 {pp(round(r['exit'], 2), prev)}（{r['why']}）" if r["out"] else ""))
+    L.append(f"{d['date']}　當天總成交量 {C['vol']:,} 張" + ("　模擬單" if d["mode"] == "sim" else "") + "　括號是相對昨收漲跌幅")
     n = len(L)
-    fig.subplots_adjust(left=.09, right=.975, bottom=.05, top=1 - (.075 + .036 * n))
+    fig.subplots_adjust(left=.09, right=.925, bottom=.05, top=1 - (.075 + .036 * n))
     for i, t in enumerate(L):
         fig.text(.09, .975 - .036 * i, t, color=ink if i < len(R) else dim, fontsize=13 if i < len(R) else 10.5, weight="bold" if i < len(R) else "normal", va="top")
     f = io.BytesIO()
