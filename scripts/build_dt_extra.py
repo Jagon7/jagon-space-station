@@ -284,7 +284,7 @@ def build_preview(data_dir: Path, out: Path):
             if k == "g85":
                 low |= _entry_low("g85", pv.get("next"), data_dir) & {r["code"] for r in rows}
             strats.append({"key": k, "low": sorted(low), "name": e.get("name") or TRIAL_NAMES.get(k) or k, "th": e.get("th"), "evAll": _r((e.get("all") or {}).get("avg"), 2), "winAll": (e.get("all") or {}).get("win"),
-                           "rows": [r for r in rows if r["code"] not in low]})
+                           **({"sharpe": pv["sharpe"].get(k)} if isinstance(pv.get("sharpe"), dict) else {}), "rows": [r for r in rows if r["code"] not in low]})
     doc = {"ready": pv is not None, "asof": (pv or {}).get("asof"), "next": (pv or {}).get("next"), "updatedAt": (pv or {}).get("updatedAt"),
            "stage": (pv or {}).get("stage"), "note": (pv or {}).get("note"), "strats": strats}
     _dump(out / "dt_preview.json", doc)
