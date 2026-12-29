@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fetch_tx_night import DATA, log, sj_login  # noqa: E402
 
 NEED = DATA / "research" / "intraday_need.json"
+SMALL = 150   # 這麼多個以內算紙上追蹤的日常量（約 0.18 MB／個）
 OUT = DATA / "research" / "intraday_1m"
 
 
@@ -55,6 +56,13 @@ def main():
     todo = [e for e in need if f"{e[0]}|{e[1]}" not in months[e[0][:7]]]
     log(f"清單 {len(need)} 個，要抓 {len(todo)} 個")
     api = sj_login()
+    from sj_quota import keep_bytes   # 隔天有盤留 420 MB 給盤中（12/29：研究 1 分 K 600 筆用了 108 MB）
+    floor = max(60e6, keep_bytes()) if len(todo) > SMALL else 60e6   # 紙上追蹤每晚幾十檔照抓；大量回補要守保留量
+    u = api.usage()
+    log(f"永豐流量剩 {u.remaining_bytes / 1e6:.0f} MB，留 {floor / 1e6:.0f} MB")
+    if u.remaining_bytes < floor:
+        log("剩餘流量低於保留量，不抓（隔天盤中要用）")
+        todo = []
     shift, n, fails = None, 0, 0
     dirty = set()
     for d, code, pc in todo:
@@ -96,7 +104,7 @@ def main():
             dirty.clear()
             u = api.usage()
             log(f"{n} 個（{d}），剩 {u.remaining_bytes / 1e6:.0f} MB")
-            if u.remaining_bytes < 60e6:
+            if u.remaining_bytes < floor:
                 log("永豐流量快用完，停止")
                 break
         time.sleep(0.05)
