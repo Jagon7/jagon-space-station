@@ -15,7 +15,7 @@
      （隔天跳空／開→收：0.5%；3 天以上：1.5%）；樣本外只列出來驗證，不拿來挑
      2026-12-26 起多列「月 t」（按月分群）：10、20 天的持有期重疊，每天算的 t 太樂觀；只供判讀，不是門檻
   6 報告列出總共掃了幾格（多重比較），通過的格子依樣本內 t 排序
-資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）；除權 swing50/exright（2012 起，rights_*、stockdiv_ex 用）；融資買進 margin_stock_hist／recent（2013 起，mgate_* 事件反推融資資格）；三大法人 swing50/insti_*（2012-05 起，foreign_*、trust_* 用）；發行股數 swing50/qfii（月底，2012 起，mcrowd_* 用）
+資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）；除權 swing50/exright（2012 起，rights_*、stockdiv_ex 用）；融資買進 margin_stock_hist／recent（2013 起，mgate_* 事件反推融資資格）；三大法人 swing50/insti_*（2012-05 起，foreign_*、trust_* 用）；發行股數 swing50/qfii（月底，2012 起，mcrowd_*、tcrowd_* 用）
 輸出：data/research/phenomena/<事件>.json、docs/research/phenomena/<事件>.md
 用法：python scripts/research_phenomena.py <事件> [<事件> ...]｜all｜list
 """
@@ -300,15 +300,45 @@ def margin_gate(idle: int = 40) -> dict:
     return out
 
 
+def shares_out() -> np.ndarray:
+    """發行股數（千股）：前一個月底以前最新的一筆（swing50/qfii，每月最後交易日，2012 起）"""
+    if "SHOUT" in G:
+        return G["SHOUT"]
+    import bisect
+    ci = {c: j for j, c in enumerate(G["codes"])}
+    S = np.full(G["C"].shape, np.nan)
+    q = json.load(gzip.open(N.P.DATA / "research" / "swing50" / "qfii.json.gz"))
+    qd = sorted(q)
+    cur = np.full(len(ci), np.nan)
+    k = 0
+    for t, d in enumerate(G["days"]):
+        k1 = bisect.bisect_left(qd, d)                              # 只用 < 今天的月底
+        for m in qd[k:k1]:
+            for c, x in q[m].items():
+                if c in ci and x and x[0]:
+                    cur[ci[c]] = x[0]
+        k = k1
+        S[t] = cur
+    G["SHOUT"] = S
+    return S
+
+
+def _halted() -> np.ndarray:
+    """近 40 天有 ≥ 3 天沒成交（停牌、減資換股票 → 股數對不上）"""
+    off = np.cumsum(~(np.nan_to_num(G["V"]) > 0), axis=0)
+    h = np.zeros(G["C"].shape, bool)
+    h[40:] = (off[40:] - off[:-40]) >= 3
+    return h
+
+
 def margin_share() -> np.ndarray:
     """融資餘額 ÷ 發行股數（張 ÷ 千股）：融資 margin_stock_hist（2013～2021-11-12）＋ margin_stock_recent（2021-11-15 起）；
     發行股數用「前一個月底以前」最新的一筆（swing50/qfii，每月最後交易日）。融資當天晚上才公布 → 最快 t+1 開盤能用
     近 40 天有 ≥ 3 天沒成交（停牌、減資換股票，股數對不上）的日子不算"""
     if "MSHARE" in G:
         return G["MSHARE"]
-    import bisect
-    di, ci, days = G["di"], {c: j for j, c in enumerate(G["codes"])}, G["days"]
-    M, S = np.full(G["C"].shape, np.nan), np.full(G["C"].shape, np.nan)
+    di, ci = G["di"], {c: j for j, c in enumerate(G["codes"])}
+    M = np.full(G["C"].shape, np.nan)
     for f in ("margin_stock_hist.json.gz", "margin_stock_recent.json.gz"):
         z = json.load(gzip.open(N.P.DATA / "research" / f))
         rows = [di.get(d) for d in z["days"]]
@@ -319,21 +349,7 @@ def margin_share() -> np.ndarray:
             for t, x in zip(rows, v):
                 if t is not None and x and x[0] is not None:
                     M[t, j] = x[0]
-    q = json.load(gzip.open(N.P.DATA / "research" / "swing50" / "qfii.json.gz"))
-    qd = sorted(q)
-    cur = np.full(len(ci), np.nan)
-    k = 0
-    for t, d in enumerate(days):
-        k1 = bisect.bisect_left(qd, d)                              # 只用 < 今天的月底
-        for m in qd[k:k1]:
-            for c, x in q[m].items():
-                if c in ci and x and x[0]:
-                    cur[ci[c]] = x[0]
-        k = k1
-        S[t] = cur
-    off = np.cumsum(~(np.nan_to_num(G["V"]) > 0), axis=0)
-    halted = np.zeros(M.shape, bool)
-    halted[40:] = (off[40:] - off[:-40]) >= 3
+    S, halted = shares_out(), _halted()
     with np.errstate(invalid="ignore", divide="ignore"):
         R = np.where(halted, np.nan, M / S)
     G["MSHARE"] = np.where(R <= 0.5, R, np.nan)                     # > 50% 不可能，當成股數錯
@@ -352,6 +368,31 @@ def _ev_mcrowd(kind: str, th: float = 0.15) -> np.ndarray:
         low = b(pk >= th) & b(R <= 0.5 * pk)
         was = N.P.rmax(low.astype(float), 20, 20)
         return low & b(was == 0)
+
+
+def trust_hold() -> tuple:
+    """投信近 60 天、近 5 天合計買賣超 ÷ 發行股數（張 ÷ 千股）；沒有法人資料的日子當 0，60 天要有 ≥ 55 天資料。收盤後公布 → 最快 t+1 開盤能用"""
+    if "THOLD" in G:
+        return G["THOLD"]
+    X, S = insti_net(1), shares_out()
+    n = N.P.rmean(np.isfinite(X).astype(float), 60, 60) * 60
+    c = np.cumsum(np.nan_to_num(X), axis=0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ok = (n >= 54.5) & ~_halted()
+        G["THOLD"] = tuple(np.where(ok, (c - np.nan_to_num(_shift(c, k))) / S, np.nan) for k in (60, 5))
+    return G["THOLD"]
+
+
+def _ev_tcrowd(kind: str, th: float = 0.05, out: float = 0.005) -> np.ndarray:
+    """full＝投信擠滿：近 60 天合計買超第一次 ≥ 股本 th（前 60 天都沒到過）
+    exit＝投信撤退：近 40 天內曾 ≥ th，今天第一次出現「近 5 天合計賣超 ≥ 股本 out」（前 20 天都沒有這個狀態）"""
+    q60, q5 = trust_hold()
+    hi = N.P.rmax(q60, 60, 40)                                      # 不含今天
+    with np.errstate(invalid="ignore"):
+        if kind == "full":
+            return b(q60 >= th) & b(hi < th)
+        s = b(N.P.rmax(q60, 40, 30) >= th) & b(q5 <= -out)
+        return s & b(N.P.rmax(s.astype(float), 20, 20) == 0)
 
 
 def insti_net(k: int) -> np.ndarray:
@@ -563,6 +604,11 @@ def _extra_layers(name: str) -> dict:
         if name == "mgate_open":
             out["開放原因"] = {"初次開放（新上市）": margin_gate()["first"], "恢復（曾被取消）": margin_gate()["reopen"]}
         return out
+    if name in ("tcrowd_full", "tcrowd_exit"):
+        dd, o = G["A"] / N.P.rmax(G["A"], 60, 40) - 1, insti_net(0)
+        with np.errstate(invalid="ignore"):
+            return {"離 60 天高點": {"≤ 5%": b(dd > -0.05), "跌超過 5%": b(dd <= -0.05)},
+                    "外資同一天": {"外資買超": b(o > 0), "外資賣超或沒動": b(o <= 0)}}
     if name in ("mcrowd_full", "mcrowd_empty"):
         R = margin_share()
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -687,6 +733,12 @@ def _events() -> dict:
             # 門檻 15% 約是全部股票每日數字的前 1～2%，只看事件多寡訂的，沒有看報酬
             "mcrowd_full": ("融資擠滿：融資餘額占發行股數第一次 ≥ 15%（前 60 天都沒到）", lambda: _ev_mcrowd("full")),
             "mcrowd_empty": ("融資退潮：融資占股本 120 天內曾 ≥ 15%，今天第一次降到最高點的一半以下", lambda: _ev_mcrowd("empty")),
+            # 2026-12-30 第二題（跑之前寫死）：另一種擁擠 —— 投信 60 天買走 5% 的股本，好幾檔基金擠在同一檔中小型股，出場的門很窄
+            # 事前假設：撤退＝一檔基金先賣，別檔怕淨值被拖累跟著賣，要賣很多天 → 10～20 天續弱；
+            # 擠滿那天＝買盤還在，之後 5～10 天續強、20 天轉弱。若撤退後反而彈回，就是 5 天已經賣完；兩邊都沒有差 → 投信籌碼沒有資訊
+            # 門檻 5%、0.5% 只看事件多寡訂的，沒有看報酬
+            "tcrowd_full": ("投信擠滿：投信近 60 天合計買超第一次 ≥ 股本 5%（前 60 天都沒到）", lambda: _ev_tcrowd("full")),
+            "tcrowd_exit": ("投信撤退：近 40 天內曾買到股本 5% 以上，第一次出現 5 天合計賣超 ≥ 股本 0.5%", lambda: _ev_tcrowd("exit")),
             "stockdiv_ex": ("無償配股除權日（對照）：純除權、配股率 ≥ 5%、沒有現增", lambda: _ev_rights("stock", 0)),
         }
 
