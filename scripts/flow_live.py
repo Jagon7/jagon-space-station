@@ -233,6 +233,38 @@ def publish(doc, push: bool):
     subprocess.run(g + ["branch", "-m", "live"], capture_output=True)
 
 
+class SnapMeter:
+    """永豐行情流量：記各程式打了幾次快照、幾檔，每 15 分鐘寫進 log（流量每天下午約 14 點重置，上限約 524 MB，盤中曾用爆）"""
+
+    def __init__(self, api):
+        self.api, self.n, self.last = api, {}, None
+        try:
+            raw = api.snapshots
+
+            def snapshots(contracts, *a, **kw):
+                f = sys._getframe(1).f_code.co_filename.rsplit("/", 1)[-1].removesuffix(".py")
+                c = self.n.setdefault(f, [0, 0])
+                c[0] += 1
+                c[1] += len(contracts)
+                return raw(contracts, *a, **kw)
+
+            api.snapshots = snapshots
+        except Exception as e:  # noqa: BLE001  包不起來就只記總用量
+            log(f"快照計數沒啟動：{type(e).__name__}")
+
+    def report(self, now, force=False):
+        if not force and self.last and (now - self.last).total_seconds() < 15 * 60:
+            return
+        self.last = now
+        try:
+            u = self.api.usage()
+            mb = f"已用 {u.bytes / 1e6:.0f} MB，剩 {u.remaining_bytes / 1e6:.0f} MB"
+        except Exception as e:  # noqa: BLE001
+            mb = f"讀不到（{type(e).__name__}）"
+        per = "、".join(f"{k} {v[0]} 次 {v[1]} 檔" for k, v in sorted(self.n.items(), key=lambda t: -t[1][1]))
+        log(f"永豐流量：{mb}；本程式快照累計 {per or '0 次'}")
+
+
 def fast_wait(sec: float, watch: list, clock=lambda: datetime.now(TPE), sleep=time.sleep):
     """等 sec 秒；08:59～09:08 改成每 3 秒看一次進場（09:01 晚一分鐘每筆就少約 0.08%）。
     快到 09:01、09:05 時先不回主迴圈，免得卡在 git 推送或其他快照"""
@@ -380,6 +412,7 @@ def main():
     flow.wap = wap
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
+    meter = SnapMeter(api)
     api.set_on_tick_stk_v1_callback(flow.on_tick)
     if dto is not None:
         dto.api = api
@@ -519,6 +552,7 @@ def main():
                 ovn.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"鎖漲停打開低接檢查失敗：{e}")
+        meter.report(now, done)
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
         publish(doc, not a.no_push)
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")
