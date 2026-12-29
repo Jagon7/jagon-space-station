@@ -1,7 +1,7 @@
 {
- "asof": "2026-12-28",
- "next": "2026-12-29",
- "updatedAt": "2026-12-28T22:21+08:00",
+ "asof": "2026-12-29",
+ "next": "2026-12-30",
+ "updatedAt": "2026-12-29T19:04+08:00",
  "ready": true,
  "params": {
   "drop": 12.0,
@@ -20,84 +20,61 @@
  },
  "cand": [
   {
-   "code": "4583",
-   "name": "台灣精銳",
-   "close": 346.0,
-   "drop3": -20.5,
-   "valueYi": 2.68,
-   "limit": 332.0,
-   "marginChg3": -18.7,
-   "tier": "A",
-   "disp": false
-  },
-  {
-   "code": "5274",
-   "name": "信驊",
-   "close": 9605.0,
-   "drop3": -18.6,
-   "valueYi": 56.89,
-   "limit": 9220,
-   "marginChg3": 1.2,
+   "code": "6423",
+   "name": "億而得",
+   "close": 94.5,
+   "drop3": -21.3,
+   "valueYi": 0.87,
+   "limit": 90.7,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   },
   {
-   "code": "3661",
-   "name": "世芯-KY",
-   "close": 3810.0,
-   "drop3": -18.3,
-   "valueYi": 184.4,
-   "limit": 3655,
-   "marginChg3": -10.5,
+   "code": "4147",
+   "name": "中裕",
+   "close": 60.7,
+   "drop3": -16.2,
+   "valueYi": 1.57,
+   "limit": 58.2,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   },
   {
-   "code": "3605",
-   "name": "宏致",
-   "close": 91.4,
-   "drop3": -17.7,
-   "valueYi": 10.23,
-   "limit": 87.7,
-   "marginChg3": -22.5,
-   "tier": "A",
+   "code": "7714",
+   "name": "創泓科技",
+   "close": 233.5,
+   "drop3": -14.2,
+   "valueYi": 6.79,
+   "limit": 224.0,
+   "marginChg3": null,
+   "tier": "B",
    "disp": false
   },
   {
-   "code": "5490",
-   "name": "同亨",
-   "close": 47.2,
-   "drop3": -17.5,
-   "valueYi": 5.02,
-   "limit": 45.3,
-   "marginChg3": -9.1,
+   "code": "6148",
+   "name": "驊宏資",
+   "close": 40.5,
+   "drop3": -13.5,
+   "valueYi": 6.26,
+   "limit": 38.85,
+   "marginChg3": null,
+   "tier": "B",
+   "disp": false
+  },
+  {
+   "code": "6752",
+   "name": "叡揚",
+   "close": 121.0,
+   "drop3": -13.3,
+   "valueYi": 2.05,
+   "limit": 116.0,
+   "marginChg3": null,
    "tier": "B",
    "disp": false
   }
  ],
- "skipped": [
-  {
-   "code": "6590",
-   "name": "普鴻",
-   "close": 189.5,
-   "drop3": -17.2,
-   "valueYi": 1.44,
-   "limit": 181.5,
-   "marginChg3": -1.7,
-   "tier": "B",
-   "disp": true
-  },
-  {
-   "code": "6614",
-   "name": "資拓宏宇",
-   "close": 73.1,
-   "drop3": -12.5,
-   "valueYi": 7.3,
-   "limit": 70.1,
-   "marginChg3": -1.6,
-   "tier": "B",
-   "disp": true
-  }
- ],
- "nAll": 45
+ "skipped": [],
+ "nAll": 8
 }
