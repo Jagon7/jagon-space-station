@@ -54,7 +54,6 @@ jobs:
         run: |
           TZ=Asia/Taipei python3 -u scripts/blackk2_live.py fill ${{ inputs.preview && '--dry-run' || '--push' }}
           TZ=Asia/Taipei python3 -u scripts/blackk2_live.py build
-          TZ=Asia/Taipei python3 -u scripts/blackk2_live.py alert ${{ inputs.preview && '--dry-run' || '' }}
         continue-on-error: true
         env:
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
@@ -65,7 +64,6 @@ jobs:
           TZ=Asia/Taipei python3 -u scripts/covernext_live.py fetch
           TZ=Asia/Taipei python3 -u scripts/covernext_live.py fill ${{ inputs.preview && '--dry-run' || '--push' }}
           TZ=Asia/Taipei python3 -u scripts/covernext_live.py build
-          TZ=Asia/Taipei python3 -u scripts/covernext_live.py alert ${{ inputs.preview && '--dry-run' || '' }}
         continue-on-error: true
         env:
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
@@ -75,7 +73,6 @@ jobs:
         run: |
           TZ=Asia/Taipei python3 -u scripts/dt50_live.py build
           TZ=Asia/Taipei python3 -u scripts/entry_score.py build || echo '::warning::進場分數沒算出來，明天照原名單推'
-          TZ=Asia/Taipei python3 -u scripts/dt50_live.py alert ${{ inputs.preview && '--dry-run' || '' }}
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -88,9 +85,10 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      - name: Day-trade lists for tomorrow
+      - name: Day-trade lists for tomorrow（全部當沖名單照策略總表夏普高→低一起發：85g 那則、股性黑K、融券回補隔天放空、隔夜強日內弱等；2026-12-29 起）
         run: TZ=Asia/Taipei python3 scripts/notify.py --dt-eve ${{ inputs.preview && '--preview' || '' }}
-        env:   # 當沖字卡（85g、高當沖比）直接發 Telegram；族群點火排入批次、最後一次推 LINE
+        env:   # 當沖字卡直接發 Telegram；族群點火排入批次、最後一次推 LINE
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Home page trade picks (首頁交易推薦；只算、不推播、不下單)

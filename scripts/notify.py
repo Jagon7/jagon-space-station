@@ -471,6 +471,9 @@ def send_telegram(msg, split: bool = False) -> int:
     不進 NOTIFY_BATCH（批次最後是合併推 LINE）。Msg 用 HTML 排版；split＝一個段落（策略）一則。
     Telegram 有設定就不會退回 LINE（使用者要求當沖名單一律不發 LINE；12/3 曾因第 3 段斷線整則退回 LINE）：
     重試後還是送不出去就記在 data/notify/undelivered.json；只有完全沒設定 Telegram 才退回 send()"""
+    if EVE_QUEUE is not None and not isinstance(msg, str):   # 明日預覽：先收起來，最後照夏普排好一起發
+        _eve_enqueue(msg, split)
+        return 1
     text = msg if isinstance(msg, str) else msg.text()
     configured = bool((os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip() and (os.environ.get("TELEGRAM_CHAT_ID") or "").strip())
     if _telegram(text, None if isinstance(msg, str) else msg.telegram(split_sections=split)):
@@ -1307,9 +1310,28 @@ def _scev(strat: str, c: dict) -> str:
     return _join(_sc(c), _ev_txt(strat, r["score"]) if r else "")
 
 
+# 推播的策略代號 → 策略總表（data/research/scorecard.json）的代號；None＝總表沒有，夏普不知道
+DT_SHARPE_KEY = {"luLock": "luLock", "H1": "overnightWeak", "exhaust": "exhaust", "g85": "g85", "blackbody": "blackbody",
+                 "gWeak": "gWeak", "covernext": "covernext", "HOT": "hotRed", "V1X": "dtSurge", "dtFade": "dtFade",
+                 "euphoria": "euphoria", "weakpop": "weakpop", "mcpre": None, "panic": None, "bigfade": None}
+_DT_SHARPE = None
+
+
+def dt_sharpe() -> dict:
+    """{推播代號: 策略總表的夏普 或 None}（2026-12-29 使用者：隔日當沖推播照夏普高→低排）"""
+    global _DT_SHARPE
+    if _DT_SHARPE is None:
+        sc = load_data("research/scorecard.json", {}) or {}
+        _DT_SHARPE = {k: (sc.get(v) or {}).get("sharpe") if v else None for k, v in DT_SHARPE_KEY.items()}
+    return _DT_SHARPE
+
+
 def _dt_order() -> list:
-    """當沖策略的排列順序＝strat_ev.json 的 order.daytrade（整體預期每筆高→低）"""
-    return list(((_ev_doc().get("order") or {}).get("daytrade")) or DT_ORDER_DEFAULT)
+    """當沖策略的排列順序＝策略總表的夏普高→低（2026-12-29 起；之前是 strat_ev.json 的預期每筆）；沒有夏普的放最後，照舊順序"""
+    old = list(((_ev_doc().get("order") or {}).get("daytrade")) or DT_ORDER_DEFAULT)
+    keys = list(DT_SHARPE_KEY) + [k for k in old if k not in DT_SHARPE_KEY]
+    sh = dt_sharpe()
+    return sorted(keys, key=lambda k: (sh.get(k) is None, -(sh.get(k) or 0), old.index(k) if k in old else len(old)))
 
 
 def _by_order(keys) -> list:
@@ -1427,6 +1449,83 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
 DT_EVE_STATE = ROOT / "data" / "notify" / "dt-eve-sent.json"
 
 
+EVE_QUEUE: list | None = None   # 明日預覽收集中的訊息 [(策略代號, Msg, split)]
+EVE_KEY: str | None = None      # 正在呼叫的外部推播屬於哪個策略（段落標題認不出來時用）
+# 段落標題 → 策略代號（先比對的先算：「當沖比暴增（候選，要等力竭）」不能被認成力竭反轉）
+EVE_SEC = [("今日總覽", "_head"), ("當沖比暴增", "V1X"), ("隔夜強日內弱", "H1"), ("人氣王收紅", "HOT"), ("漲停隔日黑K", "luLock"),
+           ("股性黑K", "blackbody"), ("力竭", "exhaust"), ("85g", "g85"), ("空族群弱勢", "gWeak"), ("融券", "covernext"),
+           ("連跌", "mcpre"), ("高當沖比", "dtFade")]
+
+
+def _eve_sec_key(title: str):
+    return next((k for pat, k in EVE_SEC if pat in title), None)
+
+
+def _eve_enqueue(msg, split: bool):
+    """一則訊息裡有好幾個策略段落（85g 那則、隔夜強日內弱那則）→ 每個策略切成一則，各自排序；認不出來的段落跟著前一段"""
+    from line_flex import Msg as _M
+    chunks, cur, key = [], [], None
+    for it in msg.items:
+        k = _eve_sec_key(it[1]) if it[0] == "section" else None
+        if k and any(x[0] == "section" for x in cur):
+            chunks.append((key, cur))
+            cur, key = [], None
+        if k and key is None:
+            key = k
+        cur.append(it)
+    chunks.append((key, cur))
+    for i, (k, items) in enumerate(chunks):
+        mm = _M(msg.title if i == 0 else msg.title.split("：")[0] + "：" + (next((x[1] for x in items if x[0] == "section"), "") or "續"),
+                msg.subtitle, msg.accent, msg.url, msg.button)
+        mm.items = items
+        if not k and not EVE_KEY and "明日預覽" in msg.title:
+            k = "_head"   # 「定案沒有變動」這類總說明放最前面
+        EVE_QUEUE.append((k or EVE_KEY or "_other", mm, split))
+
+
+def _eve_flush(dry: bool):
+    """照策略總表夏普高→低發；今日總覽最前面，認不出來的（族群點火等）最後"""
+    global EVE_QUEUE
+    q, EVE_QUEUE = EVE_QUEUE or [], None
+    o = _dt_order()
+    rank = lambda k: -1 if k == "_head" else o.index(k) if k in o else len(o) + 1  # noqa: E731
+    q = sorted(q, key=lambda t: rank(t[0]))   # 同策略照原本順序（sorted 是穩定的）
+    sh = dt_sharpe()
+    print("明日預覽發送順序：" + "、".join(f"{k}（夏普 {sh[k]:.2f}）" if sh.get(k) is not None else f"{k}（夏普不知道）" for k in dict.fromkeys(t[0] for t in q)))
+    if dry:
+        return
+    for _k, m, split in q:
+        send_telegram(m, split=split)
+
+
+EVE_EXT = [("blackbody", "blackk2_live"), ("covernext", "covernext_live"), ("H1", "dt50_live")]   # 原本各自在 dt-evening 的步驟裡發
+
+
+def dt_eve_run(dry: bool, force: bool = False) -> int:
+    """明日預覽全部當沖名單（85g 那則、連跌開低、股性黑K、融券回補隔天放空、隔夜強日內弱／人氣王收紅／當沖比暴增）
+    先收起來，照策略總表的回測夏普高→低一起發（2026-12-29 使用者）。各程式自己的「今晚發過沒」照舊"""
+    global EVE_QUEUE, EVE_KEY
+    EVE_QUEUE = []
+    rc = 0
+    try:
+        try:
+            rc = dt_eve_alert(dry, force=force)
+        except Exception as e:  # noqa: BLE001
+            print(f"當沖明日預覽失敗：{type(e).__name__} {e}")
+            rc = 1
+        import importlib
+        for key, mod in EVE_EXT:
+            EVE_KEY = key
+            try:
+                importlib.import_module(mod).alert(dry)
+            except Exception as e:  # noqa: BLE001
+                print(f"{mod} 明日名單推播失敗：{type(e).__name__} {e}")
+        EVE_KEY = None
+    finally:
+        _eve_flush(dry)
+    return rc
+
+
 def dt_eve_alert(dry: bool, force: bool = False) -> int:
     """當沖清單前一晚預覽（明天是交易日的晚上 21:00，週日晚上也發）：最近一個交易日收盤後就能算出的 85g、空族群弱勢、
     散戶擁擠＋力竭反轉、高當沖比先發一版；隔天 08:30 正式版再依美股收盤（大小型股過濾）與最新公告更新。
@@ -1537,7 +1636,14 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
         except Exception as e:  # noqa: BLE001
             print(f"連跌開低名單推播失敗：{e}")
     # 發送順序＝strat_ev.json 的 order.daytrade（2026-12-17 起）：連跌開低、85g 那則（漲停隔日黑K／力竭／空族群弱勢／85g）、高當沖比；族群點火是波段，放最後
-    sends = {"mcpre": _mcpre, "g85": lambda: g85_alert(dry, eve=True), "dtFade": lambda: turnover_alert(dry, eve=True)}
+    def _mcpre_k():
+        global EVE_KEY
+        EVE_KEY = "mcpre"
+        try:
+            _mcpre()
+        finally:
+            EVE_KEY = None
+    sends = {"mcpre": _mcpre_k, "g85": lambda: g85_alert(dry, eve=True), "dtFade": lambda: turnover_alert(dry, eve=True)}
     if EVE_STAGE == "draft" or "dtFade" in DROPPED_DT:
         sends.pop("dtFade")   # 高當沖比要等當沖量，定案版才發
     grp = {"mcpre": ["mcpre"], "g85": ["luLock", "exhaust", "gWeak", "g85"], "dtFade": ["dtFade"]}   # 一則訊息裡最前面的策略決定這則的位置
@@ -1620,7 +1726,7 @@ def _dt_preview_write(last: str, today: str, now, pv: dict | None, stage: str = 
             o = _dt_order()
             doc = {"asof": last, "next": today, "updatedAt": now.isoformat(timespec="minutes"), "order": o,
                    "stage": stage,
-                   "note": "當沖明日預覽的候選（順序同 Telegram 推播；strats 依 order 排，各策略內依因子分數）。belowThreshold＝分數低於門檻、推播沒列；"
+                   "note": "當沖明日預覽的候選（順序同 Telegram 推播；strats 依 order 排＝策略總表夏普高→低（2026-12-29 起），各策略內依因子分數）。belowThreshold＝分數低於門檻、推播沒列；"
                            "ev＝研究的預期每筆報酬 %（扣成本，data/research/strat_ev.json）；stage＝draft 初版（還沒剔除暫停先賣後買、沒有高當沖比與散戶擁擠）／final 定案；"
                            "明早 08:30 正式版會依美股與最新公告更新",
                    "strats": {k: pv["strats"][k] for k in _by_order(pv["strats"])}}
@@ -1638,6 +1744,9 @@ def _dt_preview_write(last: str, today: str, now, pv: dict | None, stage: str = 
                                                "scoreWhy": f"{x['why']}・20 日均成交 {x['valYi']:g} 億（照成交大小排，沒有分數）"} for x in cn["cand"]]
         except (OSError, ValueError, KeyError):
             pass
+        doc["strats"] = {k: doc["strats"][k] for k in _by_order(doc["strats"])}   # 股性黑K、融券回補也照夏普排進去
+        doc["order"] = _dt_order()
+        doc["sharpe"] = {k: dt_sharpe().get(k) for k in doc["strats"]}   # 策略總表的夏普；null＝不知道
         path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"明日預覽資料：{path}（{doc.get('stage')}；{', '.join(f'{k} {len(v)}' for k, v in doc['strats'].items())}）")
     except Exception as e:  # noqa: BLE001
@@ -1908,7 +2017,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     o = _dt_order()
     summ.sort(key=lambda x: o.index(x[0]) if x[0] in o else len(o))
     block = [("section", "今日總覽", ""), *[("kv", a_, f"{b_}・{c_}", INK) for _k, a_, b_, c_ in summ],
-             ("line", "停損一律昨收 +7.5%；順序＝各策略整體預期每筆高→低", FLAT, False)]
+             ("line", "停損一律昨收 +7.5%；策略順序＝策略總表的回測夏普高→低", FLAT, False)]
     if eve and EVE_STAGE == "draft" and "dtFade" not in DROPPED_DT:
         summ.append(("dtFade", "高當沖比開高走低", "等當沖量", "定案版另一則"))
         summ.sort(key=lambda x: o.index(x[0]) if x[0] in o else len(o))
@@ -3845,7 +3954,7 @@ def main():
     if a.active_alert:
         return active_alert(a.dry_run, force=a.preview)
     if a.dt_eve:
-        return dt_eve_alert(a.dry_run, force=a.preview)
+        return dt_eve_run(a.dry_run, force=a.preview)
     if a.theme_ignite:
         return theme_ignite_alert(a.dry_run, force=a.preview)
     if a.g85_alert:
