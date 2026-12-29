@@ -464,7 +464,7 @@ _PW_PREF = ["d", "date", "k", "code", "name", "rank", "score", "start", "end", "
 
 def _pw_table(rows, cols=None, labels=None):
     """list[dict] 或 list[list] → {"cols": [中文欄名], "rows": [[值]]}；dict 只留常見欄位（照 _PW_PREF 排）"""
-    rows = rows or []
+    rows = rows if isinstance(rows, list) else []   # 有的紙上紀錄把筆數（int）放在同名欄位（qm_ep_paper 的 cands），不是表格
     if not rows:
         return {"cols": [], "rows": []}
     if isinstance(rows[0], dict):
