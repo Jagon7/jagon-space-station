@@ -1733,7 +1733,7 @@ def _dt_preview_write(last: str, today: str, now, pv: dict | None, stage: str = 
         try:   # 試行：股性黑K、弱勢股急漲（scripts/blackk2_live.py；網站讀 strats.blackbody／weakpop）
             bk = json.loads((ROOT / "data" / "strategy" / "blackk2_live.json").read_text(encoding="utf-8"))
             if bk.get("next") == today:
-                for k in ("blackbody", "weakpop"):
+                for k in ("blackbody",):   # 弱勢股急漲 12-27 使用者取消（停推播，紀錄照留），不列進預覽
                     doc["strats"][k] = (bk.get("cand") or {}).get(k, {}).get("list") or []
         except (OSError, ValueError):
             pass
