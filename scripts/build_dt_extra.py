@@ -77,6 +77,13 @@ def build_panic(data_dir: Path, out: Path, days: int = 30):
     reg = _load(data_dir / "research" / "registry.json", {}) or {}
     mc = _load(data_dir / "strategy" / "margincall_pre.json", {}) or {}
     files = sorted((data_dir / "flow").glob("20*.json"))
+    try:   # 明天名單：連最好情況都低於門檻的不列（推播也不列）；名單檔照留
+        import strat_score as SS
+        ctx = SS.Ctx(mc["next"])
+        pre_low = {c["code"] for c in mc.get("cand") or [] if (SS.score("mcpre", c["code"], ctx) or {}).get("status") == "no"}
+    except Exception as e:  # noqa: BLE001
+        print(f"連跌開低評分失敗，不排除：{e}")
+        pre_low = set()
     hist = []
     for f in reversed(files):
         d = _load(f, {}) or {}
@@ -101,14 +108,16 @@ def build_panic(data_dir: Path, out: Path, days: int = 30):
             # 跟推播同一套：因子分數高 → 低，同分再看預期報酬
             return sorted(rows, key=lambda r: (-(r["score"] if r["score"] is not None else -99), -(r["ev"] if r["ev"] is not None else -99)))
 
+        mrows = ranked([row(x, "mcpre") for x in p.get("mc") or []])
+        mlow = [r for r in mrows if r["scoreStatus"] == "no"]
         hist.append({"date": d.get("date") or f.stem, "shareSim": p.get("shareSim"), "nSim": p.get("nSim"), "shareOpen": p.get("shareOpen"),
                      "tw0915": chk.get("twApprox"), "panic": ranked([row(x, "panic") for x in p.get("panic") or []]),
-                     "mc": ranked([row(x, "mcpre") for x in p.get("mc") or []])})
+                     "mc": [r for r in mrows if r["scoreStatus"] != "no"], "mcLow": len(mlow)})
         if len(hist) >= days:
             break
     doc = {"updatedAt": mc.get("updatedAt"),
            "pre": {"asof": mc.get("asof"), "next": mc.get("next"), "ready": mc.get("ready"), "params": mc.get("params"),
-                   "cand": mc.get("cand") or [], "skipped": mc.get("skipped") or [], "backtest": mc.get("backtest")},
+                   "cand": [c for c in mc.get("cand") or [] if c["code"] not in pre_low], "nLow": len(pre_low), "skipped": mc.get("skipped") or [], "backtest": mc.get("backtest")},
            "days": hist,
            "bt": {"panic": _reg(reg, "dt_panic"), "mcpre": _reg(reg, "dt_margincall_pre")},
            "evNote": evd.get("note")}
@@ -248,6 +257,18 @@ def build_climb(data_dir: Path, out: Path):
 TRIAL_NAMES = {"blackbody": "股性黑K", "weakpop": "弱勢股急漲（已取消）", "covernext": "融券最後回補日隔天放空"}
 
 
+def _entry_low(key: str, day: str | None, data_dir: Path) -> set:
+    """進場分數不到門檻的（前一晚就確定的＋09:00 開盤後判斷的），網頁名單不列"""
+    if not day:
+        return set()
+    try:
+        import entry_score
+        return entry_score.excluded(key, day, data_dir)
+    except Exception as e:  # noqa: BLE001
+        print(f"進場分數讀不到，不排除：{e}")
+        return set()
+
+
 def build_preview(data_dir: Path, out: Path):
     """當沖明日預覽：照推播順序。策略中文名和整體預期報酬取 strat_ev.json"""
     pv = _load(data_dir / "strategy" / "dt_preview.json", None)
@@ -258,8 +279,12 @@ def build_preview(data_dir: Path, out: Path):
         keys = sorted((pv.get("strats") or {}), key=lambda k: order.index(k) if k in order else len(order))
         for k in keys:
             e = evd.get(k) or {}
-            strats.append({"key": k, "name": e.get("name") or TRIAL_NAMES.get(k) or k, "th": e.get("th"), "evAll": _r((e.get("all") or {}).get("avg"), 2), "winAll": (e.get("all") or {}).get("win"),
-                           "rows": pv["strats"][k] or []})
+            rows = pv["strats"][k] or []   # 低於門檻的不給網頁列名單，只留代號（各頁候選表用來濾掉）；dt_preview.json 原檔照留
+            low = {r["code"] for r in rows if r.get("belowThreshold")}
+            if k == "g85":
+                low |= _entry_low("g85", pv.get("next"), data_dir) & {r["code"] for r in rows}
+            strats.append({"key": k, "low": sorted(low), "name": e.get("name") or TRIAL_NAMES.get(k) or k, "th": e.get("th"), "evAll": _r((e.get("all") or {}).get("avg"), 2), "winAll": (e.get("all") or {}).get("win"),
+                           "rows": [r for r in rows if r["code"] not in low]})
     doc = {"ready": pv is not None, "asof": (pv or {}).get("asof"), "next": (pv or {}).get("next"), "updatedAt": (pv or {}).get("updatedAt"),
            "stage": (pv or {}).get("stage"), "note": (pv or {}).get("note"), "strats": strats}
     _dump(out / "dt_preview.json", doc)
@@ -471,10 +496,14 @@ def build_paper_watch(data_dir: Path, out: Path):
         lst = (w or {}).get(k)
         td = _load(st / "dt50_today.json", None) or {}   # 營運每晚 dt-evening 寫的明天名單（推播同一份），比紙上紀錄的 watch 新就用它
         if isinstance(td.get(k), list) and (td.get("asof") or "") >= (wd or ""):
+            no = _entry_low("H1", td.get("date"), data_dir) if k == "H1" else set()
+            rows = [r for r in td[k] if r.get("code") not in no]
+            nlow = len(td[k]) - len(rows)
             ex = {"HOT": ["turn", "chg"], "V1X": ["dtrJump"]}.get(k, [])
-            tl = _pw_table(td[k], ["rank", "code", "name", "close", "stop"] + ex + ["block"],
+            tl = _pw_table(rows, ["rank", "code", "name", "close", "stop"] + ex + ["block"],
                            {"close": "收盤", "stop": "停損", "turn": "週轉率%", "chg": "漲幅%", "dtrJump": "當沖比增加（百分點）", "block": "不能做的原因"})
-            latest_td = {"date": td.get("date"), "label": f"{td.get('date')} 名單（{td.get('asof')} 收盤後算，推播同一份）", "why": "" if td[k] else "沒有股票符合", **tl}
+            latest_td = {"date": td.get("date"), "label": f"{td.get('date')} 名單（{td.get('asof')} 收盤後算，推播同一份）" + (f"・已排除 {nlow} 檔進場分數不到門檻" if nlow else ""),
+                         "why": "" if rows else "候選的進場分數都不到門檻" if nlow else "沒有股票符合", **tl}
         else:
             latest_td = None
         dd, day = _pw_latest(dt.get("days") or {})

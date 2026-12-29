@@ -5,9 +5,9 @@ import { useStaticJson } from "@/lib/static-json";
 import { useWatchlist } from "@/lib/watchlist";
 import { Empty, Kpi, KpiRow, Note, Pills, SortTable, type Column } from "@/components/data-ui";
 
-type Up = { date: string; code: string; name: string; mk: string; kind: string; cash: number; close: number; y: number | null; valYi: number; sf: boolean; dealer: number; noShort: boolean; ok: boolean; tomorrow: boolean;
+type Up = { date: string; code: string; name: string; mk: string; kind: string; cash: number; close: number; y: number | null; valYi: number; sf: boolean; dealer: number; noShort: boolean; ok: boolean; low?: boolean; tomorrow: boolean;
   hq: number | null; fx: number | null; hqTop: [string, number][]; hqLots: number | null };
-type Pos = { date: string; code: string; name: string; y: number; sf: boolean; entry: number; last: number; ret: number; day: number; blacks: number; exit?: string };
+type Pos = { date: string; code: string; name: string; y: number; sf: boolean; entry: number; last: number; ret: number; day: number; blacks: number; exit?: string; low?: boolean };
 type G = { group: string; n: number; avg: number; med: number; win: number; ctl: number | null; netFut: number; netStk: number; black3: number; path: number[] };
 type Rec = [string, string, string, number, boolean, number, number, (number | null)?];
 type Bt = { updatedAt: string; hold: number; costFut: number; costStk: number; from: string; to: string; n: number; groups: G[]; years: G[]; recent: Rec[];
@@ -30,7 +30,10 @@ export default function ExdivDashboard() {
   const bt = data.backtest;
   const main = bt.hqGroups?.find((g) => g.group.includes("總公司淨買 ≥") && g.group.includes("有個股期")) ?? bt.groups?.find((g) => g.group.includes("有個股期") && g.group.includes("4%"));
   const hqMin = data.hqMin ?? bt.hqMin ?? 2;
-  const ok = data.upcoming.filter((u) => u.ok);
+  // 因子分數低於門檻的（明天除息、持有中）推播不推，這裡也不列，只寫檔數
+  const upcoming = data.upcoming.filter((u) => !u.low), active = data.active.filter((p) => !p.low);
+  const nLow = data.upcoming.length - upcoming.length + data.active.length - active.length;
+  const ok = upcoming.filter((u) => u.ok);
   const tmr = ok.filter((u) => u.tomorrow);
   const stock = (code: string, name: string, mk?: string) => (
     <span className="whitespace-nowrap">
@@ -90,22 +93,23 @@ export default function ExdivDashboard() {
       <KpiRow>
         <Kpi label={`${md(data.next)} 除息・符合條件`} value={tmr.length} unit="檔" sub={tmr.map((u) => u.name).join("、") || "—"} color="text-[#f05252]" />
         <Kpi label="未來 14 天符合條件" value={ok.length} unit="檔" sub={`殖利率 ≥ ${data.minYield}%、總公司淨買 ≥ ${hqMin}%`} />
-        <Kpi label="持有中（模擬）" value={data.active.length} unit="檔" sub={data.active.length ? `平均 ${pct(data.active.reduce((s, p) => s + p.ret, 0) / data.active.length)}` : undefined} />
+        <Kpi label="持有中（模擬）" value={active.length} unit="檔" sub={active.length ? `平均 ${pct(active.reduce((s, p) => s + p.ret, 0) / active.length)}` : undefined} />
         <Kpi label="回測：殖利率≥4%＋總公司買超＋個股期" value={main ? pct(main.avg) : "—"} color={gain(main?.avg)} sub={main ? `${main.n} 筆・勝率 ${main.win}%・扣成本 ${pct(main.netFut)}` : undefined} />
       </KpiRow>
 
       <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
         <Pills<View> value={view} onChange={setView} options={[
-          { value: "up", label: `即將除息（${data.upcoming.length}）` }, { value: "active", label: `持有中（${data.active.length}）` },
+          { value: "up", label: `即將除息（${upcoming.length}）` }, { value: "active", label: `持有中（${active.length}）` },
           { value: "done", label: `近期出場（${data.done.length}）` }, { value: "bt", label: "回測" }]} />
         {view === "up" && <label className="flex items-center gap-1.5 text-xs text-slate-400"><input type="checkbox" checked={onlyOk} onChange={(e) => setOnlyOk(e.target.checked)} />只看符合條件</label>}
       </div>
 
-      {view === "up" && ((onlyOk ? ok : data.upcoming).length
-        ? <SortTable<Up> rows={onlyOk ? ok : data.upcoming} columns={cUp} rowKey={(u) => u.date + u.code} initialSort={{ key: "date", desc: false }} />
+      {nLow > 0 && <p className="mb-2 text-[11px] text-[#7c8aa0]">另有 {nLow} 檔不符合進場門檻（分數不夠，或除息前一天加權跌 ≥ 1%），已排除。</p>}
+      {view === "up" && ((onlyOk ? ok : upcoming).length
+        ? <SortTable<Up> rows={onlyOk ? ok : upcoming} columns={cUp} rowKey={(u) => u.date + u.code} initialSort={{ key: "date", desc: false }} />
         : <Empty>未來 14 天沒有{onlyOk ? "符合條件的" : ""}除息股票（除息旺季在 6～9 月）。</Empty>)}
-      {view === "active" && (data.active.length
-        ? <SortTable<Pos> rows={data.active} columns={cPos(true)} rowKey={(p) => p.date + p.code} initialSort={{ key: "date", desc: true }} />
+      {view === "active" && (active.length
+        ? <SortTable<Pos> rows={active} columns={cPos(true)} rowKey={(p) => p.date + p.code} initialSort={{ key: "date", desc: true }} />
         : <Empty>目前沒有持有中的部位。</Empty>)}
       {view === "done" && (data.done.length
         ? <SortTable<Pos> rows={data.done} columns={cPos(false)} rowKey={(p) => p.date + p.code} initialSort={{ key: "date", desc: true }} />

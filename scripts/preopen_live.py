@@ -149,6 +149,14 @@ class PreopenLive:
     def _gaps(self, px: dict) -> dict:
         return {c: (p / self.ref[c] - 1) * 100 for c, p in px.items() if self.ref.get(c)}
 
+    @staticmethod
+    def _is_low(score: dict | None) -> bool:
+        return (score or {}).get("status") == "no"
+
+    def _mc_rows(self) -> list:
+        """開盤確認、09:15 檢查要列的連跌開低：低於門檻的不列（紀錄照留）"""
+        return [(x["code"], x["limit"], "連跌") for x in self.rec.get("mc") or [] if not self._is_low(x.get("score"))]
+
     def _sim_push(self):
         with self.lock:
             sim = dict(self.sim)
@@ -197,16 +205,17 @@ class PreopenLive:
             if SS and ctx:
                 try:
                     sc = SS.score("mcpre", c, ctx)
-                    if sc["status"] == "no":
+                    if self._is_low(sc):
                         st = f"分數 {sc['score']:+d} 低於門檻 → 建議刪單（{'・'.join(sc['parts'])}）；" + st
                 except Exception as e:  # noqa: BLE001
                     self.log(f"連跌開低評分失敗：{e}")
             mcs.append({"code": c, "name": x.get("name"), "sim": p, "gap": None if p is None or not ref else round((p / ref - 1) * 100, 2),
                         "limit": lim, "status": st, "tier": x.get("tier"), "score": sc})
-        self.rec["mc"] = mcs
+        self.rec["mc"] = mcs   # 紀錄照留全部；推播不列低於門檻的（2026-12-29 使用者）
+        low, mcs = [x for x in mcs if self._is_low(x["score"])], [x for x in mcs if not self._is_low(x["score"])]
         if self.send and self.euphoria:
             self._euphoria_push(eu_m, late=False)
-        if not self.send or (not self.panic and not mcs):
+        if not self.send or (not self.panic and not mcs and not low):
             return
         try:
             from line_flex import Msg
@@ -224,6 +233,8 @@ class PreopenLive:
                            why=f"試撮 {x['sim']:g}（{x['gap']:+.1f}%）" + (f"・{'・'.join(r['parts'])}" if r.get("parts") else ""))
                 m.line("回測（只用前 200 大、開盤價成交、一天 5 檔，2014～2026）：每筆 +1.85%、勝率 64%、夏普 1.31；"
                        "試撮和實際開盤價的差距還在記錄，先小量", color="#64748B")
+            if low:   # 昨晚推的時候還不知道 VIX，可能已經掛單 → 名單不列，但要提醒刪單
+                m.line(f"連跌開低：{len(low)} 檔今早分數低於門檻、不做，昨晚有掛單的請刪單（來不及刪而成交，一樣 13:25 前賣出）：" + "、".join(f"{x['name'] or x['code']}（{x['code']}）" for x in low), color="#DC2626", bold=True)
             if mcs:
                 m.section("連跌開低（昨晚名單）", f"{len(mcs)} 檔")
                 m.line("✅ 進場條件：昨晚名單已掛限價買（參考價 −4%）；試撮在跌停 → 刪單；09:00 沒成交 → 刪單", bold=True)
@@ -302,7 +313,7 @@ class PreopenLive:
                        score=_sc_text("euphoria", x.get("score")), color="#DC2626",
                        why="・".join((x.get("score") or {}).get("parts") or []) or "因子都在中間")
             if info.get("low"):
-                m.note("分數低於 −1 不列：" + "、".join(f"{x['name']}" for x in info["low"][:10]))
+                m.note(f"另有 {len(info['low'])} 檔分數低於 −1，已排除")
             m.note("回測 2014～2026：一年約 6 天有訊號、每筆 +0.59%（扣成本）、勝率 35%、夏普 0.83；大部分被停損、少數大跌賺很多，停損常被打到是正常的。"
                    "每筆 5～10 萬、一天最多 10 檔；只查行情，不會下單")
             self.send(m)
@@ -338,7 +349,7 @@ class PreopenLive:
                                    if len(pool) >= MIN_SIM else None)
         self.log("開盤：前 200 大開低 ≥ 2% 比例 " + ("—" if share is None else f"{share:.0%}") +
                  f"（試撮 {self.rec.get('shareSim')}）")
-        rows = [(x["code"], x["limit"], "恐慌") for x in self.panic] + [(x["code"], x["limit"], "連跌") for x in self.rec.get("mc") or []]
+        rows = [(x["code"], x["limit"], "恐慌") for x in self.panic] + self._mc_rows()
         eu = [] if (self.rec.get("euphoria") or {}).get("late") else self.euphoria   # 補發那則已經用開盤價列過
         if self.send and eu:
             try:
@@ -373,6 +384,9 @@ class PreopenLive:
                     st = "沒成交 → 刪單，不追"
                 gp = "" if o is None or not self.ref.get(c) else f"（{(o / self.ref[c] - 1) * 100:+.1f}%）"
                 m.stock(f"{kind}・{self.names.get(c, c)}", c, "—" if o is None else f"{o:g}{gp}", f"{lim:g} → {st}", color="#0F172A")
+            nlow = sum(self._is_low(x.get("score")) for x in self.rec.get("mc") or [])
+            if nlow:
+                m.note(f"連跌開低另有 {nlow} 檔分數低於門檻不列；如果忘了刪單而成交，一樣 13:25 前賣出")
             self.send(m)
         except Exception as e:  # noqa: BLE001
             self.log(f"開盤確認推播失敗：{e}")
@@ -390,7 +404,7 @@ class PreopenLive:
         self.rec["chk0915"] = {"twApprox": None if tw is None else round(tw, 2), "n": len(pool),
                                "last": {c: last.get(c) for c in [x["code"] for x in self.panic] + list(self.mc)}}
         self.log("09:15 檢查：前 200 大相對開盤（成交金額加權）" + ("—" if tw is None else f"{tw:+.2f}%"))
-        rows = [(x["code"], x["limit"], "恐慌") for x in self.panic] + [(x["code"], x["limit"], "連跌") for x in self.rec.get("mc") or []]
+        rows = [(x["code"], x["limit"], "恐慌") for x in self.panic] + self._mc_rows()
         rows = [(c, lim, k) for c, lim, k in rows if op.get(c) is not None and op[c] <= lim]   # 只看有成交的
         if not self.send or not rows or tw is None:
             return
