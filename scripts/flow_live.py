@@ -267,8 +267,20 @@ class SnapMeter:
         log(f"永豐流量：{mb}；本程式快照累計 {per or '0 次'}")
 
 
-SHED_MB = 150   # 剩不到這麼多 MB：只留策略要盯的逐筆，其他停訂（快照要留給量價齊揚、模擬單進場、13:15／13:20 判斷）
-WAP_END = (11, 30)
+SHED_MB, WAP_DROP_MB = 250, 120   # 剩不到 250 MB 開始停訂；剩不到 120 MB 連疑似投信股池也停（快照要留給模擬單進場、量價齊揚、13:15／13:20 判斷）
+WAP_END, ENTRY_END = (11, 30), (9, 47)   # 09:47 以後當沖都進場完了：只留有部位（還沒停損）的逐筆
+
+
+def active_codes(w) -> set:
+    """監控程式裡還需要逐筆的股票：有部位、還沒停損的；看不出來就全部"""
+    go, fired = getattr(w, "go", None), getattr(w, "fired", None)
+    if isinstance(go, dict):
+        st = getattr(w, "stopped", set())
+        return {k[1] if isinstance(k, tuple) else k for k in go if k not in st}
+    if isinstance(fired, dict):
+        st = getattr(w, "stopped", set())
+        return {c for c in fired if c not in st}
+    return set(w.codes())
 
 
 class Shed:
@@ -282,7 +294,7 @@ class Shed:
     def check(self, now, left):
         if left is None or left >= SHED_MB:
             return
-        keep = set(self.keep_fn(now))
+        keep = set(self.keep_fn(now, left))
         drop = sorted(self.on - keep)
         if not drop:
             return
@@ -301,7 +313,8 @@ class Shed:
                 from line_flex import Msg
                 m = Msg("⚠️ 永豐行情流量快用完", f"{now:%m/%d %H:%M}", accent="#64748B")
                 m.line(f"剩 {left:.0f} MB（上限約 524 MB，每天下午約 14 點重置）→ 資金流向頁停掉 {len(drop)} 檔逐筆，"
-                       f"只留推播要盯的 {len(self.on)} 檔；停損、盤中推播照常，資金流向 {self.at} 以後只算留下的股票", color="#DC2626")
+                       f"只留推播要盯的 {len(self.on)} 檔；停損、盤中推播照常，資金流向 {self.at} 以後只算留下的股票"
+                       f"；09:47 後只留有部位的，剩不到 {WAP_DROP_MB} MB 時疑似投信 11:30 名單也停", color="#DC2626")
                 self.send(m)
             except Exception as e:  # noqa: BLE001
                 log(f"流量通知推播失敗：{e}")
@@ -455,12 +468,16 @@ def main():
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
     meter = SnapMeter(api)
-    watchers = [w for w in (ex, lu, dto, bko, d50, v1x, nh) if w is not None]
+    watchers = [w for w in (ex, lu, dto, bko, d50, v1x, nh, *new) if w is not None]
 
-    def keep_codes(now):
-        k = set(c for w in watchers for c in w.codes())
-        if wap is not None and (now.hour, now.minute) < WAP_END:
-            k |= set(wap.codes)
+    def keep_codes(now, left):
+        hm = (now.hour, now.minute)
+        k = set().union(*(active_codes(w) if hm >= ENTRY_END else set(w.codes()) for w in watchers))
+        if wap is not None and hm < WAP_END:
+            if left >= WAP_DROP_MB:
+                k |= set(wap.codes)
+            elif not getattr(wap, "cut_at", None):
+                wap.cut_at = now.strftime("%H:%M")   # 11:30 改推「今天不出名單」
         return k
 
     shed = Shed(api, sj, codes, keep_codes, send=send)
