@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """股性黑K 重做，本機段 3：滾動重估的偏黑分數（每 20 個交易日用前 500 天重算權重），和現行照黑K幅度排比較。研究用
+  rows.json.gz（30 MB）不進 main：Actions 跑 research_blackk3.py rows 重產，或用 /mnt/project-files/research/blackk3/data/
   先跑 research_blackk3_m1.py build、research_blackk3_bars.py build
   study → data/research/blackk3/study.json（所有變形、10 個優化點、10 題攻防的數字）"""
 from __future__ import annotations
