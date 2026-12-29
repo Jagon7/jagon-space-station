@@ -534,6 +534,8 @@ def main():
     if cmd == "run" and (now.hour, now.minute) >= EXIT_AT:   # GitHub 備援排程常晚到下午才跑，不能蓋掉當天紀錄
         log("13:20 以後才啟動，不跑")
         return
+    if cmd == "check":
+        log("即時部位網頁：", autotrade_feed.check(os.environ.get("SITE_URL", ""), os.environ.get("AUTOTRADE_PAGE_KEY", "")))
     n, d = caps()
     b = SimBroker()
     log("模擬環境登入成功、商品檔已載入")
