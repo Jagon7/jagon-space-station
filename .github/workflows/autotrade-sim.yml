@@ -113,10 +113,3 @@ jobs:
           AUTOTRADE_PAGE_KEY: ${{ secrets.AUTOTRADE_PAGE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      - uses: actions/upload-artifact@v4   # 只有公開行情（1 分 K），沒有張數、金額
-        if: always()
-        with:
-          name: bars
-          path: bars.json
-          retention-days: 3
-          if-no-files-found: ignore

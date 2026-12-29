@@ -511,7 +511,7 @@ def watch(today):
 
 
 def daily(today):
-    """收盤後：當天明細＋進出場圖 → 網頁（要密碼）和 Telegram；bars.json 只有公開行情"""
+    """收盤後：當天明細＋進出場圖 → 網頁（要密碼）和 Telegram"""
     import autotrade_daily as Y
     rep = next((x for x in json.loads(OUT.read_text(encoding="utf-8"))["days"] if x["date"] == today), None)
     if rep is None:
@@ -531,8 +531,11 @@ def daily(today):
     log("每日結果", len(d["rows"]), "筆（紀錄", want, "筆），1 分 K", sum(bool(c["bars"]) for c in d["charts"].values()), "/", len(d["charts"]), "檔")
     if len(d["rows"]) != want:
         raise SystemExit("券商回報的成交和當天紀錄對不上，不發布")
-    Path("bars.json").write_text(json.dumps({"date": today, "charts": d["charts"]}, ensure_ascii=False), encoding="utf-8")
     if os.environ.get("DAILY_QUIET") == "true":
+        import base64
+        import gzip
+        z = base64.b64encode(gzip.compress(json.dumps(d["charts"]).encode(), mtime=0)).decode()   # 1 分 K 是公開行情；明細不印
+        print("\n".join("BARS " + z[i:i + 4000] for i in range(0, len(z), 4000)))
         log("只試跑：不更新網頁、不發 Telegram")
         return
     post = autotrade_feed.poster(os.environ.get("SITE_URL", ""), os.environ.get("AUTOTRADE_PAGE_KEY", ""), "?day=" + today)

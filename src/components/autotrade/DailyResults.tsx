@@ -1,0 +1,170 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Kpi, KpiRow } from "@/components/data-ui";
+import { API, box, money, px, tone } from "./shared";
+
+// 每日結果：scripts/autotrade_daily.py 收盤後送進 workers/live（?days=1 日期清單、?day= 一天的明細＋1 分 K）。和即時部位同一組密碼。
+type Sum = { n: number; win: number; pnl: number; ret: number | null; amount: number; stops: number; open: number };
+type Row = { strat: string; code: string; name: string; qty: number; covered: number; entry: number; exit: number | null; in: [string, string]; out: [string, string] | null;
+  amount: number; stop: number | null; why: string | null; pnl: number | null; ret: number | null; fills: [number, "S" | "B", number, number][] };
+type Chart = { prev: number | null; bars: [number, number, number, number, number][]; vwap: (number | null)[]; vol: number };
+type Day = { date: string; mode: string; cost: number; rows: Row[]; skips: { strat: string; code: string; name: string; why: string }[]; charts: Record<string, Chart>; sum: Sum };
+
+const pct = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
+const clock = (m: number) => `${String(9 + Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const span = (t: [string, string] | null) => (!t ? "—" : t[0] === t[1] ? t[0] : `${t[0]}～${t[1].slice(3)}`);
+
+/** 同一分鐘同方向的成交合成一點 */
+function marks(rows: Row[]) {
+  const g = new Map<string, { t: number; side: "S" | "B"; v: number; q: number; strat: string }>();
+  for (const r of rows) for (const [t, side, p, q] of r.fills) {
+    const k = `${r.strat}${Math.floor(t / 60)}${side}`, o = g.get(k) ?? { t: 0, side, v: 0, q: 0, strat: r.strat };
+    o.t += (t / 60 - 540) * q; o.v += p * q; o.q += q; g.set(k, o);
+  }
+  return [...g.values()].map((o) => ({ m: o.t / o.q, side: o.side, p: o.v / o.q, q: o.q, strat: o.strat }));
+}
+
+function IntradayChart({ c, rows }: { c: Chart; rows: Row[] }) {
+  const [at, setAt] = useState<number | null>(null);
+  const W = 640, H = 380, L = 52, R = 10, T = 10, PB = 268, VT = 288, VB = 356;
+  const M = useMemo(() => marks(rows), [rows]);
+  const g = useMemo(() => {
+    const ys = [...c.bars.flatMap((b) => [b[1], b[2]]), ...M.map((m) => m.p), ...(c.prev ? [c.prev] : [])];
+    let lo = Math.min(...ys), hi = Math.max(...ys);
+    const s = rows.find((r) => r.stop)?.stop ?? null, stop = s && s <= hi + (hi - lo) * 0.35 ? s : null;
+    if (stop) hi = Math.max(hi, stop);
+    const pad = (hi - lo) * 0.08 || 1;
+    lo -= pad; hi += pad;
+    return { lo, hi, stop, vm: Math.max(1, ...c.bars.map((b) => b[4])) };
+  }, [c, M, rows]);
+  const X = (m: number) => L + ((m + 3) / 276) * (W - L - R), Y = (p: number) => T + ((g.hi - p) / (g.hi - g.lo)) * (PB - T);
+  const line = (f: (i: number) => number | null) => c.bars.map((b, i) => { const v = f(i); return v == null ? "" : `${X(b[0]).toFixed(1)},${Y(v).toFixed(1)}`; }).filter(Boolean).join(" ");
+  const cur = at == null ? null : c.bars[at];
+  const hit = cur ? M.filter((m) => Math.abs(m.m - cur[0]) < 1.5) : [];
+  const ticks = [0, 1, 2, 3, 4].map((i) => g.lo + ((g.hi - g.lo) * (i + 0.5)) / 5);
+  return (
+    <div>
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-0.5 px-1 font-mono text-[11px] text-[#a3adbd]" aria-live="off">
+        {cur ? <><span className="text-white">{clock(cur[0])}</span><span>股價 {px(cur[3])}</span><span>均價 {px(c.vwap[at!])}</span><span>量 {cur[4].toLocaleString("en-US")} 張</span>
+          {hit.map((m, i) => <span key={i} className={m.side === "S" ? "text-[#4ade80]" : "text-[#f87171]"}>{m.side === "S" ? "進場" : "回補"} {m.q} 張 @{px(Math.round(m.p * 100) / 100)}</span>)}</>
+          : <><span><i className="mr-1 inline-block h-0.5 w-3 bg-[#f5c542] align-middle" />股價</span><span><i className="mr-1 inline-block h-0.5 w-3 bg-[#c084fc] align-middle" />當日均價</span>
+            {c.prev && <span><i className="mr-1 inline-block h-px w-3 bg-[#8b97ab] align-middle" />昨收 {px(c.prev)}</span>}{g.stop && <span><i className="mr-1 inline-block w-3 border-t border-dashed border-[#fb923c] align-middle" />停損 {px(g.stop)}</span>}</>}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full touch-pan-y select-none" role="img" aria-label="分時走勢與進出場點" onPointerLeave={() => setAt(null)}
+        onPointerMove={(e) => {
+          const b = e.currentTarget.getBoundingClientRect(), m = ((e.clientX - b.left) / b.width * W - L) / (W - L - R) * 276 - 3;
+          let k = 0;
+          c.bars.forEach((q, i) => { if (Math.abs(q[0] - m) < Math.abs(c.bars[k][0] - m)) k = i; });
+          setAt(k);
+        }}>
+        {ticks.map((p) => <g key={p}><line x1={L} x2={W - R} y1={Y(p)} y2={Y(p)} stroke="#1a2436" /><text x={L - 6} y={Y(p) + 4} textAnchor="end" fontSize="11" fill="#8b97ab">{px(Math.round(p * 10) / 10)}</text></g>)}
+        {[0, 60, 120, 180, 240].map((m) => <g key={m}><line x1={X(m)} x2={X(m)} y1={T} y2={VB} stroke="#1a2436" /><text x={X(m)} y={H - 8} textAnchor="middle" fontSize="11" fill="#8b97ab">{clock(m)}</text></g>)}
+        {c.prev && <line x1={L} x2={W - R} y1={Y(c.prev)} y2={Y(c.prev)} stroke="#8b97ab" />}
+        {g.stop && <line x1={L} x2={W - R} y1={Y(g.stop)} y2={Y(g.stop)} stroke="#fb923c" strokeDasharray="5 4" />}
+        <polyline points={line((i) => c.vwap[i])} fill="none" stroke="#c084fc" strokeWidth="1.3" />
+        <polyline points={line((i) => c.bars[i][3])} fill="none" stroke="#f5c542" strokeWidth="1.6" />
+        {c.bars.map((b) => <rect key={b[0]} x={X(b[0]) - 0.8} width="1.6" y={VB - (b[4] / g.vm) * (VB - VT)} height={(b[4] / g.vm) * (VB - VT)} fill="#7aa2f7" />)}
+        <text x={L - 6} y={VT + 8} textAnchor="end" fontSize="11" fill="#8b97ab">{g.vm.toLocaleString("en-US")}</text><text x={L - 6} y={VB} textAnchor="end" fontSize="11" fill="#8b97ab">張</text>
+        {cur && <line x1={X(cur[0])} x2={X(cur[0])} y1={T} y2={VB} stroke="#4f8cff" />}
+        {M.map((m, i) => <g key={i}><circle cx={X(m.m)} cy={Y(m.p)} r="8.5" fill={m.side === "S" ? "#16803c" : "#d23b3b"} stroke="#fff" strokeWidth="1.3" /><text x={X(m.m)} y={Y(m.p) + 4} textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff">{m.side}</text></g>)}
+      </svg>
+    </div>
+  );
+}
+
+export default function DailyResults({ tok, onBad }: { tok: string; onBad: () => void }) {
+  const [days, setDays] = useState<({ date: string } & Sum)[] | null>(null);
+  const [date, setDate] = useState("");
+  const [day, setDay] = useState<Day | null>(null);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    let on = true;
+    fetch(`${API}?days=1`, { headers: { "x-read": tok }, cache: "no-store" }).then(async (r) => {
+      const j = await r.json();
+      if (!on) return;
+      if (r.status === 401) return onBad();
+      if (!r.ok) return setErr(j.error ?? `HTTP ${r.status}`);
+      setDays(j.days); setDate((d) => d || (j.days[0]?.date ?? ""));
+    }).catch(() => on && setErr("連不上，請重新整理"));
+    return () => { on = false; };
+  }, [tok, onBad]);
+
+  useEffect(() => {
+    if (!date) return;
+    let on = true;
+    fetch(`${API}?day=${date}`, { headers: { "x-read": tok }, cache: "no-store" }).then(async (r) => {
+      const j = await r.json();
+      if (!on) return;
+      if (r.ok) { setDay(j.day); setErr(""); } else setErr(j.error ?? `HTTP ${r.status}`);
+    }).catch(() => on && setErr("連不上，請重新整理"));
+    return () => { on = false; };
+  }, [date, tok]);
+
+  if (err) return <div role="alert" className="py-16 text-center text-sm text-[#fbbf24]">{err}</div>;
+  if (!days) return <div className="py-16 text-center text-sm text-[#8b97ab]">載入中…</div>;
+  if (!days.length) return <div className="py-16 text-center text-sm text-[#8b97ab]">還沒有每日結果：每個交易日約 13:35 更新。</div>;
+  const total = days.reduce((a, d) => a + d.pnl, 0);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-[#8b97ab]">
+        <label htmlFor="d">日期</label>
+        <select id="d" value={date} onChange={(e) => setDate(e.target.value)} className="rounded-lg border border-[#243247] bg-[#080c16] px-3 py-2 font-mono text-sm text-white">
+          {days.map((d) => <option key={d.date} value={d.date}>{d.date}　{money(d.pnl)} 元</option>)}
+        </select>
+        <span>共 {days.length} 天，累計 <b className={`font-mono ${tone(total)}`}>{money(total)}</b> 元</span>
+      </div>
+      {!day || day.date !== date ? <div className="py-16 text-center text-sm text-[#8b97ab]">載入中…</div> : <>
+        <KpiRow>
+          <Kpi label="損益（元）" value={money(day.sum.pnl)} color={tone(day.sum.pnl)} />
+          <Kpi label="平均每筆" value={pct(day.sum.ret)} color={tone(day.sum.ret)} />
+          <Kpi label="賺／全部" value={`${day.sum.win}／${day.sum.n}`} unit="筆" sub={`停損 ${day.sum.stops}`} />
+          <Kpi label="累計進場（萬元）" value={Math.round(day.sum.amount / 1e4).toLocaleString("en-US")} />
+        </KpiRow>
+        {day.sum.open > 0 && <div role="alert" className="rounded-xl border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-4 py-3 text-sm text-[#fbbf24]">有 {day.sum.open} 筆收盤前沒有補回。</div>}
+
+        <section className={box}>
+          <h2 className="px-4 pt-3 text-sm font-semibold text-white">明細表</h2>
+          <p className="px-4 pb-2 text-[11px] leading-relaxed text-[#8b97ab]">{day.mode === "sim" ? "永豐模擬環境，不是真的成交。" : ""}全部先賣後買；時間是第一筆到最後一筆成交。損益已扣估計成本（來回約 {(day.cost * 100).toFixed(2)}%）。</p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[980px] text-xs">
+              <thead className="text-[#8b97ab]"><tr className="border-b border-[#243247]">
+                {["股票", "策略", "張數", "進場時間", "進場均價", "出場時間", "出場均價", "出場原因", "報酬", "損益（元）", "當天總量（張）"].map((h, i) => <th key={h} className={`whitespace-nowrap px-3 py-2 font-normal ${[2, 4, 6, 8, 9, 10].includes(i) ? "text-right" : "text-left"} ${i ? "" : "sticky left-0 bg-[#0d1220]"}`}>{h}</th>)}
+              </tr></thead>
+              <tbody className="font-mono text-slate-300">{day.rows.map((r) => (
+                <tr key={r.strat + r.code} className="border-b border-[#1a2436]">
+                  <td className="sticky left-0 whitespace-nowrap bg-[#0d1220] px-3 py-2 font-sans"><a href={`#c${r.code}`} className="text-white underline decoration-[#4f8cff]/50 underline-offset-2">{r.name}</a> <span className="font-mono text-[#8b97ab]">{r.code}</span></td>
+                  <td className="whitespace-nowrap px-3 font-sans">{r.strat}</td><td className="px-3 text-right">{r.qty}</td>
+                  <td className="whitespace-nowrap px-3">{span(r.in)}</td><td className="px-3 text-right">{px(r.entry)}</td><td className="whitespace-nowrap px-3">{span(r.out)}</td><td className="px-3 text-right">{px(r.exit)}</td>
+                  <td className="whitespace-nowrap px-3 font-sans">{r.covered < r.qty ? `還有 ${r.qty - r.covered} 張沒補回` : r.why ?? "—"}</td>
+                  <td className={`px-3 text-right ${tone(r.ret)}`}>{pct(r.ret)}</td><td className={`px-3 text-right ${tone(r.pnl)}`}>{r.pnl == null ? "—" : money(r.pnl)}</td>
+                  <td className="px-3 text-right">{day.charts[r.code]?.vol ? day.charts[r.code].vol.toLocaleString("en-US") : "不知道"}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        </section>
+
+        <section>
+          <h2 className="mb-1 text-sm font-semibold text-white">進出場圖</h2>
+          <p className="mb-3 text-xs text-[#8b97ab]"><b className="text-[#4ade80]">S</b> 是放空進場，<b className="text-[#f87171]">B</b> 是回補出場；同一分鐘的成交合成一點。下方是每分鐘成交量。</p>
+          <div className="grid gap-4 lg:grid-cols-2">{Object.entries(day.charts).map(([code, c]) => {
+            const rs = day.rows.filter((r) => r.code === code);
+            return (
+              <article key={code} id={`c${code}`} className={`${box} scroll-mt-20 p-3`}>
+                {rs.map((r) => <div key={r.strat} className="flex flex-wrap items-baseline justify-between gap-x-3 px-1 text-xs text-[#a3adbd]">
+                  <span><b className="text-sm text-white">{r.name}</b> <span className="font-mono">{code}</span>・{r.strat}・{r.qty} 張</span><span className={`font-mono font-semibold ${tone(r.ret)}`}>{pct(r.ret)}　{r.pnl == null ? "" : money(r.pnl)}</span></div>)}
+                {c.bars.length ? <IntradayChart c={c} rows={rs} /> : <p className="px-1 py-10 text-center text-xs text-[#8b97ab]">拿不到 1 分 K，畫不出圖。</p>}
+              </article>);
+          })}</div>
+        </section>
+
+        {day.skips.length > 0 && <section className={`${box} p-4`}>
+          <h2 className="mb-2 text-sm font-semibold text-white">沒進場的（{day.skips.length} 筆）和原因</h2>
+          <ul className="space-y-1 text-xs leading-relaxed text-[#a3adbd]">{day.skips.map((r) => <li key={r.strat + r.code}>{r.name}{r.code}（{r.strat}）：{r.why}</li>)}</ul>
+        </section>}
+      </>}
+    </div>
+  );
+}
