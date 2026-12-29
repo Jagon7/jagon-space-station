@@ -15,7 +15,7 @@
   13:20 起全部回補（實測 13:20 補夏普 2.49、收盤補 2.37），留 10 分鐘處理沒補到的
 部位完全由券商回報推算（委託的自訂欄位＝策略字母＋代號＋E 進場／X 回補）→ 程式重開不會重複送單；送單結果不明時先對帳、不盲目重送
 紀錄：data/strategy/autotrade_sim.json（只有價格、報酬、滑價檔數，不寫張數和金額）；委託、成交、退單、停損、異常、收盤總結發 Telegram，即時部位送到網頁 /autotrade（autotrade_feed.py）
-用法：python scripts/autotrade_sim.py run｜check（只驗證登入和設定，不下單）｜watch（flow-live 08:40 啟動時檢查今天的 run 有沒有在跑，沒有就發 Telegram）
+用法：python scripts/autotrade_sim.py run｜daily（收盤後的明細和進出場圖，見 autotrade_daily.py）｜check（只驗證登入和設定，不下單）｜watch（flow-live 08:40 啟動時檢查今天的 run 有沒有在跑，沒有就發 Telegram）
 """
 from __future__ import annotations
 
@@ -162,7 +162,7 @@ class SimBroker:
         for t in self._trades():
             deals = [(float(d.price), int(d.quantity)) for d in t.status.deals]
             st = t.status.status
-            out.append({"id": t.status.id, "tag": t.order.custom_field or "", "status": str(getattr(st, "value", st)), "msg": t.status.msg or "",
+            out.append({"id": t.status.id, "deals": [(float(d.price), int(d.quantity), float(d.ts)) for d in t.status.deals], "tag": t.order.custom_field or "", "status": str(getattr(st, "value", st)), "msg": t.status.msg or "",
                         "price": float(t.order.price), "qty": int(t.order.quantity), "filled": sum(q for _, q in deals), "value": sum(p * q for p, q in deals) * 1000})
         return out
 
@@ -486,9 +486,8 @@ def summary(rep):
     if done:
         sl = [r["slipTicks"] for r in done if "slipTicks" in r]
         out.append(f"平均每檔 {sum(r['ret'] for r in done) / len(done):+.2f}%（扣成本），進場滑價平均 " + (f"{sum(sl) / len(sl):.2f} 檔" if sl else "不知道"))
-    out += [f"・{STRATS[r['strat']][1]} {r['name']}{r['code']} 空 {r['entry']:g} 補 {r['exit']:g} → {r['ret']:+.2f}%（{r['why']}）" for r in done]
     out += [f"⚠ {r['name']}{r['code']} 還有空單沒補回" for r in rep["rows"] if r.get("uncovered")]
-    return "\n".join(out + ["這是永豐模擬環境，不是真的成交"])
+    return "\n".join(out + ["明細和進出場圖幾分鐘後另外發；這是永豐模擬環境，不是真的成交"])
 
 
 def running(runs, today):
@@ -511,6 +510,47 @@ def watch(today):
         telegram(f"⚠️ 今天的模擬下單{why}，三個策略可能都不會送單")
 
 
+def daily(today):
+    """收盤後：當天明細＋進出場圖 → 網頁（要密碼）和 Telegram；bars.json 只有公開行情"""
+    import autotrade_daily as Y
+    rep = next((x for x in json.loads(OUT.read_text(encoding="utf-8"))["days"] if x["date"] == today), None)
+    if rep is None:
+        raise SystemExit("今天沒有模擬單紀錄")
+    b = SimBroker()
+
+    def getbars(c):
+        for _ in range(3):
+            try:
+                return Y.bars(b.api.kbars(b.api.Contracts.Stocks[c], start=today, end=today), today)
+            except Exception as e:  # noqa: BLE001
+                log(f"{c} 1 分 K 失敗 {type(e).__name__}")
+                time.sleep(3)
+        return []
+    d = Y.build(today, b.orders(), rep, {k: (v, STRATS[v][1]) for k, v in BY_LETTER.items()}, COST, getbars, b.info)
+    want = sum("skip" not in r for r in rep["rows"])
+    log("每日結果", len(d["rows"]), "筆（紀錄", want, "筆），1 分 K", sum(bool(c["bars"]) for c in d["charts"].values()), "/", len(d["charts"]), "檔")
+    if len(d["rows"]) != want:
+        raise SystemExit("券商回報的成交和當天紀錄對不上，不發布")
+    Path("bars.json").write_text(json.dumps({"date": today, "charts": d["charts"]}, ensure_ascii=False), encoding="utf-8")
+    if os.environ.get("DAILY_QUIET") == "true":
+        log("只試跑：不更新網頁、不發 Telegram")
+        return
+    post = autotrade_feed.poster(os.environ.get("SITE_URL", ""), os.environ.get("AUTOTRADE_PAGE_KEY", ""), "?day=" + today)
+    bad = []
+    try:
+        post(d)
+        log("網頁每日結果已更新")
+    except Exception as e:  # noqa: BLE001
+        bad.append(f"網頁（{type(e).__name__}）")
+    if os.environ.get("TELEGRAM_BOT_TOKEN"):
+        telegram(Y.text(d))
+        pics = [(f"{c}.png", "", Y.draw(d, c)) for c, x in d["charts"].items() if x["bars"]]
+        if not Y.album(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"], pics, log):
+            bad.append("Telegram 圖")
+    if bad:
+        raise SystemExit("沒送出去：" + "、".join(bad))
+
+
 def tell(feed, now, eng):
     try:
         feed.update(now, eng)
@@ -520,8 +560,8 @@ def tell(feed, now, eng):
 
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd not in ("run", "check", "watch"):
-        raise SystemExit("用法：autotrade_sim.py run｜check｜watch")
+    if cmd not in ("run", "check", "watch", "daily"):
+        raise SystemExit("用法：autotrade_sim.py run｜check｜watch｜daily")
     now = datetime.now(TPE)
     today = now.strftime("%Y-%m-%d")
     hol = json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", [])
@@ -533,6 +573,9 @@ def main():
         return
     if cmd == "run" and (now.hour, now.minute) >= EXIT_AT:   # GitHub 備援排程常晚到下午才跑，不能蓋掉當天紀錄
         log("13:20 以後才啟動，不跑")
+        return
+    if cmd == "daily":
+        daily(today)
         return
     if cmd == "check":
         log("即時部位網頁：", autotrade_feed.check(os.environ.get("SITE_URL", ""), os.environ.get("AUTOTRADE_PAGE_KEY", "")))
@@ -575,6 +618,9 @@ def main():
     feed.say(summary(rep))
     feed.close()
     log("完成", len(rep["rows"]), "檔")
+    if os.environ.get("GITHUB_OUTPUT"):      # 有真的跑完一天才接著做每日結果
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write("ran=1\n")
 
 
 if __name__ == "__main__":
