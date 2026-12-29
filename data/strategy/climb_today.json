@@ -1,67 +1,22 @@
 {
- "date": "2026-12-28",
- "savedAt": "2026-12-28T13:25+08:00",
+ "date": "2026-12-29",
+ "savedAt": "2026-12-29T13:25+08:00",
  "events": [
   {
-   "code": "6416",
-   "name": "瑞祺電通",
+   "code": "2033",
+   "name": "佳大",
    "action": "trigger",
-   "time": "10:31:31",
-   "px": 194.5
+   "time": "09:42:28",
+   "px": 85.9
   },
   {
-   "code": "6416",
-   "name": "瑞祺電通",
+   "code": "2033",
+   "name": "佳大",
    "action": "locked",
-   "time": "10:31:31",
-   "px": 194.5
-  },
-  {
-   "code": "4106",
-   "name": "雃博",
-   "action": "trigger",
-   "time": "11:39:09",
-   "px": 26.85
-  },
-  {
-   "code": "2397",
-   "name": "友通",
-   "action": "trigger",
-   "time": "11:57:14",
-   "px": 69.8
-  },
-  {
-   "code": "2397",
-   "name": "友通",
-   "action": "buy",
-   "kind": "close",
-   "time": "13:15:01",
-   "px": 69.8
-  },
-  {
-   "code": "4106",
-   "name": "雃博",
-   "action": "buy",
-   "kind": "close",
-   "time": "13:15:01",
-   "px": 26.3
+   "time": "09:42:28",
+   "px": 85.9
   }
  ],
- "confirm": [
-  {
-   "code": "2397",
-   "name": "友通",
-   "px": 69.8,
-   "amount": 97664700,
-   "buy": true
-  },
-  {
-   "code": "4106",
-   "name": "雃博",
-   "px": 26.3,
-   "amount": 55426250,
-   "buy": true
-  }
- ],
+ "confirm": [],
  "free": 7
 }
