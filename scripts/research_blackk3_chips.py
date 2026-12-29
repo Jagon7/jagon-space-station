@@ -9,7 +9,7 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 
-from research_blackk3_model import CST, IS_END, OUTD, ROOT, cur, jz
+from research_blackk3_model import CST, IS_END, OUTD, ROOT, cur, days, jz, score, sh
 
 STAR = {"富邦-新店": "富邦新店", "永豐金-內湖": "永豐內湖", "康和": "康和總公司", "元大-松江": "元大松江", "凱基-信義": "凱基信義", "凱基-松山": "凱基松山", "凱基-三多": "凱基三多",
         "兆豐-中壢": "兆豐中壢", "兆豐-大安": "兆豐大安", "台新-五權西": "台新五權西", "台新-西松": "台新西松"}
@@ -80,6 +80,25 @@ def main():
             print(f, R[f]["排名相關"], [(n, z["內"]["每筆"], z["外"]["每筆"], z["外"]["收黑%"]) for n, z in R[f]["三組"].items()])
         else:
             print(f, R[f]["排名相關"])
+    # 拿來過濾現行前 10 檔：買超分點過去戰績最好的三分之一不空；和偏黑分數一起看
+    z = v.copy()
+    z["r"] = z.groupby("d")["過去會漲的分點"].rank(pct=True)
+    z["star"] = [any(q[0] in ("台新-西松", "台新-五權西") for q in bs[i]) for i in z.i]
+    x["s"], _ = score(x)
+    z = z.merge(x[["k", "s"]], on="k")
+    dy = [d for d in days() if d >= z.dropna(subset=["r"]).d.min()]
+
+    def pf(w):
+        a = ((w.S - CST).groupby(w.d).sum() / 10).reindex(dy).fillna(0)
+        w = w[w.d >= dy[0]]
+        return {"夏普": round(sh(a), 2), "內": round(sh(a[a.index <= IS_END]), 2), "外": round(sh(a[a.index > IS_END]), 2), "每筆": round(float((w.S - CST).mean() * 100), 3), "n": len(w)}
+    R["過濾"] = {"現行前10（有分點資料）": pf(z), "排除戰績最好三分之一": pf(z[~(z.r > 2 / 3)]), "只做戰績最好三分之一": pf(z[z.r > 2 / 3]),
+               "台新西松或台新五權西有買": pf(z[z.star]), "其他": pf(z[~z.star])}
+    z["sr"] = z.groupby("d").s.rank(pct=True)
+    R["過濾"]["分數較低一半不做"] = pf(z[z.sr > .5])
+    R["過濾"]["分數較低一半不做＋排除戰績最好三分之一"] = pf(z[(z.sr > .5) & ~(z.r > 2 / 3)])
+    for k, w in R["過濾"].items():
+        print(k, w)
     R["高手分組"] = {}
     for n, m in (("沒有高手買", v["高手買占比"] == 0), ("有高手買", v["高手買占比"] > 0), ("高手買 ≥2%", v["高手買占比"] >= 2), ("高手買 ≥5%", v["高手買占比"] >= 5), ("有高手賣", v["高手賣占比"] > 0), ("高手賣 ≥2%", v["高手賣占比"] >= 2)):
         R["高手分組"][n] = two(v[m])
