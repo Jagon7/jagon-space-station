@@ -2399,6 +2399,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt_blackk3": {
+   "name": "股性黑K 偏黑分數版（當沖空）",
+   "kind": "daytrade",
+   "verdict": "小量試行",
+   "date": "2026-12-29",
+   "sharpe": 2.005385528504534,
+   "ann": 54.45187615156012,
+   "mdd": -22.247660000000025,
+   "n": 10922,
+   "oosSharpe": 1.576401713483179,
+   "script": "scripts/research_blackk3_model.py sop",
+   "doc": "docs/research/dt_blackk3.md",
+   "live": "未上線（研究）；線上規則和模擬單沒有動",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  }
 }
