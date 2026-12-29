@@ -1,0 +1,29 @@
+{
+"days": {},
+"summary": {
+"days": 0,
+"target": 60,
+"new": {
+"n": 0,
+"avg": null,
+"win": null,
+"sumPct": null,
+"mdd": null,
+"slip": null,
+"slipN": 0
+},
+"old": {
+"n": 0,
+"avg": null,
+"win": null,
+"sumPct": null,
+"mdd": null,
+"slip": null,
+"slipN": 0
+},
+"diffPerDay": null,
+"diffT": null
+},
+"note": "股性黑K 並排：new＝偏黑分數前 10、old＝照黑K幅度前 10（舊版；兩份都用收盤資料重算，和盤中定案可能差一兩檔）；ret＝每筆淨報酬 %（扣 0.23%＋滑價 0.10%）；slip＝估計進場滑價 %；只記錄、不下單、不推播。滿 60 個交易日回研究檢討（規格 docs/research/blackk3_live.md）",
+"updatedAt": "2026-12-29T23:12+08:00"
+}
