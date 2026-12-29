@@ -170,7 +170,7 @@ def run_shioaji(since: str, minutes: float):
         total += len(got)
         u = api.usage()
         log(f"{cur:%Y-%m}：{len(got)} 天（剩 {u.remaining_bytes / 1e6:.0f} MB）")
-        if u.remaining_bytes < 30e6:
+        if u.remaining_bytes < __import__("sj_quota").keep_bytes():   # 隔天有盤留 420 MB 給盤中（12/29 起）
             log("永豐流量快用完，下次接著補")
             break
         cur = (cur - timedelta(days=1)).replace(day=1)

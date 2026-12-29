@@ -114,15 +114,8 @@ def features(bars: list, auction) -> list:
 
 
 def night_reserve(now=None) -> float:
-    """流量每天下午約 13:40～14:30 重置（12/29 實測，不是 08:00），重置後用掉的會一路算到隔天盤中。
-    下次重置前有盤（明天是交易日）就留 420 MB 給盤中；12/29 盤中用了約 745 MB，剩 150 MB 時 flow_live 會停訂非必要逐筆"""
-    now = now or datetime.now(TPE)
-    nxt = (now + timedelta(days=1) if now.hour >= 14 else now).date()
-    try:
-        hol = set(json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", []))
-    except (OSError, ValueError):
-        hol = set()
-    return 30.0 if nxt.weekday() >= 5 or nxt.isoformat() in hol else 420.0
+    from sj_quota import night_reserve as f
+    return f(now)
 
 
 def main():
