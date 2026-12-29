@@ -253,7 +253,7 @@ class SnapMeter:
             log(f"快照計數沒啟動：{type(e).__name__}")
 
     def report(self, now, force=False):
-        gap = 5 if self.left is not None and self.left < 250 else 15   # 快用完時看密一點
+        gap = 5 if self.left is not None and self.left < 450 else 15   # 快用完時看密一點
         if not force and self.last and (now - self.last).total_seconds() < gap * 60:
             return
         self.last = now
@@ -267,7 +267,7 @@ class SnapMeter:
         log(f"永豐流量：{mb}；本程式快照累計 {per or '0 次'}")
 
 
-SHED_MB, WAP_DROP_MB = 250, 120   # 剩不到 250 MB 開始停訂；剩不到 120 MB 連疑似投信股池也停（快照要留給模擬單進場、量價齊揚、13:15／13:20 判斷）
+SHED_MB, WAP_DROP_MB = 420, 120   # 剩不到 420 MB 開始停訂（12/29 盤中用了約 745 MB，上限只有 524 MB）；剩不到 120 MB 連疑似投信股池也停（快照要留給模擬單進場、量價齊揚、13:15／13:20 判斷）
 WAP_END, ENTRY_END = (11, 30), (9, 47)   # 09:47 以後當沖都進場完了：只留有部位（還沒停損）的逐筆
 
 
