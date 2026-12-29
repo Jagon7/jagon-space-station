@@ -47,6 +47,16 @@ def load(p, default):
         return default
 
 
+def is_settle_night(d: date) -> bool:
+    """月結算日（第 3 個星期三，遇休市順延）晚上：2026-12-29 使用者選不做（2024 年起每晚 −47.5 點；docs/research/live_tx_night.md 第 12 點）"""
+    from bottom_tools import third_wed
+    hol = set((load(DATA / "calendar.json", {}) or {}).get("holidays", []))
+    s = third_wed(d.year, d.month)
+    while s.weekday() >= 5 or s.isoformat() in hol:
+        s += timedelta(days=1)
+    return d == s
+
+
 def night_bars(api, c, day: str, shift: int = 1) -> dict:
     """今天 15:00 之後的夜盤 1 分 K → {分鐘（15:00＝0）: [開, 高, 低, 收, 量]}；永豐 K 棒時間是結束時間，往前移 1 分"""
     k = api.kbars(contract=c, start=day, end=(date.fromisoformat(day) + timedelta(days=1)).isoformat())
@@ -145,11 +155,22 @@ def main():
     last = bars[max(bars)][3]
     # 昨晚結果（隔天 17:40 復盤寫進來的）
     prev = [(d, e["result"]) for d, e in sorted(j.items()) if d < today and e.get("result")]
+    prev = [x for x in prev if not j[x[0]].get("skip")]   # 結算日晚上不做，不算進近期成績
     recent = [r["0500"] for _, r in prev[-20:]]
-    j[today] = {"us": us, "start": start, "orh": orh, "orl": orl, "w": w, "last": last}
+    skip = is_settle_night(now.date())
+    j[today] = {"us": us, "start": start, "orh": orh, "orl": orl, "w": w, "last": last, **({"skip": "結算日晚上不做"} if skip else {})}   # 紀錄照留
     from line_flex import Msg
     import notify
     hh = lambda m: f"{(15 * 60 + m) // 60 % 24:02d}:{(15 * 60 + m) % 60:02d}"  # noqa: E731
+    if skip:
+        m = Msg(("【測試】" if a.dry_run else "") + "🌙 台指期夜盤：今晚不做", f"{now:%m/%d}・結算日", accent="#64748B")
+        m.line("今天是台指期月結算日，晚上不做美股段突破（回測 2024 年起結算日晚上每天 −47.5 點；2023 年前 +5.7 點）", bold=True)
+        print(m.text())
+        if not a.dry_run:
+            if not notify.send_telegram(m):
+                print("（沒有設定任何推播管道，只印出內容）")
+            JOURNAL.write_text(json.dumps(j, ensure_ascii=False, indent=0), encoding="utf-8")
+        return 0
     m = Msg(("【測試】" if a.dry_run else "") + "🌙 台指期夜盤：美股段突破", f"{now:%m/%d} {hh(start)} 判斷・區間 {hh(us)}～{hh(start)}",
             accent="#7C3AED", url=f"{notify.SITE}/", button="開啟網站")
     m.section(f"美股開盤後 {OR_MIN} 分鐘區間（{hh(us)}～{hh(start)}）")

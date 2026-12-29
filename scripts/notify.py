@@ -1359,7 +1359,9 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
     import build_margin
     data = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
     ti = load("theme_ignite.json", {}) or {}
-    tdy = ti.get("today") or []
+    # 2026-12-29 使用者選照回測規則：只推族群量放大 1.5 倍、或 8 成成員站上 50 日線的（strong），其他只寫個數
+    tdy = [x for x in ti.get("today") or [] if x.get("strong")]
+    nweak = len(ti.get("today") or []) - len(tdy)
     known = _td_known()
     asof = ti.get("asof") or (known[-1] if known else None)
     if not asof:
@@ -1372,17 +1374,19 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
                           "exit": build_margin.add_trading_days(data, x["date"], THEME_HOLD + 1, known), "codes": [], "seed": True}
                          for x in ti.get("recent") or [] if x.get("date") and x["date"] < asof]}
     due = [x for x in pos["items"] if x["exit"] == tmr]
-    if not tdy and not due:
+    if not tdy and not due and not nweak:
         print(f"族群點火：{asof} 沒有族群點火，{tmr} 也沒有到期要賣的")
         return 0
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     bt = ti.get("backtest") or {}
     ex = build_margin.add_trading_days(data, asof, THEME_HOLD + 1, known)
     m = Msg(("【預覽】" if force else "") + "🔥 族群點火（題材起漲點）",
-            f"{md(asof)} 收盤・{len(tdy)} 個族群相對強弱第一次創一年新高" + (f"・{md(tmr)} 開盤賣 {len(due)} 個" if due else ""),
+            f"{md(asof)} 收盤・{len(tdy)} 個族群符合點火條件" + (f"・{md(tmr)} 開盤賣 {len(due)} 個" if due else ""),
             accent="#EA580C", url=f"{SITE}/theme-ignite/", button="開啟族群點火")
     if (hn := half_note("theme")):
         m.line(hn, color="#D97706", bold=True)
+    if nweak:
+        m.line(("" if tdy else "0 個可以做：") + f"另有 {nweak} 個族群創新高，但量沒放大、也不到 8 成成員站上 50 日線，已排除", color="#64748B")
     if due:
         m.section(f"🔔 {md(tmr)} 09:00 開盤賣（抱滿 {THEME_HOLD} 天）", f"{len(due)} 個族群")
         for x in due:
@@ -1390,13 +1394,13 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
                    "；開盤跌停賣不掉就隔天開盤", bold=True)
     new_items = []
     for x in tdy:
-        m.section(("⭐ " if x["strong"] else "") + x["group"], f"{x['n']} 檔")
+        m.section(x["group"], f"{x['n']} 檔")
         pick = sorted([s_ for s_ in x["members"] if s_.get("r60") is not None], key=lambda s_: -s_["r60"])[:THEME_PICK]
         for s_ in pick:
             m.plan(s_["name"], s_["code"], "做多（部位減半）", f"{md(tmr)} 13:25～13:30 收盤集合競價", "漲停價（收盤漲停那檔不買）",
                    f"{md(ex)} 09:00 開盤（第 {THEME_HOLD + 1} 天）", "開盤市價", "不設停損",
                    why=f"點火前 60 天 {s_['r60']:+.1f}%（族群前 {THEME_PICK} 名）")
-        m.line(f"✅ 進場條件：族群相對強弱第一次創一年新高（之前 120 天沒創過）→ 隔天收盤買族群裡前 60 天漲最多的 {THEME_PICK} 檔（等權、部位減半）；"
+        m.line(f"✅ 進場條件：族群相對強弱第一次創一年新高（之前 120 天沒創過），而且族群量放大 1.5 倍以上，或 8 成成員站上 50 日線 → 隔天收盤買族群裡前 60 天漲最多的 {THEME_PICK} 檔（等權、部位減半）；"
                f"不是今天收盤買（21:00 才推，買不到）", color="#64748B")
         new_items.append({"group": x["group"], "date": asof, "buy": tmr, "exit": ex, "codes": [f"{s_['name']}{s_['code']}" for s_ in pick]})
         m.line(f"族群 20 日 {x['r20']:+.1f}%・60 日 {x['r60']:+.1f}%・量比 {x['vol'] if x['vol'] else '—'}・站上 MA50 {x['ab50']}%・創 60 日高 {x['br60']}%", color=INK)
@@ -1405,8 +1409,8 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
             m.stock(("🆕 " if s_["newHigh"] else "") + s_["name"], s_["code"], f"{s_['r20']:+.1f}%" if s_["r20"] is not None else "—",
                     f"{s_['valYi']:g} 億", color=sign_tone(s_["r20"]))
     if bt:
-        m.note(f"⭐＝量比 ≥ 1.5 或站上 MA50 ≥ 80%（較強）。回測 2013 起：點火後 120 日相對全市場超額 {'／'.join(f'{v:+.1f}%' for v in bt['ignite120'])}"
-               f"（2013-18／2019-22／2023+；一般 {'／'.join(f'{v:+.1f}%' for v in bt['base120'])}），⭐ 一年內翻倍機率 2023+ 約 12～21%（一般約 4%）。"
+        m.note(f"回測 2013 起：點火後 120 日相對全市場超額 {'／'.join(f'{v:+.1f}%' for v in bt['ignite120'])}"
+               f"（2013-18／2019-22／2023+；一般 {'／'.join(f'{v:+.1f}%' for v in bt['base120'])}），符合條件的一年內翻倍機率 2023+ 約 12～21%（一般約 4%）。"
                "點火時族群通常已離低點漲約 5 成，是「題材成形」的確認，不是最低點；個股進場再看 EP／突破。🆕＝個股今天創 60 日新高")
     print(m.text())
     if not dry:
