@@ -1,10 +1,10 @@
 {
   "date": "2026-12-28",
-  "limitUpCount": 37,
-  "sectorCount": 10,
+  "limitUpCount": 0,
+  "sectorCount": 0,
   "dispositionCount": 8,
   "announcementCount": 172,
-  "marketMood": "中性",
+  "marketMood": "弱勢",
   "taiexChange": -0.45,
-  "noticeCount": 23
+  "noticeCount": 10
 }
