@@ -71,10 +71,10 @@ class SimBroker:
         import shioaji as sj
         self.sj = sj
         self.api = sj.Shioaji(simulation=True)   # 只准 True
-        self.api.set_order_callback(lambda *a: None)   # 不設的話套件會把每筆委託（帳號、張數）印到公開的 log
         self._feeds: dict[str, list] = {}
         self._tk: dict[str, tuple] = {}
         self.api.login(api_key=key, secret_key=sec)
+        self.api.set_order_callback(lambda *a: None)   # 登入後才能設；不設的話套件會把每筆委託（帳號、張數）印到公開的 log
         for _ in range(120):   # 等商品檔下載
             try:
                 if self.api.Contracts.Stocks["2330"] is not None:
