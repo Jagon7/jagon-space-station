@@ -390,6 +390,20 @@ def blackk2_report(fid, name):
     return _dt_rep(trades, byd, name, [d for d in sorted(_twii()) if d <= max(byd)])
 
 
+def blackk3_report():
+    """股性黑K（2026-12-30 起線上用的偏黑分數版）：讀 research_blackk3_model.py 的逐筆（2021-06-10 起、09:05 空、已扣成本 0.23%＋滑價 0.10%），每檔固定 1/10 本金"""
+    import csv
+    trades, byd = [], defaultdict(list)
+    with open(DATA / "research" / "reports" / "dt_blackk3_trades.csv", encoding="utf-8-sig") as fh:
+        for r in csv.DictReader(fh):
+            d, v = r["進場日"], float(r["報酬%（扣成本）"])
+            trades.append({"in": d, "out": d, "ret": v / 100, "hold": 0, "code": r["代號"], "stopped": r["出場原因"].startswith("停損")})
+            byd[d].append(v)
+    rep = _dt_rep(trades, byd, "股性黑K（偏黑分數，09:05 空、收盤補，每天 10 檔）", [d for d in sorted(_twii()) if min(byd) <= d <= max(byd)], slots=10)
+    rep["slots"] = 10
+    return rep
+
+
 def covernext_report():
     """融券最後回補日隔天放空：讀研究的逐筆明細（2015 起，股票開盤空、收盤補，已扣 0.23% 成本；個股期價差沒算）"""
     import csv
@@ -1013,7 +1027,7 @@ def main():
         "dtFade": lambda: (lambda s: daytrade_report(s[0], "高當沖比＋開高走低", s[1]))(sig_dtfade(P)),
         "luLock": lambda: (lambda s: daytrade_report_delay(s[0], "漲停隔日黑K（一家主鎖，09:01 空）", DELAY["luLock"], s[1]))(sig_lulock(P)),
         "gWeak": lambda: daytrade_report_delay(sig_gweak(P), "空族群弱勢（09:20 空）", DELAY["gWeak"]),
-        "blackbody": lambda: blackk2_report("blackbody", "股性黑K（試行，09:05 空、收盤補，每天 Z 最高 10 檔）"),
+        "blackbody": blackk3_report,
         "weakpop": lambda: blackk2_report("weakpop", "弱勢股急漲（2026-12-27 已取消，09:05 空、收盤補，每天 Z 最高 10 檔）"),
         "covernext": covernext_report,
         "overnightWeak": lambda: live_entry_report("隔夜強日內弱", "隔夜強日內弱（09:01 空＋進場分數，最多 10 檔）", 10),

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-股性黑K「偏黑分數 vs 現行（照黑K幅度）」並排紙上紀錄（2026-12-29 使用者選「並排記錄 60 個交易日」；只記錄，不推播、不下單，不影響模擬單）
+股性黑K「偏黑分數 vs 現行（照黑K幅度）」並排紙上紀錄（2026-12-29 使用者先選「並排記錄 60 個交易日」，同日決定直接換上線：12-30 進場起 blackk2_live.py 用這裡的 feats／rank 排線上名單，舊版改當對照）
   股池兩邊相同：成交 > 5000 萬、收盤 ≥ 10 元、60 日黑K平均幅度 Z > 1、昨天收紅，扣掉今天不能先賣後買的
   新：19 個前一晚因子的當日排名 × 固定權重（data/research/blackk3/model.json，2026-12-29 訂死，60 天內不改），前 10 檔
   舊：黑K平均幅度最大的 10 檔
@@ -174,7 +174,7 @@ def run(bd: Path, qp: Path | None = None):
     df = np.array([(sum(x["ret"] for x in r["new"]) - sum(x["ret"] for x in r["old"])) / TOP for _, r in sorted(days.items())])
     doc["summary"] = {"days": len(days), "target": TARGET, "new": stat(days, "new"), "old": stat(days, "old"), "diffPerDay": round(float(df.mean()), 3) if len(df) else None,
                       "diffT": round(float(df.mean() / df.std(ddof=1) * len(df) ** 0.5), 2) if len(df) > 5 and df.std() > 0 else None}
-    doc["note"] = ("股性黑K 並排：new＝偏黑分數前 10、old＝照黑K幅度前 10（現行規則用收盤資料重算，和盤中定案可能差一兩檔）；ret＝每筆淨報酬 %（扣 0.23%＋滑價 0.10%）；"
+    doc["note"] = ("股性黑K 並排：new＝偏黑分數前 10、old＝照黑K幅度前 10（舊版；兩份都用收盤資料重算，和盤中定案可能差一兩檔）；ret＝每筆淨報酬 %（扣 0.23%＋滑價 0.10%）；"
                    "slip＝估計進場滑價 %；只記錄、不下單、不推播。滿 60 個交易日回研究檢討（規格 docs/research/blackk3_live.md）")
     doc["updatedAt"] = datetime.now(R.TPE).isoformat(timespec="minutes")
     OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding="utf-8")

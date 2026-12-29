@@ -1740,7 +1740,7 @@
    "oosSharpe": 0.9736477688903001,
    "script": "scripts/research_blackk2.py sop",
    "doc": "docs/research/dt_blackbody.md",
-   "live": "上線（2026-12-27 使用者決定；只推播、記錄，不下正式單）",
+   "live": "2026-12-27～12-29 上線的舊排法；12-30 進場起改用偏黑分數（dt_blackk3），舊排法只記錄當對照",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
@@ -2412,7 +2412,7 @@
    "oosSharpe": 1.576401713483179,
    "script": "scripts/research_blackk3_model.py sop",
    "doc": "docs/research/dt_blackk3.md",
-   "live": "未上線（研究）；線上規則和模擬單沒有動",
+   "live": "上線（2026-12-29 使用者決定改用，12-30 進場起；推播、網頁、永豐模擬單共用；只在模擬環境，不下正式單），舊版每天並排記錄當對照",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
