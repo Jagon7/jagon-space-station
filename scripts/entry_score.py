@@ -24,6 +24,7 @@ DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 TODAY = DATA / "strategy" / "entry_score_today.json"
 MODEL = ROOT / "data" / "research" / "dtentry" / "score.json"
 CUT = {"H1": "30", "g85": "50"}     # 砍掉分數最低的幾 %（樣本內百分位），固定不調
+GMAX = {"H1": 0.055, "g85": 0.035}  # 開高上限（隔夜強日內弱 5%、85g 3%）多留 0.5 個百分點，算前一晚的最高可能分數用
 PEERS, WIN = 10, 120                # 類股＝過去 120 天（到上個月底）扣掉大盤後走勢最像的 10 檔
 MIN_OPEN = 0.5                      # 全市場至少一半的股票有開盤價才算
 TPE = timezone(timedelta(hours=8))
@@ -134,10 +135,46 @@ class EntryScore:
              "個股減類股": s["個股1日"] - k1 if k1 is not None and s["個股1日"] is not None else None, "今開K類股跳空": pk, "今開減類股": g[c] - pk if pk is not None else None, "今開跳空": g[c]}
         return self.b["常數"] + sum(b * self._rank(k, x.get(k)) for k, b in self.b.items() if k != "常數")
 
+    def best(self, key: str, c: str) -> float | None:
+        """前一晚：開盤才知道的條件全部取最有利的值，今天最高可能幾分（只會高估、不會低估，所以不會誤刪過得了的）"""
+        s = self.doc["s"].get(c)
+        if s is None:
+            return None
+        k1 = s.get("K類股1日")
+        x = {**self.doc["mk"], "K類股1日": k1, "K類股5日": s.get("K類股5日"), "K類股實體": s.get("K類股實體"),
+             "個股減類股": s["個股1日"] - k1 if k1 is not None and s["個股1日"] is not None else None}
+        v = self.b["常數"] + sum(b * self._rank(k, x.get(k)) for k, b in self.b.items() if k in x)
+        v += sum(abs(self.b[k]) * 0.5 for k in ("今開股池跳空", "今開K類股跳空", "今開減類股") if k in self.b)
+        return v + max(self.b["今開跳空"] * self._rank("今開跳空", g) for g in (0.0, GMAX[key]))
+
+    def hopeless(self, key: str) -> list[str]:
+        """前一晚就確定明天過不了門檻的股票"""
+        th = self.cut[CUT[key]]
+        return [c for c in self.doc["s"] if (v := self.best(key, c)) is not None and v < th]
+
     def passed(self, key: str, c: str) -> tuple[bool | None, float | None, float]:
         """(過不過；None＝算不出來, 分數, 門檻)"""
         v, th = self.score(c), self.cut[CUT[key]]
         return (None if v is None else v >= th), v, th
+
+
+def excluded(key: str, day: str, data: Path | None = None) -> set[str]:
+    """day 這天因為進場分數不做的股票（推播、網頁名單都不列；紙上紀錄照留）：
+    前一晚＝最好情況也過不了門檻的；09:00 開盤判斷過之後＝實際低於門檻的"""
+    st, out = (data or DATA) / "strategy", set()
+    try:
+        d = json.loads((st / "entry_score_today.json").read_text(encoding="utf-8"))
+        if d.get("date") == day:
+            out |= set((d.get("no") or {}).get(key) or [])
+    except (OSError, ValueError):
+        pass
+    try:
+        d = json.loads((st / "dtentry_fills.json").read_text(encoding="utf-8"))
+        if d.get("date") == day:
+            out |= {c for c, r in ((d.get("strats") or {}).get({"g85": "g85New"}.get(key, key)) or {}).items() if str(r.get("skip") or "").startswith("進場分數")}
+    except (OSError, ValueError):
+        pass
+    return out
 
 
 def matrix(n: int = 400):
@@ -172,6 +209,10 @@ def build() -> int:
     import numpy as np
     top = [M["codes"][j] for j in np.argsort(-np.nan_to_num(M["VAL"][t]), kind="stable")[:40]]      # 85g 名單早上才定案：成交值前 40 名都先算好
     doc = {"date": nxt, "updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), **pre(M, t, tw, otc_closes(), sorted(set(cand_codes()) | set(top)), nxt[:7])}
+    if all(v is not None for v in doc["mk"].values()):   # 大盤條件有缺 → 明天不用分數篩，這裡也不排除
+        E = EntryScore(doc)
+        doc["no"] = {k: E.hopeless(k) for k in CUT}
+        print("前一晚就確定過不了門檻：" + "、".join(f"{k} {len(v)}／{len(doc['s'])} 檔" for k, v in doc["no"].items()))
     TODAY.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     n = sum("peers" in x for x in doc["s"].values())
     print(f"進場分數：{doc['asof']} 收盤 → {nxt}；大盤 {doc['mk']}；全市場 {len(doc['liq'])} 檔、候選 {len(doc['s'])} 檔（有類股的 {n}）")

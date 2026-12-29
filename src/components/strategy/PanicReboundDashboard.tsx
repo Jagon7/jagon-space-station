@@ -1,15 +1,15 @@
 "use client";
 
 import { useStaticJson } from "@/lib/static-json";
-import { byPreview, ScoreCell, scoreNote, usePreviewRank } from "./previewRank";
+import { byPreview, lowText, ScoreCell, scoreNote, usePreviewRank } from "./previewRank";
 
 type Row = { code: string; name: string; sim: number | null; gap: number | null; limit: number | null; open: number | null; filled: boolean | null;
   p0915: number | null; tier: string | null; status: string | null; score: number | null; scoreParts: string[]; scoreStatus: string | null; ev: number | null };
-type Day = { date: string; shareSim: number | null; nSim: number | null; shareOpen: number | null; tw0915: number | null; panic: Row[]; mc: Row[] };
+type Day = { date: string; shareSim: number | null; nSim: number | null; shareOpen: number | null; tw0915: number | null; panic: Row[]; mc: Row[]; mcLow?: number };
 type PreCand = { code: string; name: string; close: number; drop3: number; valueYi: number; limit: number; marginChg3: number | null; tier: string; disp: boolean };
 type BT = { name: string; verdict: string; sharpe: number | null; oosSharpe: number | null; ann: number | null; mdd: number | null; n: number | null } | null;
 type Data = { updatedAt: string; days: Day[]; evNote: string | null; bt: { panic: BT; mcpre: BT };
-  pre: { asof: string; next: string; ready: boolean; params: { drop: number; n: number } | null; cand: PreCand[]; skipped: unknown[] } };
+  pre: { asof: string; next: string; ready: boolean; params: { drop: number; n: number } | null; cand: PreCand[]; nLow?: number; skipped: unknown[] } };
 
 const md = (d?: string) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : "—");
 const sg = (v: number | null | undefined, n = 1, unit = "%") => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(n)}${unit}`);
@@ -46,7 +46,7 @@ function Table({ rows, kind }: { rows: Row[]; kind: "panic" | "mc" }) {
             <tr key={r.code} className="border-b border-[#1a2336] align-top">
               <td className="py-1.5 font-sans whitespace-nowrap"><span className="text-slate-200">{r.name}</span><span className="ml-1.5 text-[#8b97ab]">{r.code}</span>
                 {r.tier === "A" && <span className="ml-1 text-[#d4a72c]">🅰</span>}</td>
-              <td className={`text-right ${r.scoreStatus === "no" ? "text-[#8b97ab]" : "text-slate-200"}`} title={r.scoreParts.join("・")}>{sc(r.score)}{r.scoreStatus === "no" && <span className="ml-1 font-sans text-[10px]">低於門檻</span>}</td>
+              <td className="text-right text-slate-200" title={r.scoreParts.join("・")}>{sc(r.score)}</td>
               <td className="text-right text-slate-300">{r.ev == null ? "不知道" : sg(r.ev, 2)}</td>
               <td className="text-right text-slate-300">{r.sim ?? "—"}<span className="ml-1 text-[#8b97ab]">{sg(r.gap)}</span></td>
               <td className="text-right text-slate-300">{r.limit ?? "—"}</td>
@@ -136,7 +136,7 @@ export default function PanicReboundDashboard() {
         <div className="mb-1 text-sm font-semibold text-white">連跌開低：{md(pre.next)} 掛單名單（{md(pre.asof)} 收盤，{pre.cand.length} 檔）</div>
         <p className="mb-3 text-xs leading-relaxed text-[#8b97ab]">
           09:00 前掛限價買（開盤價 ≤ 限價才成交，沒成交就刪單、不追），13:25 前賣；收盤跌停賣不掉就隔天開盤賣。不設停損。
-          分數要等 08:58:40 試撮時才算（用前一晚 VIX、昨天量比），分數 &lt; 0 建議刪單，結果見下面每天的紀錄。
+          分數要等 08:58:40 試撮時才算（用前一晚 VIX、昨天量比），分數 &lt; 0 的不做，推播會通知刪單。{pre.nLow ? lowText(pre.nLow) : ""}
         </p>
         {pre.cand.length ? (
           <div className="overflow-x-auto">
@@ -165,7 +165,7 @@ export default function PanicReboundDashboard() {
               </tbody>
             </table>
           </div>
-        ) : <span className="text-xs text-[#7c8aa0]">明天 0 檔：沒有近 3 天跌 ≥ {pre.params?.drop ?? "—"}% 的股票。</span>}
+        ) : <span className="text-xs text-[#7c8aa0]">明天 0 檔：{pre.nLow ? "候選的分數都低於門檻" : <>沒有近 3 天跌 ≥ {pre.params?.drop ?? "—"}% 的股票</>}。</span>}
         <div className="mt-2"><BtLine b={data.bt.mcpre} label="連跌開低" /></div>
       </section>
 
@@ -191,6 +191,7 @@ export default function PanicReboundDashboard() {
               <Table rows={d.panic} kind="panic" />
               <div className="mb-1 mt-3 text-xs text-slate-300">連跌開低（前一晚名單）</div>
               <Table rows={d.mc} kind="mc" />
+              {d.mcLow ? <div className="mt-1 text-[11px] text-[#7c8aa0]">{lowText(d.mcLow)}</div> : null}
             </div>
           ))}
           {!data.days.length && <div className="text-xs text-[#7c8aa0]">還沒有開盤前紀錄。</div>}

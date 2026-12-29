@@ -75,6 +75,19 @@ class T(unittest.TestCase):
         r = self.e.report("d")["rows"][0]
         self.assertAlmostEqual(r["ret"], -.23, places=2)
 
+    def test_held_positions_save_quota(self):
+        self.add("2330")
+        n, orig = [], self.b.quotes
+        self.b.quotes = lambda cs: n.append(len(cs)) or orig(cs)
+        self.b.tk["2330"] = (100., 100.)
+        self.go((9, 5), 5)
+        n.clear()
+        self.go((10, 0), 100)                       # 5 分鐘、每 3 秒一輪
+        self.assertEqual(sum(n), 10)                # 30 秒一次，不是 100 次
+        self.b.tk["2330"] = (107.5, 107.5)          # 停損靠逐筆，馬上補
+        self.go((10, 6), 1)
+        self.assertEqual(self.b.L[-1]["tag"], "B2330X")
+
     def test_expensive_skipped(self):
         self.add("6669", px=1625.)
         self.go((9, 5), 2)

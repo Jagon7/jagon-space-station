@@ -268,8 +268,12 @@ class OpenWatch:
                 src = "昨晚" if cfg.get("entry_at") else "08:30"
                 m.line(f"0 檔：{src}名單 {len(self.c[k])} 檔都不符合進場條件（原因見下）" if self.c[k] else (f"0 檔：{src}名單就是 0 檔（原因見昨晚推播）" if self.doc is not None and cfg.get("entry_at") else f"0 檔：{src}沒有名單"), color="#64748B")
             if skip:
-                shown = [z for z in skip if not z[2].startswith("已滿")][:15]
-                m.section("不做", f"{len(skip)} 檔" + ("（只列前 15 檔）" if len(shown) < len(skip) else ""))
+                low = sum(z[2].startswith("進場分數") for z in skip)   # 2026-12-29 使用者：分數不到門檻的不列名單，只寫檔數（紙上紀錄照留）
+                rest = [z for z in skip if not z[2].startswith("進場分數")]
+                shown = [z for z in rest if not z[2].startswith("已滿")][:15]
+                m.section("不做", f"{len(skip)} 檔" + ("（只列前 15 檔）" if len(shown) == 15 < len(rest) else ""))
+                if low:
+                    m.line(f"進場分數不到門檻，已排除 {low} 檔", color="#64748B")
                 for x, gap, why in shown:
                     m.stock(x["name"], x["code"], "—" if gap is None else f"開 {gap:+.1f}%", why, color="#64748B")
             m.note(cfg.get("cond") or "✅ 進場條件：08:30 推的名單裡，開盤落在進場區間、還沒碰停損（昨收 +7.5%）的才做；停損會再即時推。只查行情，不會下單")
