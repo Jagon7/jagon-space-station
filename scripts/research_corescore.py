@@ -189,6 +189,7 @@ OPT = {"09:01": (1, {}), "09:05": (5, {}), "09:10": (10, {}), "09:20": (20, {}),
 LAB = list(OPT)
 NEW, SIM = ("漲停隔日黑K", "隔夜強日內弱", "85g"), ("股性黑K", "族群弱勢", "早盤力竭")
 LIVE = NEW + SIM + ("人氣王收紅", "當沖比暴增", "融券最後回補日隔天放空")
+BK3 = Path("/mnt/project-files/research/blackk3/scores.csv.gz")
 END = "2026-12-18"
 
 
@@ -383,6 +384,20 @@ def study():
         x = z.net.to_numpy() * 100
         out["within"][k] = [len(z), round(x[m].mean(), 2), round(x[~m].mean(), 2), tstat(x, z.d.to_numpy(), m)]
     print(json.dumps(out["within"], ensure_ascii=False))
+    # 第 4 項：股性黑K 換成「偏黑分數」（research_blackk3，逐筆已扣 0.33%，2021-06-10 起）；舊版用同一個檔案的現行名次，比較才公平
+    z = pd.read_csv(BK3, encoding="utf-8-sig", dtype={"代號": str}).rename(columns={"交易日": "d", "代號": "c", "淨報酬": "net"})
+    z["c"] = z.c.str.zfill(4)
+    rest = [P[k] for k in LIVE if k != "股性黑K"]
+    for l, c in (("照黑K幅度（現行）", "現行名次"), ("照偏黑分數（新）", "新名次")):
+        b = z[(z[c] <= TOP) & z.net.notna() & (z.d <= END)].copy()
+        pb = rec("股性黑K｜" + l, day(b), b.net.to_numpy(), b.d.to_numpy())
+        rec("9 個並排｜股性黑K " + l, np.mean(rest + [pb], 0))
+        rec("3 個並排｜股性黑K " + l, np.mean([P["族群弱勢"], P["早盤力竭"], pb], 0))
+        b["s"], b["k"] = "股性黑K", [key.get((di.get(x, -1), ci.get(y, -1)), -1) for x, y in zip(b.d, b.c)]
+        b = b[b.k >= 0]
+        b["E"] = q.E[b.k]
+        w = pd.concat([h[h.s != "股性黑K"], b])
+        lst("乙｜股性黑K " + l, "E", z=w[w.d >= "2021-06-10"].groupby(["d", "c"]).agg(net=("net", "mean"), E=("E", "first")).reset_index())
     out["pnl"] = {"days": dd.tolist(), "甲": P1.round(6).tolist(), "乙": day(B).round(6).tolist(), "3 個並排": B3.round(6).tolist(), "9 個並排": B9.round(6).tolist()}
     for n, v in out["corr"].items():
         print(n, round(v, 2))
@@ -399,13 +414,52 @@ def need():
     import pickle
     q = load()
     S, h, o, seen = sets(q), pickle.loads(R1M.read_bytes()), [], set()
-    for i in S.values():
+    for i in [S["甲"]]:                    # 省永豐流量：只補定案版要的
         for x in head(q, i).tolist():
             if x not in h and x not in seen and q.days[q.t[x]] >= "2020-06-01":
                 seen.add(x)
                 o.append([str(q.days[q.t[x]]), str(q.codes[q.j[x]]), round(float(q.REF[x]), 2)])
     (ROOT / "data/research/blackk2/need_1m.json").write_text(json.dumps(o), encoding="utf-8")
     print("缺", len(o))
+
+
+# ───────── 圖與報告（本機；數字全部從 result.json 帶入） ─────────
+def fig():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    plt.rcParams["font.sans-serif"], plt.rcParams["axes.unicode_minus"] = ["WenQuanYi Zen Hei"], False
+    r = json.loads((OUTD / "result.json").read_text(encoding="utf-8"))
+    days, L = np.array(r["pnl"]["days"]), (("9 個並排", "9 個策略各拿一份錢", "#257de0"), ("乙", "用分數替名單排名、挑 10 檔", "#f47230"), ("甲", "用分數獨立選股", "#00b894"))
+    q = load()
+    tw = q.tw.astype(float)[np.isin(q.days, days)]
+    x = np.arange(len(days))
+    ys = sorted({d[:4] for d in days})
+    tk = [int(np.argmax(np.char.startswith(days, y))) for y in ys]
+    f, ax = plt.subplots(3, 1, figsize=(11, 12), gridspec_kw={"height_ratios": [3, 2, 2]})
+    for k, l, c in L:
+        e = np.cumsum(r["pnl"][k]) * 100
+        ax[0].plot(x, e, c=c, lw=2, label=l)
+        ax[1].plot(x, e - np.maximum.accumulate(np.r_[0, e])[1:], c=c, lw=1.5, label=l)
+    ax[0].plot(x, (tw / tw[0] - 1) * 100, c="#888", lw=1.5, label="加權指數（不含息）")
+    ax[0].set_title("累積損益（% 本金，不複利，已扣成本＋滑價 0.33%）", loc="left")
+    ax[1].set_title("回撤（% 本金）", loc="left")
+    for a in ax[:2]:
+        a.axvline(int(np.argmax(days >= SPLIT)), c="#aaa", ls="--", lw=1)
+        a.set_xticks(tk, ys)
+    for n, (k, l, c) in enumerate(L):
+        v = [np.array(r["pnl"][k])[np.char.startswith(days, y)].sum() * 100 for y in ys]
+        b = ax[2].bar(np.arange(len(ys)) + (n - 1) * .27, v, .25, color=c, label=l)
+        ax[2].bar_label(b, fmt="%.0f", fontsize=8, padding=2)
+    ax[2].set_xticks(range(len(ys)), [y + ("（6 月起）" if y == "2020" else "") for y in ys])
+    ax[2].set_title("逐年損益（% 本金）", loc="left")
+    for a in ax:
+        a.grid(axis="y", color="#e5e5e5", lw=.8)
+        a.set_axisbelow(True)
+        a.spines[["top", "right"]].set_visible(False)
+        a.legend(frameon=False, fontsize=9)
+    f.tight_layout()
+    f.savefig(ROOT / "docs/research/img/corescore.png", dpi=130)
 
 
 if __name__ == "__main__":
