@@ -6,10 +6,12 @@
   1. 連線一律 simulation=True，程式裡沒有切換選項，也不載入憑證
   2. 金鑰用獨立的 SHIOAJI_SIM_*；和看行情的正式金鑰相同就拒跑（模擬金鑰請不要勾「正式環境」權限）
   3. 金額上限讀環境變數（repo 是公開的，不寫進檔案），沒設定就不跑
-策略（2026-12-25 使用者：額度只給這三個，照順序；訊號直接用現有盤中程式的判斷，不另寫一份）：
-  股性黑K 09:05 空，最晚 09:07；空族群弱勢 09:20 空，最晚 09:22；
-  散戶擁擠力竭 5 分 K 收完出訊號就空（09:10～09:45），最晚訊號後 2 分鐘，跌到訊號價往下 2 檔以外不追
-額度：股性黑K 最早進場、直接用；空族群弱勢 09:19 才定案，在那之前力竭要先扣掉它名單的額度，定案後只扣真的要做的，沒用到的還給力竭
+策略（2026-12-29 使用者改成六個；訊號直接用現有盤中程式的判斷，不另寫一份、不推播、不寫檔）：
+  漲停隔日黑K、隔夜強日內弱 09:01 空，最晚 09:03；85g 開高走低、股性黑K 09:05 空，最晚 09:07；空族群弱勢 09:20 空，最晚 09:22；
+  早盤力竭反轉（只做散戶擁擠）5 分 K 收完出訊號就空（09:10～09:45），最晚訊號後 2 分鐘，跌到訊號價往下 2 檔以外不追
+額度：每個策略每天一份、六份加起來就是每日總額，互不搶（金額見 caps()）
+策略內怎麼分（scripts/research_autotrade_size.py，2022～2026）：等額；只有股性黑K 照偏黑分數加減碼（最高 1.5：最低約 0.6，多賺的 t 2024 起 2.9、2022～2023 2.0），其他五個試過 9～11 種加減碼都沒有兩段期間都變好
+  單檔最多半份、不超過前一天成交金額 1%；力竭訊號陸續出現、不知道會有幾檔，每檔最多 1/3 份；股價太高、分到的錢不夠一張的，額度排得下就做一張
 下單：
   進場 限價賣在買一（現股先賣），20 秒沒成交就刪單改價，最多 3 次；停損 昨收 +7.5% → 限價買在漲停價（等於市價，鎖漲停就排隊）
   13:20 起全部回補（實測 13:20 補夏普 2.49、收盤補 2.37），留 10 分鐘處理沒補到的
@@ -37,12 +39,17 @@ OUT = DATA / "strategy" / "autotrade_sim.json"
 TPE = timezone(timedelta(hours=8))
 COST = costs.cost("stock_daytrade")
 STOP = 0.075
-# 策略：字母（自訂欄位用）、名稱、最早／最晚進場。順序＝每日總額不夠時誰先用
+# 策略：字母（自訂欄位用）、名稱、最早／最晚進場。順序＝同一輪誰先送單
 STRATS = {
+    "luLock": ("L", "漲停隔日黑K", (9, 1), (9, 3)),
+    "H1": ("H", "隔夜強日內弱", (9, 1), (9, 3)),
+    "g85New": ("G", "85g 開高走低", (9, 5), (9, 7)),
     "blackbody": ("B", "股性黑K", (9, 5), (9, 7)),
+    "exhaust": ("C", "早盤力竭反轉", (9, 10), (9, 47)),
     "gWeak": ("W", "空族群弱勢", (9, 20), (9, 22)),
-    "exhaust": ("C", "散戶擁擠力竭", (9, 10), (9, 47)),
 }
+SHARE = {"exhaust": 1 / 3}      # 單檔最多佔策略額度多少；沒寫的一半
+VOL_CAP = .01                   # 單檔不超過前一天成交金額的 1%
 BY_LETTER = {v[0]: k for k, v in STRATS.items()}
 REPRICE_SEC, MAX_TRY = 20, 3
 HELD_QUOTE_SEC = 30      # 已進場的主要用逐筆盯（不算流量），快照只當備援，隔幾秒才抓一次
@@ -168,8 +175,9 @@ class SimBroker:
 
 
 class Engine:
-    def __init__(self, broker, name_cap, day_cap, signals, alert=lambda s: None, halt=False):
-        self.b, self.name_cap, self.day_cap, self.signals, self.alert, self.halt = broker, name_cap, day_cap, signals, alert, halt
+    def __init__(self, broker, strat_cap, day_cap, signals, alert=lambda s: None, halt=False, turnover=None):
+        self.b, self.strat_cap, self.day_cap, self.signals, self.alert, self.halt = broker, strat_cap, day_cap, signals, alert, halt
+        self.turnover = turnover or {}      # 代號 → 前一天成交金額
         self.pos: dict[str, dict] = {}      # 策略字母＋代號 → 狀態
         self.o: list[dict] = []
         self.q: dict[str, dict] = {}        # 最近一輪的快照（給即時部位用）
@@ -194,6 +202,33 @@ class Engine:
         L = [z for z in self.o if z["tag"].endswith("E") and (key is None or z["tag"] == key + "E")]
         unk = sum(p[f][2] for k, p in self.pos.items() for f in ("wait", "unknown") if p.get(f) and p[f][0] == "E" and key in (None, k))
         return sum(z["value"] + ((z["qty"] - z["filled"]) * z["price"] * 1000 if z["status"] in ACTIVE else 0) for z in L) + unk
+
+    def _alloc(self, strat, new):
+        """同一輪出現的訊號一起分額度 → p["lots"] 目標張數。new＝[(key, 訊號)]，照名單順序"""
+        letter, w, px = STRATS[strat][0], {}, {}
+        left = self.strat_cap - sum(self.used(k) if p.get("skip") or p.get("recovered") else max(self.used(k), p.get("plan", 0)) for k, p in self.pos.items() if k[0] == letter)
+        for key, x in new:
+            i, p = self.b.info(key[1:]), self.pos[key]
+            if not i or not i[0]:
+                p["skip"] = "不能先賣後買（永豐商品檔）"
+            else:
+                w[key], px[key] = x.get("w", 1.), (x.get("px") or i[1]) * 1000
+        lots: dict[str, int] = {}
+        while w:
+            most = {k: min(self.strat_cap * (SHARE[strat] if strat in SHARE else min(.5, v / sum(w.values()))), VOL_CAP * self.turnover.get(k[1:], 1e18)) for k, v in w.items()}
+            lots = {k: max(1, int(a // px[k])) for k, a in most.items()}      # 不夠一張的先給一張
+            total = lambda: sum(n * px[k] for k, n in lots.items())  # noqa: B023,E731
+            top = max(w, key=px.get)
+            if total() > left and not (len(w) > 1 and px[top] > self.strat_cap / 2):     # 一張就超過半份的，和別檔擠不下就不做它，不壓縮別檔
+                while total() > left and (many := [k for k, n in lots.items() if n > 1]):
+                    lots[max(many, key=lambda k: lots[k] * px[k])] -= 1  # noqa: B023
+            if total() <= left:
+                break
+            del w[top]                                                       # 還是排不下：拿掉一張最貴的，重新分
+            lots = {}
+            self.pos[top]["skip"] = "策略額度剩下的不夠一張"
+        for k, n in lots.items():
+            self.pos[k].update(lots=n, plan=n * px[k])
 
     def once(self, k, text):
         if k not in self.alerted:
@@ -254,9 +289,14 @@ class Engine:
         for key in self.pos:
             self._settle(now, key)
         if hm < EXIT_AT:
+            new: dict[str, list] = {}
             for strat, code, x in self.signals(now):
                 key = STRATS[strat][0] + code
-                self.pos.setdefault(key, {"name": x.get("name", ""), "stop": x["stop"], "try": 0, "until": x.get("until"), "floor": x.get("floor", 0)})
+                if key not in self.pos:
+                    self.pos[key] = {"name": x.get("name", ""), "stop": x["stop"], "try": 0, "until": x.get("until"), "floor": x.get("floor", 0)}
+                    new.setdefault(strat, []).append((key, x))
+            for strat, L in new.items():
+                self._alloc(strat, L)
         live = [k for k in self.pos if self._needs_quote(k, hm)]
         for c in {k[1:] for k in live} - self.watched:   # 停損同時用逐筆盯：快照拿不到時還有一份
             try:
@@ -303,14 +343,6 @@ class Engine:
 
     def _until(self, key):
         return self.pos[key].get("until") or STRATS[BY_LETTER[key[0]]][3]
-
-    def _held(self, hm):
-        """空族群弱勢還沒進場的額度（張數照單檔上限算；一張就超過上限的不會做，不留）"""
-        if hm > STRATS["gWeak"][3]:
-            return 0
-        L = getattr(self.signals, "reserve", {})
-        done = [k for k, p in self.pos.items() if k[0] == "W" and (p.get("skip") or p["try"])]
-        return sum(int(self.name_cap // (px * 1000)) * px * 1000 for c, px in L.items() if "W" + c not in done)
 
     def _needs_quote(self, key, hm):
         s, c, e, _ = self.qty(key)
@@ -369,19 +401,21 @@ class Engine:
             p["wait_why"] = f"買一跌到 {p['floor']:g} 以下（訊號價往下 2 檔以外），不追"
             return
         p["wait_why"] = None
-        room = self.name_cap - self.used(key)
-        n = int(room // (px * 1000))
+        n = p["lots"] - short
         if n < 1:
-            p["skip"] = "部分成交，剩下不足一張" if short else "一張就超過單檔上限"
+            p["skip"] = "張數已滿"
             return
-        hold = self._held(hm) if key[0] == "C" else 0
-        if (day := int((self.day_cap - hold - self.used()) // (px * 1000))) < 1:
-            p["skip"] = "每日進場總額已滿" + ("（已替空族群弱勢保留額度）" if hold else "")
+        mine = sum(self.used(k) for k in self.pos if k[0] == key[0])
+        if (fit := int((self.strat_cap - mine) // (px * 1000))) < 1:
+            p["skip"] = "部分成交，策略額度剩下不足一張" if short else "策略額度剩下的不夠一張"
+            return
+        if (day := int((self.day_cap - self.used()) // (px * 1000))) < 1:
+            p["skip"] = "每日進場總額已滿"
             return
         if not p["try"]:
             p.update(ref=q["last"], high0=q["high"], bid0=q["bid"])
         p["try"] += 1
-        self._send(now, key, "E", px, min(n, day))
+        self._send(now, key, "E", px, min(n, fit, day))
 
     def _cancel(self, key, side):
         for x in self.legs(key, side):
@@ -414,61 +448,119 @@ class Engine:
 
 
 def make_signals(today, broker, alert=lambda s: None, now=None):
-    """現有盤中程式的判斷（不推播、不寫檔）→ 每輪回傳 [(策略, 代號, {name, stop[, until, floor]})]；.reserve＝空族群弱勢要留額度的 {代號: 價格}"""
+    """現有盤中程式的判斷（不推播、不寫檔）→ 每輪回傳 [(策略, 代號, {name, stop, px[, w, until, floor]})]"""
     import dt_open_live as D
+    import entry_new_live as N
     import exhaust_live as X
-    w = D.OpenWatch.load(DATA / "strategy" / "dt_morning.json", today, log=log, strats={"gWeak": D.STRATS["gWeak"]})
-    b = D.OpenWatch.load(DATA / "strategy" / "blackk2_today.json", today, log=log, strats={"blackbody": D.TRIAL["blackbody"]})
-    b.path = None
-    w.api = b.api = broker.api
-    if b.doc is None:
-        alert("今天沒有股性黑K 名單，這個策略不跑")
-    ex = X.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today, log=log)
+    import limitup_live as U
+    S = DATA / "strategy"
     now = now or datetime.now(TPE)
+    op = N.Opens(today, log, S / "entry_score_today.json")
+    op.api = broker.api
+    kw = {"log": log}
+    h = N.EntryWatch.load(S / "dt50_today.json", today, strats=N.H1, opens=op, **kw)
+    g = N.EntryWatch.load(S / "dt_morning.json", today, strats=N.G85, opens=op, **kw)
+    b = D.OpenWatch.load(S / "blackk2_today.json", today, strats={"blackbody": D.TRIAL["blackbody"]}, **kw)
+    w = D.OpenWatch.load(S / "dt_morning.json", today, strats={"gWeak": D.STRATS["gWeak"]}, **kw)
+    h.path = b.path = None       # 前一晚就有
+    # 85g、股性黑K 09:05 才進場：09:01:20 才判斷，不擋 09:01 的單
+    watch = [(h, "隔夜強日內弱", (9, 0, 45), (9, 5)), (b, "股性黑K", (9, 1, 20), (9, 9)), (g, "85g 開高走低", (9, 1, 20), (9, 9)), (w, "空族群弱勢", (9, 19, 0), (9, 25))]
+    for z, name, *_ in watch:
+        z.api = broker.api
+        if z.doc is None and z.path is None:
+            alert(f"今天沒有{name}名單，這個策略不跑")
+    lu = U.LimitupLive.load(S / "limitup_lock.json", today, **kw)
+    if lu is None:
+        alert("今天沒有漲停隔日黑K 名單，這個策略不跑")
+    ex = X.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today, **kw)
     if ex is None:
-        alert("今天沒有散戶擁擠力竭的名單，這個策略不跑")
+        alert("今天沒有早盤力竭反轉的名單，這個策略不跑")
     elif (now.hour, now.minute) >= (9, 0):   # 少了開盤那幾筆，5 分 K 和開盤價會錯
-        alert("程式 09:00 後才啟動，散戶擁擠力竭缺開盤的成交，今天不跑")
+        alert("程式 09:00 後才啟動，早盤力竭反轉缺開盤的成交，今天不跑")
         ex = None
     else:
         try:
             broker.ticks(ex.codes(), ex.feed)
-            log(f"散戶擁擠力竭：盯 {len(ex.codes())} 檔")
+            log(f"早盤力竭反轉：盯 {len(ex.codes())} 檔")
         except Exception as e:  # noqa: BLE001
-            alert(f"散戶擁擠力竭訂閱逐筆失敗（{type(e).__name__}），今天不跑")
+            alert(f"早盤力竭反轉訂閱逐筆失敗（{type(e).__name__}），今天不跑")
             ex = None
     seen: dict = {}
-    noopen: list = []
+    said: set = set()
+
+    def limitup(naive):
+        """開盤價用快照拿（程式晚啟動也對）；09:00:45 起判斷，還沒開出來的 09:03 前補"""
+        miss = [c for c in lu.codes() if c not in lu.open]
+        try:
+            for s in broker.api.snapshots([k for k in (broker.api.Contracts.Stocks[c] for c in miss) if k is not None]) if miss else []:
+                if s.open and N.fresh(s, today):
+                    lu.open[s.code], lu.last[s.code] = float(s.open), float(s.close)
+        except Exception as e:  # noqa: BLE001
+            log(f"漲停隔日黑K 快照失敗 {type(e).__name__}")
+        lu.check(naive)
+        for c, v in lu.go.items():
+            seen.setdefault(("luLock", c), {"name": lu.c[c]["name"], "stop": v["stop"], "px": v["open"]})
+        if lu.pushed_open and lu.codes() and not lu.open and "luLock" not in said:
+            said.add("luLock")
+            alert("漲停隔日黑K：判斷時還拿不到開盤價，09:03 前拿到再進場")
 
     def f(now):
         naive, hm = now.replace(tzinfo=None), (now.hour, now.minute)
-        if (8, 50) <= hm <= (9, 25):
-            for z in (b, w):
+        if (9, 0, 45) <= (*hm, now.second) and hm <= STRATS["luLock"][3] and lu:
+            limitup(naive)
+        for z, name, at, end in watch:
+            if hm < (8, 50) or (9, 0, 0) <= (*hm, now.second) < at or hm > end:     # 08:50～09:00 重抓 08:30 才定案的名單
+                continue
+            try:
                 z.check(naive)
-                if z.pushed and z.codes() and not z.open and z not in noopen:
-                    noopen.append(z)
-                    alert(f"{'、'.join(z.c)}：判斷時拿不到開盤價（快照沒資料，可能行情流量用完），今天不進場".replace("blackbody", "股性黑K").replace("gWeak", "空族群弱勢"))
-                for (k, c), g in z.go.items():
-                    seen[(k, c)] = {"name": z.c[k][c]["name"], "stop": g["stop"]}
-        f.reserve = {c: g["open"] for (_, c), g in w.go.items()} if w.pushed else {c: x["close"] for c, x in w.c["gWeak"].items() if not x.get("block")}
+            except Exception as e:  # noqa: BLE001  一個策略出錯不能擋到其他策略
+                if (name, "err") not in said:
+                    said.add((name, "err"))
+                    alert(f"{name}：判斷時出錯（{type(e).__name__}），下一輪再試")
+                continue
+            if z.doc is None and z.path and hm >= (9, 0) and (name, "doc") not in said:
+                said.add((name, "doc"))
+                alert(f"{name}：還沒有今天早上的名單，進場時間前拿不到就不做")
+            if z.pushed and z.codes() and not z.open and name not in said:
+                said.add(name)
+                alert(f"{name}：判斷時拿不到開盤價（快照沒資料，可能行情流量用完），今天不進場")
+            if z.pushed and z in (h, g) and op.why and "score" not in said:
+                said.add("score")
+                alert(f"今天算不出進場分數（{op.why}），隔夜強日內弱、85g 照原名單做，沒有用分數篩")
+            new = [(k, c, v) for (k, c), v in z.go.items() if (k, c) not in seen]
+            size = z is b and (z.doc or {}).get("mode") == "score" and all(z.c[k][c].get("_score") is not None for k, c, _ in new)
+            rank = {c: i for i, (_, c, _) in enumerate(sorted(new, key=lambda t: z.c[t[0]][t[1]]["_score"]), 1)} if size else {}
+            for k, c, v in new:
+                seen[(k, c)] = {"name": z.c[k][c]["name"], "stop": v["stop"], "px": v["open"], "w": .5 + rank[c] / len(new) if size else 1.}
         if ex and (9, 10) <= hm <= (9, 46):
             ex.check(naive - timedelta(seconds=2))   # 等最後幾筆成交到齊
             for c, s in ex.fired.items():
                 t = datetime.strptime(s["time"], "%H:%M") + timedelta(minutes=2)
-                seen[("exhaust", c)] = {"name": ex.c[c]["name"], "stop": s["stop"], "until": (t.hour, t.minute), "floor": round(s["px"] - 2 * tick(s["px"]), 2)}
+                seen[("exhaust", c)] = {"name": ex.c[c]["name"], "stop": s["stop"], "px": s["px"], "until": (t.hour, t.minute), "floor": round(s["px"] - 2 * tick(s["px"]), 2)}
         return [(k, c, x) for (k, c), x in seen.items()]
-    f.reserve = {}
     return f
 
 
 def caps():
+    """(每策略上限, 每日總額)。使用者 12-25 設的兩個 secrets 是「單檔、三個策略總額」＝1：20；12-29 改成每策略 5 倍單檔、總額 30 倍單檔
+    secrets 之後改成新的（每策略、總額）也能用：比例不是 1：20 就直接照設定"""
     try:
         n, d = float(os.environ["AUTOTRADE_NAME_CAP"]), float(os.environ["AUTOTRADE_DAY_CAP"])
     except (KeyError, ValueError):
         raise SystemExit("沒有設定金額上限 AUTOTRADE_NAME_CAP／AUTOTRADE_DAY_CAP，不執行") from None
     if not 0 < n <= d:
         raise SystemExit("金額上限不合理：要 0 < 單檔上限 ≤ 每日總額")
-    return n, d
+    return (5 * n, 30 * n) if d == 20 * n else (n, d)
+
+
+def turnover(today):
+    """前一個交易日每檔成交金額；拿不到 → 空的（不限）"""
+    f = max((p for p in (DATA / "daily").glob("20*.json") if p.stem < today), default=None)
+    try:
+        return {c: x[8] for c, x in json.loads(f.read_text(encoding="utf-8"))["q"].items() if len(x) > 8 and x[8]}
+    except (AttributeError, OSError, ValueError, KeyError):
+        log("拿不到前一天成交金額，單檔不用成交量限制")
+        return {}
 
 
 def telegram(text):
@@ -507,7 +599,7 @@ def watch(today):
         ok, why = False, f"查不到有沒有啟動（{type(e).__name__}）"
     log("模擬下單", "正在跑" if ok else why)
     if not ok:
-        telegram(f"⚠️ 今天的模擬下單{why}，三個策略可能都不會送單")
+        telegram(f"⚠️ 今天的模擬下單{why}，六個策略可能都不會送單")
 
 
 def daily(today):
@@ -586,6 +678,7 @@ def main():
     b = SimBroker()
     log("模擬環境登入成功、商品檔已載入")
     mb = b.left_mb()
+    log("額度：", "每策略 5 倍、總額 30 倍單檔設定" if d == 6 * n and float(os.environ["AUTOTRADE_NAME_CAP"]) != n else "照設定")
     log("剩餘行情流量", "不知道" if mb is None else f"{mb:.0f} MB")
     if cmd == "check":
         log("委託回報可讀，今天模擬委託", len(b.orders()), "筆；沒有送單")
@@ -595,7 +688,7 @@ def main():
     if mb is not None and mb < 100:
         telegram(f"行情流量只剩 {mb:.0f} MB，盤中快照可能會斷")
     feed = autotrade_feed.from_env({k: STRATS[v][1] for k, v in BY_LETTER.items()}, COST, log).start()   # 通知在背景送，不擋停損
-    eng = Engine(b, n, d, make_signals(today, b, feed.say), feed.say, halt=os.environ.get("AUTOTRADE_HALT", "") == "1")
+    eng = Engine(b, n, d, make_signals(today, b, feed.say), feed.say, halt=os.environ.get("AUTOTRADE_HALT", "") == "1", turnover=turnover(today))
     while (now := datetime.now(TPE)).hour * 60 + now.minute < END_AT[0] * 60 + END_AT[1]:
         if (now.hour, now.minute) >= (8, 50):
             try:
@@ -603,7 +696,7 @@ def main():
             except Exception as e:  # noqa: BLE001  一輪出錯不能讓停損停掉
                 eng.once(("step", type(e).__name__, now.hour), f"程式這一輪出錯（{type(e).__name__}），下一輪繼續")
         tell(feed, now, eng)
-        time.sleep(3)
+        time.sleep(1 if (9, 0) <= (now.hour, now.minute) <= (9, 7) else 3)   # 09:01、09:05 進場晚了明顯變差
     try:
         eng.o = b.orders()
     except Exception as e:  # noqa: BLE001

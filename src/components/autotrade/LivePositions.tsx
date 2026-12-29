@@ -101,7 +101,7 @@ export default function LivePositions() {
 
       <section className={box}>
         <h2 className="px-4 pt-3 text-sm font-semibold text-white">進場標的（{act.length} 檔）</h2>
-        <p className="px-4 pb-2 text-[11px] leading-relaxed text-[#8b97ab]">全部是先賣後買的空單。損益已扣估計成本（來回約 0.23%），和券商對帳單會有小差。這三個策略沒有停利：碰停損（昨收 +7.5%）或 13:20 回補。</p>
+        <p className="px-4 pb-2 text-[11px] leading-relaxed text-[#8b97ab]">全部是先賣後買的空單。損益已扣估計成本（來回約 0.23%），和券商對帳單會有小差。這六個策略沒有停利：碰停損（昨收 +7.5%）或 13:20 回補。</p>
         {!act.length ? <p className="px-4 pb-4 text-sm text-[#8b97ab]">今天還沒有進場。</p> : <>
           <ul className="divide-y divide-[#1a2436] md:hidden">{act.map((r) => (
             <li key={r.strat + r.code} className="px-4 py-3">
