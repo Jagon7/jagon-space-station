@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Kpi, KpiRow } from "@/components/data-ui";
+import { Kpi, KpiRow, Pills } from "@/components/data-ui";
+import DailyResults from "./DailyResults";
+import { API, box, money, px, tone } from "./shared";
 
 // 即時部位：/api/autotrade（functions/api/autotrade.js → workers/live）。狀態由 scripts/autotrade_feed.py 每輪送進來。
 // 瀏覽器只存 HMAC(密碼, "read")，不存密碼本身。
@@ -10,11 +12,7 @@ type Row = { strat: string; code: string; name: string; side: string; stop: numb
 type State = { mode: string; at: string; synced: string | null; halt: boolean; open: number; openValue: number; used: number; real: number; unreal: number | null;
   rows: Row[]; events: { t: string; kind: string; text: string }[] };
 
-const URL_ = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/autotrade`, STORE = "autotrade-read", EVERY = 3000;
-const box = "rounded-xl border border-[#243247] bg-[#0d1220]";
-const tone = (v: number | null) => (!v ? "text-slate-300" : v > 0 ? "text-[#f05252]" : "text-[#22c55e]");
-const money = (v: number | null) => (v == null ? "不知道" : `${v > 0 ? "+" : ""}${v.toLocaleString("en-US")}`);
-const px = (v: number | null) => (v == null ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+const STORE = "autotrade-read", EVERY = 3000;
 const RANK: Record<string, number> = { 回補中: 0, 持有中: 1, 委託中: 2, 等進場: 3, 已平倉: 4, 沒做: 5 };
 const KIND: Record<string, string> = { 停損: "text-[#fbbf24]", 退單: "text-[#fbbf24]", 成交: "text-white" };
 
@@ -31,13 +29,14 @@ export default function LivePositions() {
   const [today, setToday] = useState("");
   const [err, setErr] = useState("");
   const [input, setInput] = useState("");
+  const [tab, setTab] = useState<"live" | "daily">("live");
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setTok(localStorage.getItem(STORE)), []);
 
   const load = useCallback(async (t: string) => {
     try {
-      const r = await fetch(URL_, { headers: { "x-read": t }, cache: "no-store" });
+      const r = await fetch(API, { headers: { "x-read": t }, cache: "no-store" });
       const j = await r.json();
       if (r.status === 401) { localStorage.removeItem(STORE); setTok(null); setState(null); }
       if (!r.ok) { setErr(j.error ?? `HTTP ${r.status}`); return; }
@@ -49,12 +48,14 @@ export default function LivePositions() {
   }, []);
 
   useEffect(() => {
-    if (!tok) return;
+    if (!tok || tab !== "live") return;
     const go = () => { if (!document.hidden) void load(tok); };
     const first = setTimeout(go, 0), id = setInterval(go, EVERY);
     document.addEventListener("visibilitychange", go);
     return () => { clearTimeout(first); clearInterval(id); document.removeEventListener("visibilitychange", go); };
-  }, [tok, load]);
+  }, [tok, load, tab]);
+
+  const bad = useCallback(() => { localStorage.removeItem(STORE); setTok(null); setErr("密碼不對"); }, []);
 
   if (tok === undefined) return null;
   if (!tok) return (
@@ -71,7 +72,9 @@ export default function LivePositions() {
       {err && <p role="alert" className="text-xs text-[#fbbf24]">{err}</p>}
     </form>
   );
-  if (!state) return <div className="py-16 text-center text-sm text-[#8b97ab]">{err || "還沒有資料：交易日 08:50 起才會更新。"}</div>;
+  const pills = <div className="mb-5"><Pills value={tab} onChange={setTab} options={[{ value: "live", label: "即時部位" }, { value: "daily", label: "每日結果" }]} /></div>;
+  if (tab === "daily") return <>{pills}<DailyResults tok={tok} onBad={bad} /></>;
+  if (!state) return <>{pills}<div className="py-16 text-center text-sm text-[#8b97ab]">{err || "還沒有資料：交易日 08:50 起才會更新。"}</div></>;
 
   const old = state.at.slice(0, 10) !== today, closed = state.at.slice(11, 16) >= "13:30";
   const stale = !old && !closed && age != null && age > 45;
@@ -80,6 +83,7 @@ export default function LivePositions() {
 
   return (
     <div className="space-y-6">
+      {pills}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[#8b97ab]">
         <span className="rounded-full border border-[#4f8cff]/50 px-2.5 py-0.5 font-semibold text-[#8fb4ff]">{state.mode === "sim" ? "永豐模擬環境，不是真的成交" : "正式環境"}</span>
         {state.halt && <span className="rounded-full border border-[#f59e0b]/50 px-2.5 py-0.5 text-[#fbbf24]">暫停開關打開，不進場</span>}

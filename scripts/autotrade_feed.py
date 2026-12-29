@@ -229,7 +229,7 @@ class Feed:
             self.log(f"還有 {len(self.out)} 則 Telegram 沒送出去")
 
 
-def poster(site, key):
+def poster(site, key, query=""):
     """→ post(狀態)；沒設定網址或密碼 → None"""
     if not site or not key:
         return None
@@ -237,7 +237,7 @@ def poster(site, key):
     s, h = requests.Session(), {"x-write": token(key, "write")}
 
     def post(st):
-        r = s.put(site.rstrip("/") + "/api/autotrade", json=st, headers=h, timeout=8)
+        r = s.put(site.rstrip("/") + "/api/autotrade" + query, json=st, headers=h, timeout=30 if query else 8)
         if r.status_code != 200:
             raise RuntimeError(str(r.status_code))
     return post

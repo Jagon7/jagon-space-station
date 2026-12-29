@@ -11,6 +11,14 @@ on:
         description: 只檢查登入和設定，不下單
         type: boolean
         default: true
+      daily:
+        description: 只做收盤後的每日結果（明細、進出場圖），不下單
+        type: boolean
+        default: false
+      quiet:
+        description: 每日結果只試跑，不更新網頁、不發 Telegram
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -21,6 +29,9 @@ concurrency:
 
 jobs:
   sim:
+    if: ${{ !inputs.daily }}
+    outputs:
+      ran: ${{ steps.run.outputs.ran }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:
@@ -49,6 +60,7 @@ jobs:
         run: TZ=Asia/Taipei python3 -c "import sys; sys.path.insert(0, 'scripts'); from pathlib import Path; import build_turnover, build_exhaust; p = Path('public/data'); p.mkdir(parents=True, exist_ok=True); build_turnover.build(Path('data'), p); build_exhaust.build(Path('data'), p)"
         continue-on-error: true
       - name: Run (simulation only)
+        id: run
         if: steps.cfg.outputs.ok
         # 永豐登入訊息會印出身分證字號格式的識別碼，公開的 log 一律遮掉
         run: |
@@ -71,3 +83,33 @@ jobs:
           git commit -m "data: autotrade sim $(TZ=Asia/Taipei date +%Y-%m-%d)"
           for i in 1 2 3 4 5; do git push && exit 0; git pull --rebase --autostash origin main; done
           exit 1
+
+  # 收盤後：明細表＋進出場圖 → 網頁「每日結果」（要密碼）和 Telegram。分開一個 job，出錯不影響下單和紀錄
+  daily:
+    needs: sim
+    if: ${{ always() && (inputs.daily || needs.sim.outputs.ran == '1') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}   # 要拿到 sim 剛存進去的當天紀錄，不能用觸發時的 commit
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo timeout -k 10 120 apt-get install -y -q fonts-noto-cjk >/dev/null 2>&1 || echo "::warning::中文字型裝不起來，圖上中文會變方框"
+          pip install -q shioaji==1.7.9 requests numpy matplotlib && python3 scripts/test_autotrade_daily.py
+      - name: Daily result
+        run: |
+          set -o pipefail
+          TZ=Asia/Taipei python3 -u scripts/autotrade_sim.py daily 2>&1 | sed -u -E "s/[A-Z][12][0-9]{8}/[已遮蔽]/g; s/('account_id': ')[^']*/\1[已遮蔽]/g; s/('quantity': )[0-9]+/\1[已遮蔽]/g"
+        env:
+          SHIOAJI_SIM_API_KEY: ${{ secrets.SHIOAJI_SIM_API_KEY }}
+          SHIOAJI_SIM_SECRET_KEY: ${{ secrets.SHIOAJI_SIM_SECRET_KEY }}
+          JSS_DATA_DIR: ./data
+          DAILY_QUIET: ${{ inputs.quiet }}
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+          AUTOTRADE_PAGE_KEY: ${{ secrets.AUTOTRADE_PAGE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

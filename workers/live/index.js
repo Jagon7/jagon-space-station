@@ -1,9 +1,9 @@
 // 自動下單的即時部位：下單程式（scripts/autotrade_feed.py）PUT 進來，網頁 /autotrade GET 出去。
 // 網站是公開的，所以這裡要驗密碼。密碼＝secret AUTOTRADE_PAGE_KEY；傳輸時只送 HMAC(密碼, "write"／"read")，不送密碼本身。
-// 只存最新一份狀態（每天覆蓋），放在 Durable Object：寫入後馬上讀得到（KV 免費版一天只能寫 1,000 次，不夠）。
+// 即時狀態只存最新一份；?day=YYYY-MM-DD 是每日結果（明細＋1 分 K），每天一份，?days=1 是日期清單。放在 Durable Object：寫入後馬上讀得到（KV 免費版一天只能寫 1,000 次，不夠）。
 import { DurableObject } from "cloudflare:workers";
 
-const MAX = 120 * 1024, TRIES = 10, WINDOW = 10 * 60000;
+const MAX = 1024 * 1024, TRIES = 10, WINDOW = 10 * 60000;
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
 export async function token(key, use) {
@@ -20,6 +20,12 @@ export class Box extends DurableObject {
   bad = new Map(); // IP → [次數, 起算時間]
 
   async fetch(req) {
+    // 先讀完內容再判斷：沒讀就回覆，連線會卡住
+    const text = req.method === "PUT" && Number(req.headers.get("content-length") || 0) <= MAX ? await req.text() : "";
+    return this.handle(req, text);
+  }
+
+  async handle(req, text) {
     const key = this.env.AUTOTRADE_PAGE_KEY || "";
     if (key.length < 16) return json({ error: "還沒設定密碼（至少 16 個字）" }, 503);
     const ip = req.headers.get("cf-connecting-ip") || "?", now = Date.now();
@@ -33,13 +39,23 @@ export class Box extends DurableObject {
       this.bad.set(ip, [(b?.[0] || 0) + 1, b?.[1] || now]);
       return json({ error: "密碼不對" }, 401);
     }
+    const q = new URL(req.url).searchParams, day = q.get("day");
+    if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: "日期不對" }, 400);
     if (write) {
-      const text = await req.text();
-      if (text.length > MAX) return json({ error: "太大" }, 413);
-      try { JSON.parse(text); } catch { return json({ error: "格式不對" }, 400); }
+      if (!text || text.length > MAX) return json({ error: "太大" }, 413);
+      let doc;
+      try { doc = JSON.parse(text); } catch { return json({ error: "格式不對" }, 400); }
+      if (day) {
+        const days = ((await this.ctx.storage.get("days")) || []).filter((x) => x.date !== day);
+        days.push({ date: day, ...doc.sum });
+        await this.ctx.storage.put({ ["day:" + day]: text, days: days.sort((a, b) => (a.date < b.date ? 1 : -1)) });
+        return json({ ok: true });
+      }
       await this.ctx.storage.put("state", text);
       return json({ ok: true });
     }
+    if (q.get("days")) return json({ days: (await this.ctx.storage.get("days")) || [] });
+    if (day) return json({ day: JSON.parse((await this.ctx.storage.get("day:" + day)) || "null") });
     return json({ now: new Date().toISOString(), state: JSON.parse((await this.ctx.storage.get("state")) || "null") });
   }
 }
