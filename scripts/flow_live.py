@@ -233,6 +233,80 @@ def publish(doc, push: bool):
     subprocess.run(g + ["branch", "-m", "live"], capture_output=True)
 
 
+class SnapMeter:
+    """永豐行情流量：記各程式打了幾次快照、幾檔，每 15 分鐘寫進 log（流量每天下午約 14 點重置，上限約 524 MB，盤中曾用爆）"""
+
+    def __init__(self, api):
+        self.api, self.n, self.last, self.left = api, {}, None, None
+        try:
+            raw = api.snapshots
+
+            def snapshots(contracts, *a, **kw):
+                f = sys._getframe(1).f_code.co_filename.rsplit("/", 1)[-1].removesuffix(".py")
+                c = self.n.setdefault(f, [0, 0])
+                c[0] += 1
+                c[1] += len(contracts)
+                return raw(contracts, *a, **kw)
+
+            api.snapshots = snapshots
+        except Exception as e:  # noqa: BLE001  包不起來就只記總用量
+            log(f"快照計數沒啟動：{type(e).__name__}")
+
+    def report(self, now, force=False):
+        gap = 5 if self.left is not None and self.left < 250 else 15   # 快用完時看密一點
+        if not force and self.last and (now - self.last).total_seconds() < gap * 60:
+            return
+        self.last = now
+        try:
+            u = self.api.usage()
+            self.left = u.remaining_bytes / 1e6
+            mb = f"已用 {u.bytes / 1e6:.0f} MB，剩 {u.remaining_bytes / 1e6:.0f} MB"
+        except Exception as e:  # noqa: BLE001
+            mb = f"讀不到（{type(e).__name__}）"
+        per = "、".join(f"{k} {v[0]} 次 {v[1]} 檔" for k, v in sorted(self.n.items(), key=lambda t: -t[1][1]))
+        log(f"永豐流量：{mb}；本程式快照累計 {per or '0 次'}")
+
+
+SHED_MB = 150   # 剩不到這麼多 MB：只留策略要盯的逐筆，其他停訂（快照要留給量價齊揚、模擬單進場、13:15／13:20 判斷）
+WAP_END = (11, 30)
+
+
+class Shed:
+    """永豐流量快用完時，停掉「只給資金流向頁用」的逐筆訂閱。推播要用的（停損、力竭、開盤推播、疑似投信 11:30 前的股池）照留。
+    流量用完時快照只回空值（12/29 10:37 起快照全斷，量價齊揚 13:15、動能輪動 13:20 都沒做到）；逐筆是主要用量（推測：快照 4,000 檔次 < 0.1 MB）"""
+
+    def __init__(self, api, sj, codes, keep_fn, send=None):
+        self.api, self.sj, self.on, self.keep_fn, self.send = api, sj, set(codes), keep_fn, send
+        self.at = None
+
+    def check(self, now, left):
+        if left is None or left >= SHED_MB:
+            return
+        keep = set(self.keep_fn(now))
+        drop = sorted(self.on - keep)
+        if not drop:
+            return
+        first = self.at is None
+        self.at = self.at or now.strftime("%H:%M")
+        bad = 0
+        for c in drop:
+            try:
+                self.api.unsubscribe(self.api.Contracts.Stocks[c], quote_type=self.sj.QuoteType.Tick, version=self.sj.QuoteVersion.v1)
+            except Exception:  # noqa: BLE001
+                bad += 1
+            self.on.discard(c)
+        log(f"永豐流量剩 {left:.0f} MB：停訂 {len(drop)} 檔逐筆（失敗 {bad}），留 {len(self.on)} 檔給推播")
+        if first and self.send:
+            try:
+                from line_flex import Msg
+                m = Msg("⚠️ 永豐行情流量快用完", f"{now:%m/%d %H:%M}", accent="#64748B")
+                m.line(f"剩 {left:.0f} MB（上限約 524 MB，每天下午約 14 點重置）→ 資金流向頁停掉 {len(drop)} 檔逐筆，"
+                       f"只留推播要盯的 {len(self.on)} 檔；停損、盤中推播照常，資金流向 {self.at} 以後只算留下的股票", color="#DC2626")
+                self.send(m)
+            except Exception as e:  # noqa: BLE001
+                log(f"流量通知推播失敗：{e}")
+
+
 def fast_wait(sec: float, watch: list, clock=lambda: datetime.now(TPE), sleep=time.sleep):
     """等 sec 秒；08:59～09:08 改成每 3 秒看一次進場（09:01 晚一分鐘每筆就少約 0.08%）。
     快到 09:01、09:05 時先不回主迴圈，免得卡在 git 推送或其他快照"""
@@ -380,6 +454,16 @@ def main():
     flow.wap = wap
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
+    meter = SnapMeter(api)
+    watchers = [w for w in (ex, lu, dto, bko, d50, v1x, nh) if w is not None]
+
+    def keep_codes(now):
+        k = set(c for w in watchers for c in w.codes())
+        if wap is not None and (now.hour, now.minute) < WAP_END:
+            k |= set(wap.codes)
+        return k
+
+    shed = Shed(api, sj, codes, keep_codes, send=send)
     api.set_on_tick_stk_v1_callback(flow.on_tick)
     if dto is not None:
         dto.api = api
@@ -519,7 +603,14 @@ def main():
                 ovn.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"鎖漲停打開低接檢查失敗：{e}")
+        meter.report(now, done)
+        try:
+            shed.check(now, meter.left)
+        except Exception as e:  # noqa: BLE001
+            log(f"停訂檢查失敗：{e}")
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
+        if shed.at:
+            doc["shedAt"] = shed.at   # 這個時間以後只有留下的股票有逐筆
         publish(doc, not a.no_push)
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")
         if done:

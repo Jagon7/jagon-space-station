@@ -51,7 +51,7 @@ def build(data_dir: Path, public_dir: Path):
     days_n = sorted(set(nt) | {d for d in reg})
     nights = []
     for d in sorted(days_n, reverse=True)[:30]:
-        row = {"d": d, **{k: v for k, v in (nt.get(d) or {}).items() if k in ("orh", "orl", "w", "last", "dir", "pnl", "result")}}
+        row = {"d": d, **{k: v for k, v in (nt.get(d) or {}).items() if k in ("orh", "orl", "w", "last", "dir", "pnl", "result", "skip")}}
         f = fnet(d)
         if f:
             row["fNet"] = f

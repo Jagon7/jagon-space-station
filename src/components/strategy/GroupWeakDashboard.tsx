@@ -1,7 +1,7 @@
 "use client";
 
 import { useStaticJson } from "@/lib/static-json";
-import { byPreview, ScoreCell, scoreNote, usePreviewRank } from "./previewRank";
+import { byPreview, lowCount, lowText, ScoreCell, scoreNote, usePreviewRank } from "./previewRank";
 
 type C = { code: string; name: string; mk: string; close: number; ret: number; valYi: number; group: string; leader: string; leaderName: string;
   nLU: number; breadth: number; corr: number; stop: number; noShort: boolean; disposed: boolean };
@@ -12,15 +12,18 @@ export default function GroupWeakDashboard() {
   const { data, error } = useStaticJson<Data>("group_weak.json");
   const rank = usePreviewRank("gWeak", data?.next);
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
+  const cand = byPreview(data.cand, rank);
+  const nLow = lowCount(data.cand, rank);
   const ex = data.all.filter((c) => c.noShort || c.disposed);
   return (
     <div>
       <section className="mb-6 rounded-xl border border-[#7c3aed]/50 bg-[#0d1220] p-4">
-        <div className="mb-1 text-sm font-semibold text-white">{md(data.next)} 放空候選（{md(data.asof)} 收盤，{data.cand.length} 檔）</div>
+        <div className="mb-1 text-sm font-semibold text-white">{md(data.next)} 放空候選（{md(data.asof)} 收盤，{cand.length} 檔）</div>
         <p className="mb-3 text-xs leading-relaxed text-[#8b97ab]">
           2026-12-19 起：09:00 開盤在昨收～+3%（開平～開高 3%）才做，<b className="text-white">09:20 市價放空</b>；09:20 前已碰到停損價（昨收 +7.5%）就不做；收盤回補，漲到停損價就回補。研究比較各分鐘進場，09:20 前後最穩（docs/research/dt_besttime.md）。
         </p>
-        {data.cand.length ? (
+        {nLow > 0 && <p className="mb-1 text-[11px] text-[#7c8aa0]">{lowText(nLow)}</p>}
+        {cand.length ? (
           <div className="overflow-x-auto">
             <p className="mb-1 text-[11px] text-[#7c8aa0]">{scoreNote(rank)}</p>
             <table className="w-full text-xs">
@@ -32,7 +35,7 @@ export default function GroupWeakDashboard() {
                 </tr>
               </thead>
               <tbody className="font-mono">
-                {byPreview(data.cand, rank).map((c) => (
+                {cand.map((c) => (
                   <tr key={c.code} className="border-b border-[#1a2336]">
                     <td className="py-1.5 font-sans whitespace-nowrap"><span className="text-slate-200">{c.name}</span><span className="ml-1.5 text-[#8b97ab]">{c.code}</span></td>
                     <ScoreCell code={c.code} rank={rank} />
@@ -47,7 +50,7 @@ export default function GroupWeakDashboard() {
               </tbody>
             </table>
           </div>
-        ) : <span className="text-xs text-[#7c8aa0]">明天沒有候選。</span>}
+        ) : <span className="text-xs text-[#7c8aa0]">0 檔：{nLow ? "候選的分數都低於門檻" : "明天沒有候選"}。</span>}
         {ex.length > 0 && <p className="mt-2 text-[11px] text-[#7c8aa0]">不列（暫停先賣後買／處置中）：{ex.map((c) => c.name).join("、")}</p>}
       </section>
       <p className="text-xs leading-relaxed text-[#8b97ab] max-w-4xl">

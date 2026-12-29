@@ -54,6 +54,7 @@ class ClimbWatch:
         self.seen: set = set()
         self.start = None
         self.done_confirm = False
+        self.blind_at = None    # 快照回空值（永豐行情流量用完）的開始時間；有就不能說「0 檔」
         self.told: set = set()             # 已在候選彙整推過的
         self.last_digest = None
         self.zero_sent: set = set()
@@ -148,6 +149,12 @@ class ClimbWatch:
                     self.events.append({"code": c, "name": x["name"], "action": "buy" if not late else "late", "kind": "chase",
                                         "time": now.strftime("%H:%M:%S"), "px": px, "late": late})
                     self._push(self._chase_msg(c, x, px, now, late))
+        if not rows and contracts:   # 快照全空：流量用完時不報錯、只回空值 → 不知道，不能當成 0 檔
+            self._blind(now, hm)
+            return
+        if self.blind_at:
+            self.log(f"量價齊揚：快照 {now:%H:%M} 恢復（{self.blind_at:%H:%M} 起拿不到）")
+            self.blind_at = None
         if hm < CONFIRM:
             self._digest(rows, now, hm)
         if hm >= CONFIRM and not self.done_confirm:
@@ -156,6 +163,22 @@ class ClimbWatch:
                 self.log("量價齊揚：13:25 以後才跑到收盤確認，不推")
                 return
             self._confirm(rows, now)
+
+    def _blind(self, now, hm):
+        from line_flex import Msg
+        first = self.blind_at is None
+        if first:
+            self.blind_at = now
+            self.log(f"量價齊揚：{now:%H:%M:%S} 快照拿不到（可能永豐行情流量用完）")
+            if hm < CONFIRM:
+                m = Msg("📈 量價齊揚・盤中快照斷了", f"{now:%m/%d %H:%M}", accent="#64748B")
+                m.line(f"⚠️ {now:%H:%M} 起拿不到報價（可能永豐行情流量用完），盤中候選和追價推播暫停；恢復會照常推。這段時間有沒有觸發：不知道", color="#DC2626")
+                self._push(m)
+        if hm >= (13, 24) and not self.done_confirm:   # 迴圈 13:25 停，最後一分鐘還是空的就發
+            self.done_confirm = True
+            m = Msg("📈 量價齊揚・收盤前確認買進", f"{now:%m/%d}・13:15 判斷做不了", accent="#64748B")
+            m.line(f"⚠️ 13:15～13:25 都拿不到報價（{self.blind_at:%H:%M} 起，可能永豐行情流量用完）→ 今天收盤確認不知道有沒有符合，不推名單；要做請自己看盤", color="#DC2626")
+            self._push(m)
 
     def _digest(self, rows, now, hm):
         """剛觸發、還沒到追價點的候選：每 10 分鐘合併一則"""
