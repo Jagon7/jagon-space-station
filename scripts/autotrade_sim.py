@@ -45,6 +45,7 @@ STRATS = {
 }
 BY_LETTER = {v[0]: k for k, v in STRATS.items()}
 REPRICE_SEC, MAX_TRY = 20, 3
+HELD_QUOTE_SEC = 30      # 已進場的主要用逐筆盯（不算流量），快照只當備援，隔幾秒才抓一次
 EXIT_AT, END_AT = (13, 20), (13, 31)
 ACTIVE = {"PendingSubmit", "PreSubmitted", "Submitted", "PartFilled"}
 
@@ -59,6 +60,7 @@ class Unknown(Exception):
 
 class SimBroker:
     """永豐模擬環境。唯一會碰到下單介面的地方"""
+    n_quote = [0, 0]      # 快照叫了幾次、共幾檔次（算自己用多少行情流量）
 
     def __init__(self):
         key, sec = os.environ.get("SHIOAJI_SIM_API_KEY", ""), os.environ.get("SHIOAJI_SIM_SECRET_KEY", "")
@@ -69,6 +71,7 @@ class SimBroker:
         import shioaji as sj
         self.sj = sj
         self.api = sj.Shioaji(simulation=True)   # 只准 True
+        self.api.set_order_callback(lambda *a: None)   # 不設的話套件會把每筆委託（帳號、張數）印到公開的 log
         self._feeds: dict[str, list] = {}
         self._tk: dict[str, tuple] = {}
         self.api.login(api_key=key, secret_key=sec)
@@ -95,6 +98,7 @@ class SimBroker:
     def quotes(self, codes):
         """{code: {last, open, high, bid, ask}}"""
         cons = [self.api.Contracts.Stocks[c] for c in codes]
+        self.n_quote = [self.n_quote[0] + bool(codes), self.n_quote[1] + len(codes)]
         return {s.code: {"last": float(s.close or 0), "open": float(s.open or 0), "high": float(s.high or 0), "bid": float(s.buy_price or 0), "ask": float(s.sell_price or 0)}
                 for s in (self.api.snapshots([c for c in cons if c is not None]) if codes else []) if s.close}   # 流量用完會回空值，不是報錯
 
@@ -171,6 +175,7 @@ class Engine:
         self.q: dict[str, dict] = {}        # 最近一輪的快照（給即時部位用）
         self.alerted: set = set()
         self.synced: datetime | None = None
+        self.q_at: dict[str, datetime] = {}      # 代號 → 最後一次去抓快照
         self.q_ok: dict[str, datetime] = {}      # 代號 → 最後一次拿到快照
         self.watched: set = set()                # 已訂閱逐筆的代號
 
@@ -259,16 +264,25 @@ class Engine:
                 self.watched.add(c)
             except Exception as e:  # noqa: BLE001  下一輪再訂閱
                 log(f"{c} 逐筆訂閱失敗 {type(e).__name__}")
+        ask = sorted({k[1:] for k in live if self._ask(now, k)})
+        self.q_at.update(dict.fromkeys(ask, now))
         try:
-            q = self.b.quotes(sorted({k[1:] for k in live})) if live else {}
+            q = self.b.quotes(ask) if ask else {}
         except Exception as e:  # noqa: BLE001
             log(f"快照失敗 {type(e).__name__}")
             q = {}
         self.q.update(q)
-        self._quote_alert(now, live, q)
+        self._quote_alert(now, [k for k in live if k[1:] in ask], q)
         order = list(STRATS)
         for key in sorted(self.pos, key=lambda k: order.index(BY_LETTER[k[0]])):
             self._one(now, hm, key, q.get(key[1:]))
+
+    def _ask(self, now, key):
+        """這輪要不要抓快照：要進場的每輪抓（要買一價）；只剩停損要盯、逐筆也有價的，隔 HELD_QUOTE_SEC 秒抓一次"""
+        s, c, e, _ = self.qty(key)
+        p, t = self.pos[key], self.q_at.get(key[1:])
+        entering = e > 0 or (not p.get("skip") and not p.get("exit") and (now.hour, now.minute) <= self._until(key))
+        return entering or not self.b.tick(key[1:]) or t is None or (now - t).total_seconds() >= HELD_QUOTE_SEC
 
     def _quote_alert(self, now, live, q):
         """快照報錯或回空值（流量用完）滿 1 分鐘 → 發警告；同樣的情況每小時最多一次"""
@@ -321,7 +335,7 @@ class Engine:
             if need > 0 and not (p.get("sent_X") and (now - p["sent_X"]).total_seconds() < 5):   # 被退單時最快 5 秒重送一次
                 self._send(now, key, "X", self.b.info(code)[2], need)
             elif x_live and p.get("sent_X") and (now - p["sent_X"]).total_seconds() > 60:
-                self.once((key, "stuck"), f"{p['name']}{code} 回補單 1 分鐘還沒全部成交（可能鎖漲停），已掛漲停價排隊；收盤沒補到要借券")
+                self.once((key, "stuck"), f"{p['name']}{code} 回補單 1 分鐘還沒全部成交{'（現價就是漲停）' if (self.b.tick(code) or (0,))[0] >= self.b.info(code)[2] - 1e-6 else '（沒有鎖漲停，可能是成交量小或模擬撮合慢）'}，已掛漲停價排隊；收盤沒補到要借券")
             return
         self._entry(now, hm, key, q, short, e_live)
 
@@ -547,7 +561,7 @@ def main():
     except Exception as e:  # noqa: BLE001
         log(f"收盤對帳失敗 {type(e).__name__}，用最後一次回報")
     tell(feed, datetime.now(TPE), eng)
-    log("收盤剩餘行情流量 MB", b.left_mb())
+    log("收盤剩餘行情流量 MB", b.left_mb(), "；本程式快照", b.n_quote[0], "次、共", b.n_quote[1], "檔次")
     rep = eng.report(today)
     try:
         doc = json.loads(OUT.read_text(encoding="utf-8"))

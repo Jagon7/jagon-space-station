@@ -140,6 +140,14 @@ class T(unittest.TestCase):
         self.go((9, 5), 6)
         self.assertEqual(len(self.tg), 1)
 
+    def test_tick_beats_stale_quote(self):
+        self.go((9, 0))
+        self.add("2330")
+        self.go((9, 5), 6)
+        self.b.empty, self.b.tk["2330"] = True, (95., 100.)      # 流量用完，快照停在舊價
+        self.go((11, 0), 2)
+        self.assertEqual(self.st[-1]["rows"][0]["last"], 95.)
+
     def test_no_price(self):
         self.go((9, 0))
         self.add("2330")

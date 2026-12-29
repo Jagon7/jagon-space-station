@@ -56,7 +56,7 @@ class Feed:
             a = val("E") / s / 1000 if s else None
             b = val("X") / c / 1000 if c else None
             tk, q = eng.b.tick(key[1:]), eng.q.get(key[1:])
-            last = q["last"] if q else tk[0] if tk else None
+            last = tk[0] if tk else q["last"] if q else None      # 逐筆優先：不算流量，流量用完時快照是舊的
             left = s - c
             r = {"strat": self.names[key[0]], "code": key[1:], "name": p["name"], "side": "空", "stop": p.get("stop"), "last": last,
                  "qty": s, "covered": c, "left": left, "entry": a and round(a, 3), "exit": b and round(b, 3), "orderE": e_live, "orderX": x_live, "why": p.get("exit"),
