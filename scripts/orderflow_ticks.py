@@ -113,14 +113,30 @@ def features(bars: list, auction) -> list:
     return [round(amt), ratio(bars), round(big / amt, 4) if amt else None, ratio(first), ratio(last), p30, plast, close]
 
 
+def night_reserve(now=None) -> float:
+    """流量每天下午約 13:40～14:30 重置（12/29 實測，不是 08:00），重置後用掉的會一路算到隔天盤中。
+    下次重置前有盤（明天是交易日）就留 420 MB 給盤中；12/29 盤中用了約 745 MB，剩 150 MB 時 flow_live 會停訂非必要逐筆"""
+    now = now or datetime.now(TPE)
+    nxt = (now + timedelta(days=1) if now.hour >= 14 else now).date()
+    try:
+        hol = set(json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", []))
+    except (OSError, ValueError):
+        hol = set()
+    return 30.0 if nxt.weekday() >= 5 or nxt.isoformat() in hol else 420.0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=120)
     ap.add_argument("--top", type=int, default=100)
     ap.add_argument("--minutes", type=float, default=120)
-    ap.add_argument("--reserve", type=float, default=30, help="永豐流量剩不到這麼多 MB 就停")
+    ap.add_argument("--reserve", type=float, default=None,
+                    help="永豐流量剩不到這麼多 MB 就停；不給：下次重置前有盤（明天是交易日）留 420 MB，否則留 30 MB")
     ap.add_argument("--cache", default=str(Path.home() / ".cache" / "jss-orderflow"))
     a = ap.parse_args()
+    if a.reserve is None:
+        a.reserve = night_reserve()
+        log(f"留給下一個盤中：{a.reserve:.0f} MB（流量每天下午約 14 點重置，重置後用掉的會算到隔天盤中）")
     deadline = time.time() + a.minutes * 60
     cache = Path(a.cache)
     cache.mkdir(parents=True, exist_ok=True)
