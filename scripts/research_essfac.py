@@ -106,6 +106,7 @@ def dump():
 
 def dump_px():
     """全部普通股日線（2011 起）壓成 4 個檔，給本機一次測很多因子用；價格 ×100 存整數"""
+    import research_newstrat_lib as N
     G = N.G
     ci = lambda x: np.nan_to_num(np.round(np.asarray(x, float) * 100), nan=0).astype(np.int32)
     OUT.mkdir(parents=True, exist_ok=True)
