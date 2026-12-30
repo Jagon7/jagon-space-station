@@ -241,6 +241,182 @@
 "skip": "進場前已碰停損價"
 }
 ]
+},
+{
+"date": "2026-12-30",
+"rows": [
+{
+"strat": "luLock",
+"code": "6182",
+"name": "合晶",
+"stop": 65.3,
+"entry": 63.6,
+"why": "停損",
+"slipTicks": 6.0,
+"exit": 65.115,
+"ret": -2.61
+},
+{
+"strat": "luLock",
+"code": "6140",
+"name": "訊達",
+"stop": 34.6,
+"entry": 33.322,
+"why": "停損",
+"slipTicks": 1.57,
+"exit": 35.4,
+"ret": -6.47
+},
+{
+"strat": "blackbody",
+"code": "8046",
+"name": "南電",
+"stop": 535,
+"entry": 487.5,
+"why": "13:20 回補",
+"slipTicks": 2.0,
+"exit": 486.5,
+"ret": -0.02
+},
+{
+"strat": "blackbody",
+"code": "6173",
+"name": "信昌電",
+"stop": 150.5,
+"entry": 132.5,
+"why": "13:20 回補",
+"slipTicks": 0.0,
+"exit": 134.0,
+"ret": -1.36
+},
+{
+"strat": "blackbody",
+"code": "7717",
+"name": "萊德光電-KY",
+"stop": 804,
+"entry": 720.0,
+"why": "13:20 回補",
+"slipTicks": 5.0,
+"exit": 685.0,
+"ret": 4.63
+},
+{
+"strat": "blackbody",
+"code": "8358",
+"name": "金居",
+"stop": 262.0,
+"entry": 236.5,
+"why": "13:20 回補",
+"slipTicks": -5.0,
+"exit": 234.5,
+"ret": 0.62
+},
+{
+"strat": "blackbody",
+"code": "3605",
+"name": "宏致",
+"stop": 108.0,
+"entry": 101.0,
+"why": "13:20 回補",
+"slipTicks": 0.0,
+"exit": 97.5,
+"ret": 3.24
+},
+{
+"strat": "blackbody",
+"code": "3037",
+"name": "欣興",
+"stop": 653,
+"entry": 605.0,
+"why": "13:20 回補",
+"slipTicks": 1.0,
+"exit": 628.0,
+"ret": -4.03
+},
+{
+"strat": "blackbody",
+"code": "6538",
+"name": "倉和",
+"stop": 184.0,
+"entry": 177.0,
+"why": "停損",
+"slipTicks": 3.0,
+"exit": 186.0,
+"ret": -5.31
+},
+{
+"strat": "blackbody",
+"code": "2368",
+"name": "金像電",
+"stop": 686,
+"entry": 610.0,
+"why": "13:20 回補",
+"slipTicks": 3.0,
+"exit": 616.0,
+"ret": -1.21
+},
+{
+"strat": "blackbody",
+"code": "8021",
+"name": "尖點",
+"stop": 224.0,
+"entry": 203.5,
+"why": "13:20 回補",
+"slipTicks": 2.0,
+"exit": 208.0,
+"ret": -2.44
+},
+{
+"strat": "exhaust",
+"code": "3704",
+"name": "合勤控",
+"stop": 60.2,
+"skip": "進場前已碰停損價"
+},
+{
+"strat": "gWeak",
+"code": "3017",
+"name": "奇鋐",
+"stop": 2695,
+"entry": 2430.0,
+"why": "13:20 回補",
+"slipTicks": 0.0,
+"exit": 2435.0,
+"ret": -0.44
+},
+{
+"strat": "gWeak",
+"code": "3529",
+"name": "力旺",
+"stop": 4280,
+"skip": "策略額度剩下的不夠一張"
+},
+{
+"strat": "gWeak",
+"code": "3653",
+"name": "健策",
+"stop": 5925,
+"skip": "策略額度剩下的不夠一張"
+},
+{
+"strat": "exhaust",
+"code": "7714",
+"name": "創泓科技",
+"stop": 251.0,
+"skip": "進場前已碰停損價"
+},
+{
+"strat": "exhaust",
+"code": "2468",
+"name": "華經",
+"stop": 65.8,
+"entry": 64.3,
+"why": "停損",
+"slipTicks": 0.0,
+"exit": 65.792,
+"ret": -2.55
+}
+]
 }
 ]
 }
