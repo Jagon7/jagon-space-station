@@ -97,7 +97,7 @@ def main():
         months[ym][f"{d}|{code}"] = [pc, [[m - shift, bp(o), bp(h), bp(lo), bp(cl), v] for m, (o, h, lo, cl, v) in sorted(mins.items())]]
         dirty.add(ym)
         n += 1
-        if n % 300 == 0:
+        if n % 20 == 0:   # 每 20 個查一次剩餘（約 4 MB）
             for x in dirty:
                 save_month(x, months[x])
             dirty.clear()
