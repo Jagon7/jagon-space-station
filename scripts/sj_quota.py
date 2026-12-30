@@ -7,12 +7,11 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 TPE = timezone(timedelta(hours=8))
-DATA = Path(os.environ.get("JSS_DATA_DIR", Path(__file__).resolve().parents[1] / "data"))
+DATA = Path(__file__).resolve().parents[1] / "data"   # 固定讀 repo 的 calendar.json（紙上追蹤會把 JSS_DATA_DIR 指到 /tmp，那裡沒有行事曆）
 DAY_MB, IDLE_MB = 420.0, 30.0
 
 
