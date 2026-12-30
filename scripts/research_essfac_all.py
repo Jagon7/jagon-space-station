@@ -661,7 +661,7 @@ def nside():
         for m in range(s0 + orb, end + 1):
             x = b.get(m)
             if x and (x[1] > hi or x[2] < lo):
-                o[d] = (1 if x[1] > hi else -1, s0)
+                o[d] = (1 if x[1] > hi else -1, s0, m)
                 break
     return o
 
@@ -677,6 +677,8 @@ def f27a(q):
         return None
     y, m, d = map(int, q["d"].split("-"))
     op = datetime(y, m, d, 7, tzinfo=timezone.utc) + timedelta(minutes=s[1])   # 15:00 台北＝07:00 UTC
+    if s[2] < s[1] + 60 - op.minute:   # 那根小時線還沒走完就進場了：事前不知道（第一次跑漏了這個檢查，會偷看最多 10 分鐘，已修正）
+        return None
     r = nq().get(int(op.replace(minute=0).timestamp()))
     return None if not r else bool(np.sign(r[4] - r[1]) == s[0])
 
@@ -916,6 +918,12 @@ def test(id_, name, label, f, T, nr=200):
             else:
                 q.append(sharpe_dd(cat(rng.choice(al, n1, replace=False)), cap, w)[0])
         out["rand95"] = float(np.nanpercentile(q, 95))
+        # 看完結果才加的線索：不篩掉，改成符合的押 2 倍
+        if alt is None:
+            both = lambda gg: (lambda a, b: (np.r_[a[0], b[0]], np.r_[a[1], b[1]]))(cat(al), cat(al[gg]))
+            z = sharpe_dd(both(g), cap, w)
+            q = [sharpe_dd(both(rng.permutation(g)), cap, w)[0] for _ in range(nr)]
+            out["double"] = dict(sh=z[0], dd=z[1], ann=z[2], rand95=float(np.nanpercentile(q, 95)))
     n0 = len(T) - n1
     small = n1 < 30 or n0 < 30 or n1 < .2 * out["n_all"] * (len(T) / out["n_all"])
     c = dict(halves=bool((S["前"].get("d") or -1) > 0 and (S["後"].get("d") or -1) > 0), p=bool((S["全"].get("p") if S["全"].get("p") is not None else 1) <= .05),
