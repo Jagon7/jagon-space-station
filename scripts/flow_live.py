@@ -398,7 +398,8 @@ def main():
         log(f"推播模組載入失敗：{e}")
     try:
         import exhaust_live
-        ex = exhaust_live.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today.isoformat(), send=send, log=log)
+        ex = exhaust_live.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today.isoformat(), send=send, log=log,
+                                       record=DATA / "strategy" / "exhaust_fills.json")
         log(f"早盤力竭反轉：偵測 {len(ex.codes())} 檔" if ex else "早盤力竭反轉：沒有今天的候選（public/data/exhaust.json）")
     except Exception as e:  # noqa: BLE001
         log(f"早盤力竭反轉偵測沒啟動：{e}")
@@ -412,7 +413,8 @@ def main():
     dto = None
     try:   # 85g、高當沖比、空族群弱勢：開盤後推今日標的＋停損（2026-12-23 使用者要所有當沖策略都即時推）
         import dt_open_live
-        dto = dt_open_live.OpenWatch.load(DATA / "strategy" / "dt_morning.json", today.isoformat(), send=send, log=log)
+        dto = dt_open_live.OpenWatch.load(DATA / "strategy" / "dt_morning.json", today.isoformat(), send=send, log=log,
+                                          record=DATA / "strategy" / "dtopen_fills.json")   # 每日復盤用（2026-12-30）
         log(f"當沖開盤推播：盯 {len(dto.codes())} 檔")
     except Exception as e:  # noqa: BLE001
         log(f"當沖開盤推播沒啟動：{e}")
