@@ -938,6 +938,10 @@ def main():
         log("從委託回報認回", len(tags), "筆部位，還沒補回", len(eng.left()[0]), "、補過頭", len(eng.left()[1]), "；", "庫存有剩" if bad else text)
         h = b.holdings()
         log("永豐庫存", "查不到" if h is None else f"{len(h)} 檔")
+        for x in b.api.list_positions(b.api.stock_account) if h else []:      # 張數不印（log 是公開的），只看來源
+            same = [k for k in tags if k[1:] == str(x.code)]
+            log("庫存", x.code, str(getattr(x.direction, "value", x.direction)), "張數為 0" if not x.quantity else "有張數", "昨天就有" if getattr(x, "yd_quantity", 0) else "今天才有",
+                "今天委託張數相同" if any(eng.qty(k)[0] == x.quantity for k in same) else "今天委託張數不同" if same else "今天沒有委託", str(getattr(x, "cond", "")))
         log("逐筆訂閱、快照可用：2330 可先賣後買", b.info("2330")[0], "快照", len(b.quotes(["2330"])), "檔")
         return
     if mb is not None and mb < 100:
