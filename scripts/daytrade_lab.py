@@ -263,8 +263,7 @@ def record():
     g = _load(PUB / "85g.json", {}) or {}
     P = params()["current"]
     add = {}
-    if tv.get("next") and tv.get("dtReady"):
-        add.setdefault(tv["next"], {})["dtFade"] = [{"code": r["code"], "name": r["name"], "ref": r["close"]} for r in tv.get("dtAlert") or []]
+    # 高當沖比反轉 dtFade：2026-12-27 使用者取消，2026-12-30 起不再新增（舊紀錄保留）；現行六個策略的每日復盤在 dt_review_live.py
     lu = _load(DATA / "strategy" / "limitup_lock.json", {}) or {}
     if lu.get("next") and lu.get("ready"):
         add.setdefault(lu["next"], {})["luLock"] = [{"code": r["code"], "name": r["name"], "ref": r["close"], "main": r["main"], "top1": r["top1"], "score": r.get("score", 0), "squeeze": bool(r.get("squeeze"))}
