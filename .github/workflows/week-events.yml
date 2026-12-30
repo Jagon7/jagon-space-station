@@ -38,14 +38,14 @@ jobs:
       - name: Refresh investor conferences (MOPS; announcements after last night's fetch)
         run: python3 scripts/fetch_fundamentals.py events --minutes 5
         continue-on-error: true
-      # 建網站資料：一段出錯其他段照建（build_views_safe），後面的名單／推播照跑；推播最後標「有幾段沒建好」，
+      # 建網站資料：build_views 一段出錯其他段照建（網站 #784），後面的名單／推播照跑；推播最後標「有幾段沒建好」，
       # 這次執行最後發 Telegram 並標失敗（2026-12-30：12/29 一頁讀錯格式就讓整批停掉）
       - name: Build data views
         id: views
         continue-on-error: true
         run: |
           set -o pipefail
-          TZ=Asia/Taipei python3 scripts/build_views_safe.py > /tmp/views.log 2>&1 || { tail -40 /tmp/views.log; exit 1; }
+          TZ=Asia/Taipei python3 scripts/build_views.py > /tmp/views.log 2>&1 || { tail -40 /tmp/views.log; exit 1; }
       - name: Send week events
         run: TZ=Asia/Taipei python3 scripts/notify.py --week-events ${{ inputs.preview && '--preview' || '' }}
         env:

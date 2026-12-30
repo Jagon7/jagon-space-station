@@ -317,7 +317,7 @@ _BUILD_WARN = None
 
 
 def _build_warn() -> str:
-    """這次建網站資料有段沒建好（build_views_safe 的 build_errors.json，或網站版的 build_status.json）→ 推播最後標明。
+    """這次建網站資料有段沒建好（網站版 build_views 寫的 build_status.json；舊的 build_errors.json 也讀）→ 推播最後標明。
     排程的 public/data 每次重建、不在 git 裡：沒建好的段是「沒有檔」，名單不會悄悄用到舊資料，但可能整段缺（2026-12-30 起）"""
     global _BUILD_WARN
     if _BUILD_WARN is None:
@@ -328,7 +328,7 @@ def _build_warn() -> str:
             except (OSError, ValueError, AttributeError):
                 continue
             if errs:
-                names = "、".join(str(e.get("step") or e.get("name") or "?")[:40] for e in errs[:3] if isinstance(e, dict))
+                names = "、".join(str(e.get("label") or e.get("step") or e.get("name") or "?")[:40] for e in errs[:3] if isinstance(e, dict))
                 _BUILD_WARN = f"⚠️ 這次網站資料有 {len(errs)} 段沒建好（{names}），上面若有策略寫 0 檔或沒出現，可能是資料沒建好，不是真的沒有；營運已收到通知"
                 break
     return _BUILD_WARN

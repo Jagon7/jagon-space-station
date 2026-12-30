@@ -32,7 +32,7 @@ def main():
             continue
         for e in errs[:5]:
             if isinstance(e, dict):
-                m.line(f"沒建好：{e.get('step') or e.get('name')}｜{str(e.get('error') or '')[:150]}")
+                m.line(f"沒建好：{e.get('label') or e.get('step') or e.get('name')}｜{str(e.get('error') or '')[:150]}")
         if errs:
             err = ""
             break
