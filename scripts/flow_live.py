@@ -407,6 +407,28 @@ def main():
     try:
         import limitup_live
         lu = limitup_live.LimitupLive.load(DATA / "strategy" / "limitup_lock.json", today.isoformat(), send=send, log=log)
+        try:
+            _lk = json.loads((DATA / "strategy" / "limitup_lock.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _lk = {}
+        if lu is None and _lk.get("next") == today.isoformat() and not _lk.get("ready"):   # 前一晚分點缺太多（ready=false）：08:25 85g 早盤會重抓 → 08:52 前每分鐘從 main 重讀（2026-12-30 富邦分點 410；模擬單 PR 796 同樣做法）
+            import subprocess
+            import tempfile
+            while lu is None and (datetime.now(TPE).hour, datetime.now(TPE).minute) < (8, 52):
+                try:
+                    subprocess.run(["git", "-C", str(ROOT), "fetch", "-q", "origin", "main"], timeout=20, check=True)
+                    raw = subprocess.run(["git", "-C", str(ROOT), "show", "origin/main:data/strategy/limitup_lock.json"],
+                                         capture_output=True, text=True, encoding="utf-8", timeout=20, check=True).stdout
+                    with tempfile.TemporaryDirectory() as tdir:
+                        tp = Path(tdir) / "limitup_lock.json"
+                        tp.write_text(raw, encoding="utf-8")
+                        lu = limitup_live.LimitupLive.load(tp, today.isoformat(), send=send, log=log)
+                    if lu is not None:
+                        log("漲停隔日黑K：從 main 讀到早上重抓好的名單")
+                        break
+                except Exception as e:  # noqa: BLE001
+                    log(f"漲停隔日黑K 重讀 main 失敗：{e}")
+                time.sleep(60)
         log(f"漲停隔日黑K：開盤判斷 {len(lu.codes())} 檔" if lu else "漲停隔日黑K：沒有今天的候選（data/strategy/limitup_lock.json）")
     except Exception as e:  # noqa: BLE001
         log(f"漲停隔日黑K 開盤通知沒啟動：{e}")
