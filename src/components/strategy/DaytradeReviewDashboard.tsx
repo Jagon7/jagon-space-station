@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useStaticJson } from "@/lib/static-json";
 import { Kpi, KpiRow, Note, Pills } from "@/components/data-ui";
+import DtReview from "./DtReview";
 
 type Res = { code: string; name: string; ref: number; open?: number; high?: number; close?: number; gap?: number; trig?: boolean; ret?: number; net?: number; mae?: number; status?: string };
 type Live = { days: number; n: number; avg: number | null; win: number | null; sum: number | null };
@@ -24,6 +25,18 @@ const PNAME: Record<string, string> = { top: "前幾名", gapLo: "開高下限%"
 const pv = (k: string, v: number) => ((k === "gapMin" && v <= -99) || (k === "gapMax" && v >= 99) || v == null ? "不限" : String(v));
 
 export default function DaytradeReviewDashboard() {
+  return (
+    <div className="space-y-6">
+      <DtReview />
+      <details className="rounded-xl border border-[#243247] bg-[#0d1220] p-4">
+        <summary className="cursor-pointer text-sm text-slate-300">舊紀錄（到 2026-12-29）：85g 舊名單、高當沖比反轉（12-27 已取消）、漲停隔日黑K，含參數調整紀錄</summary>
+        <div className="mt-4"><OldReview /></div>
+      </details>
+    </div>
+  );
+}
+
+function OldReview() {
   const { data, error } = useStaticJson<Data>("daytrade-review.json");
   const [win, setWin] = useState<"5" | "20" | "60">("20");
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Kpi, KpiRow } from "@/components/data-ui";
 import { API, box, money, px, tone } from "./shared";
+import RuleCompare from "./RuleCompare";
 
 // 每日結果：scripts/autotrade_daily.py 收盤後送進 workers/live（?days=1 日期清單、?day= 一天的明細＋1 分 K）。和即時部位同一組密碼。
 type Sum = { n: number; win: number; pnl: number; ret: number | null; amount: number; stops: number; open: number; fills?: number; odd?: number; adj?: number };
@@ -196,6 +197,8 @@ export default function DailyResults({ tok, onBad }: { tok: string; onBad: () =>
             </table>
           </div>
         </section>
+
+        <RuleCompare day={day} />
 
         <section>
           <h2 className="mb-1 text-sm font-semibold text-white">進出場圖</h2>
