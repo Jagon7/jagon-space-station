@@ -16,13 +16,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import re
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from statistics import mean
 
-from blackk2_live import DATA, DT_STOP, TPE, _holidays, _load, _q, _tick_floor, _w, limit_down, limit_up, next_trading_day
 from bt import costs
+from build_strategy import DT_STOP, next_trading_day, tick
+
+# 不從 blackk2_live 拿共用函式：盤中環境只裝 shioaji、requests，2026-12-30 就是因為那支後來多用了 numpy，盤中程式整天沒啟動
+DATA = Path(os.environ.get("JSS_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
+TPE = timezone(timedelta(hours=8))
 
 OUT = DATA / "strategy" / "covernext_live.json"
 TERM = DATA / "strategy" / "cover_term.json"
@@ -38,6 +45,41 @@ STOCK = re.compile(r"[1-9]\d{3}$")
 BT = "回測 2015 年起 3,505 筆（用股票價格）：夏普 1.84、每筆 +0.36%（扣成本）、勝率 56%、最大回撤 −11.8%；進出各多付 0.1% 滑價夏普剩 0.85，各多付 0.2% 就虧"
 COND = ("✅ 進場條件：今天是融券最後回補日、有個股期、近 20 日平均成交 ≥ 5000 萬、收盤 ≥ 10 元；成交大的優先，最多 10 檔。"
         "明天開盤漲停或跌停的不空；停損是股票碰到昨收 +7.5%；沒停損就收盤回補")
+
+
+def _load(p: Path, default=None):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _w(p: Path, doc):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding="utf-8")
+
+
+def _q(d: str) -> dict:
+    return (_load(DATA / "daily" / f"{d}.json", {}) or {}).get("q") or {}
+
+
+def _holidays() -> set:
+    return set((_load(DATA / "calendar.json", {}) or {}).get("holidays", []))
+
+
+def _tick_floor(p: float) -> float:
+    t = tick(p)
+    return round(math.floor(p / t + 1e-6) * t, 2)
+
+
+def limit_up(ref: float) -> float:
+    return _tick_floor(ref * 1.1)
+
+
+def limit_down(ref: float) -> float:
+    dn = ref * 0.9
+    t = tick(dn)
+    return round(math.ceil(dn / t - 1e-6) * t, 2)
 
 
 def roc(s) -> str | None:
@@ -171,7 +213,6 @@ def build(dry: bool) -> int:
 
 
 def _msg(title, sub):
-    import os
     from line_flex import Msg
     site = os.environ.get("SITE_URL", "").rstrip("/")
     return Msg(title, sub, accent=COLOR, url=f"{site}/covernext/" if site else None, button="看紀錄")
@@ -260,6 +301,8 @@ def settle(x: dict, f: dict, q: list | None, date: str) -> dict:
         t["futRet"] = round(t["futGross"] - COST_FUT * 100, 2)
         t["gapPct"] = round(t["futGross"] - gross(o, t["exit"]), 2)
         t["basisIn"], t["basisOut"] = round((a / o - 1) * 100, 2), round((b / t["exit"] - 1) * 100, 2)
+        if f.get("backfill"):
+            t["note"] = "個股期價格是收盤後用逐筆成交補的"
     elif not t["futWhy"]:
         t["futWhy"] = "沒有記到期貨買賣價"
     return t

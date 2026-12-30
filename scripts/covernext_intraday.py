@@ -7,7 +7,9 @@
   09:05、13:24 各多記一次（看延後進場、提早回補差多少）；13:30 收盤後記個股期賣一（出場）
 個股期用「今天以後才到期」的最近月；標準（2000 股）沒有買價才改用小型（100 股）。沒有買一或賣一就寫原因，不猜。
 流量：最多 10 檔股票＋20 個期貨契約，一次一個快照請求。
-用法：python scripts/covernext_intraday.py --check 2454 5483   登入永豐只看行情，印對到的契約和快照（檢查用）
+補記（backfill）：盤中程式沒跑、或永豐流量用完拿不到報價時，傍晚流量重置後用永豐的歷史逐筆（每筆附當時的買一賣一）補回缺的欄位，標 backfill。
+用法：python scripts/covernext_intraday.py --backfill [日期] [--dry-run]   補今天缺的；沒有缺就不登入
+      python scripts/covernext_intraday.py --check 2454 5483   登入永豐只看行情，印對到的契約和快照（檢查用）
 """
 from __future__ import annotations
 
@@ -18,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from covernext_live import COLOR, DATA, FILLS, NAME, OUT, TPE, md
+from covernext_live import COLOR, DATA, FILLS, NAME, OUT, TPE, _load, _w, md
 
 LATE = (9, 5)      # 09:05 以後才看到開盤 → 期貨進場價不算
 
@@ -222,7 +224,7 @@ def start(api, today: str, send=None, log=print):
     return w
 
 
-def check(codes: list[str]) -> int:
+def login():
     import shioaji as sj
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
@@ -233,6 +235,107 @@ def check(codes: list[str]) -> int:
         except Exception:  # noqa: BLE001
             pass
         time.sleep(1)
+    return api
+
+
+# ---- 補記
+def hms(ts) -> str:
+    return datetime.fromtimestamp(int(ts) / 1e9, timezone.utc).strftime("%H:%M:%S")
+
+
+def add_sec(t: str, n: int) -> str:
+    h, m, s = map(int, t.split(":"))
+    v = h * 3600 + m * 60 + s + n
+    return f"{v // 3600:02d}:{v // 60 % 60:02d}:{v % 60:02d}"
+
+
+def ticks(api, k, day: str, a: str, b: str) -> list[dict]:
+    from shioaji.constant import TicksQueryType
+    t = api.ticks(k, day, query_type=TicksQueryType.RangeTime, time_start=a, time_end=b)
+    return [{"t": hms(x), "px": float(p), "bid": _num(bi), "ask": _num(ak)} for x, p, bi, ak in zip(t.ts, t.close, t.bid_price, t.ask_price)]
+
+
+def as_of(rows: list[dict], t: str) -> dict | None:
+    """t 當下最後一筆成交附的買賣價"""
+    return next((r for r in reversed(rows) if r["t"] <= t), None)
+
+
+def recover(x: dict, r: dict, fut: dict, stk, get, bars) -> dict:
+    """補一檔缺的欄位；get(契約, 起, 迄) → 逐筆，bars(股票) → [(時間, 高)]。盤中已記到的不改"""
+    if r.get("skip") or not fut:
+        return {**r, "futWhy": r.get("futWhy") or ("" if r.get("skip") else "永豐沒有對到個股期契約")}
+    first = next(iter(get(stk, "09:00:00", "09:10:00")), None)
+    if not first:
+        return {**r, "futWhy": r.get("futWhy") or "補記時拿不到股票逐筆"}
+    out = {**r, "backfill": True}
+    if "open" not in r:
+        out.update(open=first["px"], openAt=first["t"])
+        o = first["px"]
+        why = "開盤漲停" if o >= x["lu"] - 1e-6 else "開盤跌停" if o <= x["ld"] + 1e-6 else "開盤已超過停損價" if o >= x["stop"] - 1e-6 else None
+        if why:
+            return {**out, "skip": why}
+    if not out.get("futIn"):
+        t = add_sec(first["t"], 5)
+        for kind in ("std", "mini"):
+            q = as_of(get(fut[kind], "08:45:00", t), t) if kind in fut else None
+            if q and q["bid"]:
+                out.update(kind=kind, futIn=q["bid"], futInAt=q["t"], contract=fut[kind].code + ("（小型）" if kind == "mini" else ""),
+                           futOpen={kind: {"code": fut[kind].code, "last": q["px"], "bid": q["bid"], "ask": q["ask"]}})
+                out.pop("futWhy", None)
+                break
+        else:
+            return {**out, "futWhy": "開盤當下個股期沒有買價"}
+    k = fut[out["kind"]]
+    if not out.get("stopAt"):
+        hit = next((t for t, h in bars(stk) if h >= x["stop"] - 1e-6), None)   # 永豐 1 分 K 的時間是那一分鐘結束
+        if hit:
+            out["stopAt"] = hit
+    if out.get("stopAt") and not out.get("futStop"):
+        q = as_of(get(k, "08:45:00", out["stopAt"]), out["stopAt"])
+        out["futStop"] = q and q["ask"]
+    if not out.get("futOut"):
+        q = as_of(get(k, "13:00:00", "13:30:10"), "13:30:10")
+        out.update(futOut=q and q["ask"], futOutAt=q and q["t"], closeAt="13:30:10")
+    if not out.get("futStop" if out.get("stopAt") else "futOut"):
+        out["futWhy"] = "補記也沒有個股期賣價"
+    return out
+
+
+def backfill(day: str, dry: bool) -> int:
+    doc = _load(OUT, {}) or {}
+    rows = [dict(x) for x in (doc.get("lists") or {}).get(day) or []]
+    done = {(t["date"], t["code"]) for t in doc.get("trades") or []}
+    fl = _load(FILLS, {}) or {}
+    rec = (fl.get("rows") or {}) if fl.get("date") == day else {}
+    need = [x for x in rows if (day, x["code"]) not in done and not (r := rec.get(x["code"]) or {}).get("skip") and not r.get("backfill")
+            and not (r.get("futIn") and (r.get("futStop") if r.get("stopAt") else r.get("futOut")))]
+    now = datetime.now(TPE)
+    if not need or (day == now.date().isoformat() and (now.hour, now.minute) < (13, 46)):
+        print(f"{NAME}：{day} 沒有要補的報價")
+        return 0
+    api = login()
+    w = Watch(need, day)
+    w.attach(api)
+    get = lambda k, a, b: ticks(api, k, day, a, b)  # noqa: E731
+
+    def bars(k):
+        kb = api.kbars(k, start=day, end=day)
+        return [(hms(t), float(h)) for t, h in zip(kb.ts, kb.High)]
+    for x in need:
+        c = x["code"]
+        try:
+            rec[c] = recover(x, rec.get(c) or {}, w.fut.get(c) or {}, w.stk[c], get, bars)
+            print(f"{x['name']} {c}：", json.dumps(rec[c], ensure_ascii=False), flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"{x['name']} {c} 補記失敗：{type(e).__name__} {e}", flush=True)
+    if not dry:
+        _w(FILLS, {"date": day, "rows": rec})
+    api.logout()
+    return 0
+
+
+def check(codes: list[str]) -> int:
+    api = login()
     w = Watch([{"code": c, "name": c, "close": 1.0, "stop": 1e9, "lu": 1e9, "ld": 0.0} for c in codes], datetime.now(TPE).date().isoformat())
     w.attach(api)
     sn = w.snap()
@@ -246,6 +349,11 @@ def check(codes: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--backfill"]:
+        days = [a for a in sys.argv[2:] if not a.startswith("--")]
+        rc = backfill(days[0] if days else datetime.now(TPE).date().isoformat(), "--dry-run" in sys.argv)
+        sys.stdout.flush()
+        os._exit(rc)
     if sys.argv[1:2] == ["--check"]:
         rc = check(sys.argv[2:])
         sys.stdout.flush()
