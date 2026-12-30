@@ -2437,6 +2437,54 @@
    "script": "scripts/research_corescore.py",
    "doc": "docs/research/corescore.md",
    "live": "未上線（各策略並排較好；分數只當名單排序的候選）"
+  },
+  "dt_covernext_sb": {
+   "name": "融券最後回補日隔天放空，只做融券真的大量回補的",
+   "kind": "daytrade",
+   "verdict": "可用",
+   "date": "2026-12-30",
+   "sharpe": 2.090532346734215,
+   "ann": 15.589593792114362,
+   "mdd": -11.323211505422037,
+   "n": 899,
+   "oosSharpe": 1.6434033844997782,
+   "script": "scripts/research_essfac_two.py",
+   "doc": "docs/research/dt_covernext_sb.md",
+   "live": "未上線（只研究；現行推播沒有這個條件）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "dt_exday_run20": {
+   "name": "除息日開盤放空，只做除息前已經漲上來的",
+   "kind": "daytrade",
+   "verdict": "可用",
+   "date": "2026-12-30",
+   "sharpe": 1.6109337536497463,
+   "ann": 9.187502006191654,
+   "mdd": -5.194125648114975,
+   "n": 527,
+   "oosSharpe": 2.179536077295441,
+   "script": "scripts/research_essfac_two.py",
+   "doc": "docs/research/dt_exday_run20.md",
+   "live": "未上線（只研究；現行推播沒有這個條件）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  },
  "trio789": {

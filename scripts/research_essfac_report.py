@@ -5,7 +5,7 @@
   B dt_margincall_cut：連跌後開低搶反彈＋融資 3 天減 ≥ 15%
 先在 Actions 跑 research_essfac.py dump 產生 data/research/round7/essfac_{a,b}.npz（大檔，不進 main），再本機跑：
   python scripts/research_essfac_report.py num   # 全部實測 → data/research/essfac/num.json
-  python scripts/research_essfac_report.py md    # 制式報告（文字在 docs/research/essfac/texts.py）
+  總結在 scripts/research_essfac_sum.py
 """
 from __future__ import annotations
 
@@ -380,9 +380,6 @@ def main():
         OUT.mkdir(exist_ok=True)
         R = {"A": num_a(), "B": num_b()}
         (OUT / "num.json").write_text(json.dumps(R, ensure_ascii=False, indent=1, default=lambda x: x.item() if hasattr(x, "item") else str(x)), encoding="utf-8")
-    else:
-        import essfac_texts
-        essfac_texts.build(sys.modules[__name__])
 
 
 if __name__ == "__main__":
