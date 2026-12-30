@@ -188,7 +188,7 @@ def study():
     go("熱門股｜等力竭", Y, Y.ev45 - COST)
     Z = both()
     Z = Z[Z.m1.notna()]
-    Z["入口"] = np.where(Z.index.isin(h.index) & Z.index.isin(Y.index), "兩個都有", np.where(Z.index.isin(h.index), "習慣", "熱門股"))
+    Z["入口"] = np.where(~Z.index.isin(Y.index), "習慣", np.where(Z.index.isin(HL.index), "兩個都有", "熱門股"))
     go("合成版", Z, Z.m1 - COST)
     rec("並排｜隔夜＋熱門股", (R["隔夜"] + R["熱門股"]) / 2, pd.concat([pd.DataFrame({"d": E.d, "r": E.m1 - COST}).dropna() for E in (h, Y)]))
     for k in ("習慣", "熱門股", "兩個都有"):
@@ -577,8 +577,8 @@ def report():
 
 ## 12. 接下來
 
-- 要不要換由你決定。換的話，等於把隔夜強日內弱的名單加上「昨天人擠人的熱門股」，停掉人氣王收紅和當沖比暴增的推播。
-- 建議先並排記錄 60 個交易日。停用條件：實際滑價平均超過 0.3%，或連續 2 週偏離回測。
+- 使用者 2026-12-30 選「先並排記錄 60 個交易日」：2026-12-31～2027-04-08，只記錄；規格、判斷標準見 [trio789_live.md](trio789_live.md)。
+- 之後若要換：把隔夜強日內弱的名單加上「昨天人擠人的熱門股」，停掉人氣王收紅和當沖比暴增的推播。
 """
     (ROOT / "docs/research/trio789.md").write_text(T_, encoding="utf-8")
 
