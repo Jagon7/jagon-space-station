@@ -1,0 +1,26 @@
+name: Intraday Monitor Watchdog
+
+# 盤中監控看門狗：Cloudflare 排程 09:05、10:30、12:00、13:10 觸發，查 flow-live 今天有沒有正在跑，沒有就發 Telegram。
+# 只通知、不自動重啟（重啟會重複推開盤訊號、遺失記憶體裡的停損狀態、多吃永豐流量，還沒測過）。
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - run: TZ=Asia/Taipei python3 scripts/flow_watch.py --check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
