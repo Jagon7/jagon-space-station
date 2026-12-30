@@ -609,6 +609,21 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
             ex = None
     seen: dict = {}
     said: set = set()
+    pool: dict = {}      # (策略, 代號) → {name, close, why}：名單上每一檔為什麼沒選（空字串＝選了）
+
+    def note(z):
+        """接在盤中程式自己的紀錄點上：選了誰、沒選誰和原因"""
+        def rec(k, _now, go, skip=(), stop=None, entries=None):
+            for x, *_ in go:
+                pool[(k, x["code"])] = {"name": x["name"], "close": x["close"], "why": ""}
+            for x, gap, why in skip:
+                pool[(k, x["code"])] = {"name": x["name"], "close": x["close"], "why": plain(why, gap)}
+            for c, v in (entries or {}).items():
+                if v.get("skip") and (k, c) in pool:
+                    pool[(k, c)]["why"] = v["skip"]
+        z._record = rec
+    for z, *_ in watch:
+        note(z)
 
     def limitup(naive):
         """開盤價用快照拿（程式晚啟動也對）；09:00:45 起判斷，還沒開出來的 09:03 前補"""
@@ -662,7 +677,53 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
         f.need = set(ex.codes()) if ex and hm <= (9, 46) else set()      # 力竭要用逐筆組 5 分 K，看完就可以退訂
         return [(k, c, x) for (k, c), x in seen.items()]
     f.need = set(ex.codes()) if ex else set()
+
+    def why_not():
+        """名單上沒送單的每一檔 [(策略, 代號, 名稱, 昨收, 原因)]；程式沒判斷到的寫不知道"""
+        P = {(k, c): (x["name"], x["close"], "不知道（程式沒有判斷到）") for z, *_ in watch for k, v in z.c.items() for c, x in v.items()}
+        P.update({k: (v["name"], v["close"], v["why"]) for k, v in pool.items()})
+        if lu:
+            lo, hi = lu.p.get("gapMin", 2.), min(lu.p.get("gapMax", 7.5), 7.5)
+            for c, x in lu.c.items():
+                o = lu.open.get(c)
+                gap = o and (o / x["close"] - 1) * 100
+                P[("luLock", c)] = (x["name"], x["close"], "09:03 前拿不到開盤價" if not o else f"開盤 {gap:+.1f}%，要在 {lo:+g}%～{hi:+g}%")
+        if ex:
+            P.update({("exhaust", c): (x["name"], x["close"], exhaust_why(ex, c)) for c, x in ex.c.items()})
+        return [(k, c, *v) for (k, c), v in P.items() if (k, c) not in seen]
+    f.why_not = why_not
     return f
+
+
+def plain(why, gap):
+    """盤中程式的原因 → 給人看的（加上開盤漲跌幅）"""
+    if why.startswith("已滿"):
+        return f"符合條件，但排名在後面，前面已選滿 {why.split()[1]} 檔"
+    if why == "還沒成交":
+        return "判斷時拿不到開盤價（還沒成交）"
+    return f"開盤 {gap:+.1f}%，{why}" if why.startswith("開太") and gap is not None else why
+
+
+def exhaust_why(ex, code):
+    """早盤力竭 09:45 前沒出訊號的原因；和 exhaust_live._eval 同一套條件"""
+    import exhaust_live as X
+    B, pc = {k: b for k, b in ex.bars[code].items() if k < X.BARS}, ex.c[code]["close"]
+    if 0 not in B:
+        return "09:00～09:05 沒有成交資料"
+    pct = lambda p: (p / pc - 1) * 100  # noqa: E731
+    op, top = pct(B[0][0]), max(B, key=lambda k: (B[k][1], -k))
+    hi = pct(B[top][1])
+    if op * 100 >= X.GAP_MAX:
+        return f"開盤 {op:+.1f}%，開高 3% 以上不做"
+    if (hi - op) * 100 < X.RISE:
+        return f"09:45 前最多只比開盤拉高 {hi - op:.1f}%，要 2% 以上"
+    if hi * 100 < X.LO:
+        return f"09:45 前最高只到 {hi:+.1f}%，要 +3% 以上"
+    if hi * 100 >= min(X.HI, pct(X._limit_up(pc)) * 100 - 10):
+        return f"09:45 前最高 {hi:+.1f}%，到 +9% 或接近漲停的不做"
+    if any(i - 1 in B and B[i][3] < B[i - 1][2] for i in B if i > top):
+        return f"最高 {hi:+.1f}%，但沒有連續 2 根以上 5 分 K 創高"
+    return f"最高 {hi:+.1f}%，但 09:45 前沒有 5 分 K 收盤跌破前一根低點"
 
 
 def caps():
@@ -818,6 +879,16 @@ def daily(today):
                 time.sleep(3)
         return []
     done = b.orders()
+    if todo := [x for x in rep.get("pool", []) if x["strat"] == "exhaust" and not x["why"]]:      # 盤中沒記到原因的，用 1 分 K 補
+        import exhaust_live as X
+        ex = X.Exhaust({x["code"]: x for x in todo}, log=log)
+        for x in todo:
+            try:
+                ex.bars[x["code"]] = Y.five(b.api.kbars(b.api.Contracts.Stocks[x["code"]], start=today, end=today), today)
+                x["why"] = exhaust_why(ex, x["code"]) if not ex._eval(x["code"], X.BARS - 1) else "不知道（1 分 K 看起來有訊號，盤中沒有出）"
+            except Exception as e:  # noqa: BLE001
+                x["why"] = f"不知道（1 分 K 拿不到：{type(e).__name__}）"
+            log("力竭沒進場", x["code"], x["why"])
     make = lambda: Y.build(today, done, rep, {k: (v, STRATS[v][1]) for k, v in BY_LETTER.items()}, COST, getbars, b.info)  # noqa: E731
     d = make()
     late = bool(d["charts"]) and not any(c["bars"] for c in d["charts"].values())     # 行情流量用完 → 等下午重置再補圖
@@ -973,9 +1044,15 @@ def main():
     meter(b)
     rep = eng.report(today)
     try:
+        rep["pool"] = [{"strat": k, "code": c, "name": n, "why": w or "不知道（有選到，但沒有送單紀錄）"} for k, c, n, _, w in eng.signals.why_not() if STRATS[k][0] + c not in eng.pos]
+    except Exception as e:  # noqa: BLE001  重新啟動過就沒有；不能影響紀錄
+        log(f"整理沒進場原因失敗 {type(e).__name__}")
+    try:
         doc = json.loads(OUT.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         doc = {"note": "永豐模擬環境的當沖自動下單紀錄，不是真的成交；ret＝扣成本 %；slipTicks＝進場比訊號當下成交價差幾檔（正的＝比較差）；張數與金額不公開", "days": []}
+    for x in doc["days"][:-9]:      # 每檔原因只留最近 10 天（網頁自己有存）
+        x.pop("pool", None)
     doc["days"] = [x for x in doc["days"] if x["date"] != today] + [rep]
     OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding="utf-8")
     beat()

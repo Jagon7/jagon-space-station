@@ -237,7 +237,19 @@ class T(unittest.TestCase):
         s = {c: v for _, c, v in f(t(9, 15, 3))}["3333"]
         self.assertEqual((s["until"], s["floor"], s["stop"]), ((9, 17), 100., 107.5))
         self.assertEqual(got(t(9, 20)), sorted([*early, ("exhaust", "3333"), ("gWeak", "2222")]))
+        why = {(k, c): w for k, c, _, _, w in f.why_not()}
+        self.assertEqual(set(why), {("g85New", "8889"), ("gWeak", "2223"), ("H1", "4445"), ("luLock", "5556")})
+        self.assertIn("開盤 +1.0%，開太低", why[("gWeak", "2223")])
+        self.assertIn("+12.2%", why[("luLock", "5556")])
         self.assertEqual(["進場分數" in m for m in self.msg], [True])     # 沒有分數資料 → 照原名單做、講一次
+
+    def test_exhaust_why(self):
+        import exhaust_live as X
+        for px, w in (([103.5], "開高 3%"), ([100, 101], "只比開盤拉高 1.0%"), ([99, 102], "最高只到 +2.0%"), ([100, 104, 109.5, 108], "+9%"), ([100, 104, 105, 105], "沒有 5 分 K 收盤跌破"), ([], "沒有成交")):
+            ex = X.Exhaust({"1": {"name": "測", "close": 100.}}, log=lambda *a: None)
+            ex.bars["1"] = {i: [p, p, p, p] for i, p in enumerate(px)}
+            self.assertIsNone(ex._eval("1", 8))
+            self.assertIn(w, A.exhaust_why(ex, "1"))
 
     def test_same_stock_two_strategies_separate(self):
         self.add("2330")
