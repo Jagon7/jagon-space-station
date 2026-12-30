@@ -682,6 +682,9 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
         """名單上沒送單的每一檔 [(策略, 代號, 名稱, 昨收, 原因)]；程式沒判斷到的寫不知道"""
         P = {(k, c): (x["name"], x["close"], "不知道（程式沒有判斷到）") for z, *_ in watch for k, v in z.c.items() for c, x in v.items()}
         P.update({k: (v["name"], v["close"], v["why"]) for k, v in pool.items()})
+        for (k, c), (n, pc, why) in list(P.items()):      # 排在前 10 檔之後的，補看分數：先取前 10 檔再砍分數、不遞補（同回測）
+            if k == "H1" and "選滿" in why and op.E and not op.why and (z := op.E.passed("H1", c))[0] is False:
+                P[(k, c)] = (n, pc, f"進場分數 {z[1]:+.2f}，低於 {z[2]:.2f}；排名也在前 10 檔之後")
         if lu:
             lo, hi = lu.p.get("gapMin", 2.), min(lu.p.get("gapMax", 7.5), 7.5)
             for c, x in lu.c.items():
