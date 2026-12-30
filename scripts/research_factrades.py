@@ -14,6 +14,7 @@ MOD = {"nh_lowdt": "research_nh_lowdt", "momo": "research_momo_sop", "buyback": 
 def ep():
     """改良版跳空突破（紙上追蹤的規則，盤中版）：每個訊號各算一筆"""
     import research_qulla as M
+    M.Q.L.load()
     Q, days = M.Q, M.G["days"]
     Q.feats()
     B, w = M.LEAD["ep"]
