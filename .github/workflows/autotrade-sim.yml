@@ -93,7 +93,7 @@ jobs:
     needs: sim
     if: ${{ always() && (inputs.daily || needs.sim.outputs.ran == '1') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 100   # 流量用完時會等到下午重置再補圖
     steps:
       - uses: actions/checkout@v7
         with:

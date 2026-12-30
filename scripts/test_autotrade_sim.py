@@ -14,7 +14,7 @@ import autotrade_sim as A  # noqa: E402
 class Fake:
     def __init__(self):
         self.L, self.q, self.fill, self.mode, self.down, self.sent = [], {}, True, None, False, 0
-        self.dt, self.tk, self.empty, self.sub, self.n = True, {}, False, set(), 0
+        self.dt, self.tk, self.empty, self.sub, self.n, self.mk = True, {}, False, set(), 0, {}
 
     def info(self, c):
         r = self.q[c]["ref"]
@@ -28,6 +28,12 @@ class Fake:
 
     def ticks(self, cs, feed=None):
         self.sub |= set(cs)
+
+    def mark(self, key):
+        self.mk[key] = 0
+
+    def high(self, key):
+        return self.mk.get(key, self.tk.get(key[1:], (0, 0))[1])
 
     def subs(self):
         return set(self.sub)
@@ -284,7 +290,7 @@ class T(unittest.TestCase):
         """真的 SimBroker 解析：空值快照不算有報價；試撮、零股不算成交"""
         from types import SimpleNamespace as N
         b = A.SimBroker.__new__(A.SimBroker)
-        b._feeds, b._tk, got = {}, {}, []
+        b._feeds, b._tk, b._mk, got = {}, {}, {}, []
         z = lambda **k: N(**{**dict(code="2330", close=0, open=0, high=0, buy_price=0, sell_price=0), **k})  # noqa: E731
         b.sj = N(QuoteType=N(Tick=1), QuoteVersion=N(v1=1))
         b.api = N(Contracts=N(Stocks={"2330": 1}), snapshots=lambda c: [z()], set_on_tick_stk_v1_callback=lambda f: None, subscribe=lambda *a, **k: got.append("sub"))
@@ -328,6 +334,22 @@ class T(unittest.TestCase):
         self.b.tk["2330"] = (107.5, 107.5)
         self.go((10, 6), 10)                     # 回補單掛著：每輪都對帳
         self.assertGreaterEqual(self.b.n, 9)
+
+    def test_exhaust_enters_after_earlier_spike(self):
+        """力竭的急拉常先碰過停損價：跌回來照做；進場後再碰才停損"""
+        self.add("3333", strat="exhaust")
+        self.b.set("3333", 104., high=108.)
+        self.b.tk["3333"] = (104., 108.)
+        self.go((9, 15), 10)
+        self.assertEqual((self.e.qty("C3333")[1], self.e.qty("C3333")[0] > 0), (0, True))
+        self.b.mk["C3333"] = 107.5
+        self.go((9, 40), 3)
+        self.assertEqual(self.e.pos["C3333"]["exit"], "停損")
+        self.assertEqual(self.e.qty("C3333")[0], self.e.qty("C3333")[1])
+        self.add("3334", strat="exhaust")
+        self.b.set("3334", 108.)
+        self.go((9, 41), 2)
+        self.assertIn("碰停損", self.e.pos["C3334"]["skip"])
 
     def test_no_entry_after_touching_stop(self):
         self.add("2330")
