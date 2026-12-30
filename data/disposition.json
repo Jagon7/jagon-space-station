@@ -2,26 +2,6 @@
   "date": "2026-12-30",
   "data": [
     {
-      "code": "6614",
-      "name": "資拓宏宇",
-      "count": 1,
-      "condition": "連續三次及當日沖銷標準",
-      "period": "115/12/21～115/12/30",
-      "endDate": "2026-12-30",
-      "announceDate": "115/12/18",
-      "market": "上市"
-    },
-    {
-      "code": "6241",
-      "name": "鑫永洋",
-      "count": 3,
-      "condition": "連續3個營業日",
-      "period": "115/12/23~115/12/30",
-      "endDate": "2026-12-30",
-      "announceDate": "115/12/22",
-      "market": "上櫃"
-    },
-    {
       "code": "7819",
       "name": "精誠金融",
       "count": 2,
