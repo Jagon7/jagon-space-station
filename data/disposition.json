@@ -112,6 +112,26 @@
       "market": "上櫃"
     },
     {
+      "code": "5353",
+      "name": "台林",
+      "count": 2,
+      "condition": "連續3個營業日",
+      "period": "115/12/31~116/01/07",
+      "endDate": "2027-01-07",
+      "announceDate": "115/12/30",
+      "market": "上櫃"
+    },
+    {
+      "code": "8272",
+      "name": "全景軟體",
+      "count": 2,
+      "condition": "最近10個營業日內有6個營業日",
+      "period": "115/12/31~116/01/07",
+      "endDate": "2027-01-07",
+      "announceDate": "115/12/30",
+      "market": "上櫃"
+    },
+    {
       "code": "5388",
       "name": "中磊",
       "count": 1,
