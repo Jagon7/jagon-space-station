@@ -2485,6 +2485,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt_exday_v2": {
+   "name": "除息日開盤放空（個股期當沖，新條件）",
+   "kind": "daytrade",
+   "verdict": "可用",
+   "date": "2026-12-30",
+   "sharpe": 1.3674389585235212,
+   "ann": 11.347035379975221,
+   "mdd": -6.639114527740664,
+   "n": 152,
+   "oosSharpe": 1.0960619850602393,
+   "script": "scripts/research_essfac_two.py v2",
+   "doc": "docs/research/dt_exday_v2.md",
+   "live": "試行推播（2026-12-31 使用者決定換成新條件，和除息黑K一起推；不下單）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  },
  "trio789": {

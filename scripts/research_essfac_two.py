@@ -312,4 +312,4 @@ if __name__ == "__main__":
         num()
     else:
         import essfac_texts
-        essfac_texts.two(sys.modules[__name__])
+        getattr(essfac_texts, "v2" if sys.argv[1] == "v2" else "two")(sys.modules[__name__])

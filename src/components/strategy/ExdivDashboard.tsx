@@ -5,7 +5,7 @@ import { useStaticJson } from "@/lib/static-json";
 import { useWatchlist } from "@/lib/watchlist";
 import { Empty, Kpi, KpiRow, Note, Pills, SortTable, type Column } from "@/components/data-ui";
 
-type Up = { date: string; code: string; name: string; mk: string; kind: string; cash: number; close: number; y: number | null; valYi: number; sf: boolean; dealer: number; noShort: boolean; ok: boolean; low?: boolean; tomorrow: boolean;
+type Up = { date: string; code: string; name: string; mk: string; kind: string; cash: number; close: number; y: number | null; valYi: number; sf: boolean; dealer: number; noShort: boolean; ok: boolean; low?: boolean; tomorrow: boolean; r20?: number | null; dt?: "yes" | "no" | null;
   hq: number | null; fx: number | null; hqTop: [string, number][]; hqLots: number | null };
 type Pos = { date: string; code: string; name: string; y: number; sf: boolean; entry: number; last: number; ret: number; day: number; blacks: number; exit?: string; low?: boolean };
 type G = { group: string; n: number; avg: number; med: number; win: number; ctl: number | null; netFut: number; netStk: number; black3: number; path: number[] };
@@ -45,7 +45,7 @@ export default function ExdivDashboard() {
 
   const cUp: Column<Up>[] = [
     { key: "date", label: "除息日", sort: (u) => u.date, render: (u) => num(<>{md(u.date)}{u.tomorrow && <span className="ml-1 text-[10px] text-[#f59e0b]">明天</span>}</>) },
-    { key: "name", label: "股票", render: (u) => <>{stock(u.code, u.name, u.mk)}{u.ok && <span className="ml-1.5 rounded bg-[#f05252]/15 px-1 text-[10px] text-[#f05252]">符合</span>}</> },
+    { key: "name", label: "股票", render: (u) => <>{stock(u.code, u.name, u.mk)}{u.ok && <span className="ml-1.5 rounded bg-[#f05252]/15 px-1 text-[10px] text-[#f05252]">符合</span>}{u.dt === "yes" && !u.ok && <span className="ml-1.5 rounded bg-[#60a5fa]/15 px-1 text-[10px] text-[#60a5fa]">當天空</span>}</> },
     { key: "cash", label: "現金股利", align: "right", sort: (u) => u.cash, render: (u) => num(u.cash) },
     { key: "y", label: "殖利率", align: "right", sort: (u) => u.y, render: (u) => num(u.y == null ? "—" : `${u.y.toFixed(2)}%`, (u.y ?? 0) >= data.minYield ? "text-[#f59e0b] font-semibold" : "text-slate-300") },
     { key: "valYi", label: "日均成交（億）", align: "right", sort: (u) => u.valYi, render: (u) => num(u.valYi, u.valYi >= 0.5 ? "text-slate-300" : "text-[#475569]") },
@@ -56,6 +56,7 @@ export default function ExdivDashboard() {
         <span className={u.hq == null ? "text-[#475569]" : u.hq >= hqMin ? "text-[#f05252] font-semibold" : gain(u.hq)}>{u.hq == null ? "—" : pct(u.hq, 1)}</span>
         {u.hqLots != null && <span className="ml-1 text-[10px] text-[#7c8aa0]">{u.hqLots > 0 ? "+" : ""}{u.hqLots.toLocaleString()} 張</span>}
       </span>) },
+    { key: "r20", label: "前 20 天漲跌", align: "right", sort: (u) => u.r20 ?? null, render: (u) => num(pct(u.r20, 1), (u.r20 ?? 0) >= 4 ? "text-[#f05252] font-semibold" : "text-slate-300") },
     { key: "close", label: "收盤", align: "right", sort: (u) => u.close, render: (u) => num(u.close) },
   ];
   const cPos = (active: boolean): Column<Pos>[] => [
@@ -88,6 +89,7 @@ export default function ExdivDashboard() {
         <p>做法：近兩週要除息、殖利率高、<b className="text-white">除息前一個月券商總公司分點明顯買超</b>（swap 避險的現貨多半掛在總公司）的股票，
           <b className="text-white">除息日開盤放空，持有 {data.hold} 個交易日（含除息日）收盤回補</b>。除息前後融券常暫停，有個股期的最方便（個股期會自動調整股利，成本也低）。</p>
         <p className="text-xs text-[#8b97ab]">篩選條件：殖利率 ≥ {data.minYield}%、日均成交 ≥ 5000 萬、總公司分點近 30 天淨買超 ≥ 成交量的 {hqMin}%（券商名稱沒有「-」的本土券商分點＝總公司，外資券商不算）。</p>
+        <p className="text-xs text-[#8b97ab]">不符合抱 4 天的，另外看能不能只做除息日當天（09:00 用個股期空、收盤前補）：殖利率 3～20%、有個股期，而且除息前 20 天漲 ≥ 4% 或總公司買超 ≥ 2%。兩週內還沒到前一天的，20 天漲幅會再變。</p>
       </section>
 
       <KpiRow>

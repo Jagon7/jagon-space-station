@@ -3,6 +3,7 @@
   upcoming 未來 14 天要除息的股票：現金股利、殖利率、近 20 日均成交金額、有沒有個股期、總公司分點近 30 天淨買超、能不能現沖先賣
            符合＝殖利率 ≥ 4%、日均成交 ≥ 5000 萬、總公司淨買超 ≥ 2%（data/strategy/exdiv_hq.json，fetch_strategy.py 每天抓）
            有個股期的最好放空（除息前後融券常暫停）
+           r20＝到最新收盤的 20 個交易日漲幅（已扣除權息）；dt＝除息日當沖空的判斷：yes 做、no 因子不符合、None 基本條件不符
   active   除息日已過、還在持有期（除息日起 4 個交易日）的部位：除息日開盤放空到最新收盤的報酬
   done     近期已出場（持滿 4 天）的結果
   backtest data/strategy/exdiv_bt.json（scripts/backtest_exdiv.py 產生的 5 年回測）
@@ -19,6 +20,31 @@ from build_strategy import TPE, _load, next_trading_day
 MIN_YIELD, MIN_VAL, HOLD, AHEAD = 4.0, 5e7, 4, 14
 HQ_MIN = 2.0  # 總公司分點近 30 天淨買超占成交比重（%）
 WEAK_MKT = -1.0  # 除息前一天加權漲跌 ≤ 這個值（%）就不做
+
+# 除息日當沖空（個股期，09:00 空、收盤前補）。2026-12-31 使用者決定：基本條件之外，除息前 20 天漲 ≥ 4% 或總公司買超 ≥ 2%，符合一個才做
+EXDAY = {"yMin": 3.0, "yMax": 20.0, "minVal": 0.5, "minPx": 10.0, "top": 10, "r20Min": 4.0, "hqMin": 2.0}
+
+
+def run_up(days: list, code: str, n: int = 20) -> float | None:
+    """最近 n 個交易日漲幅 %：每天用「收盤 ÷（收盤 − 漲跌）」相乘，除權息日的漲跌是對參考價算的，所以股利不會算成下跌；
+    資料缺 3 天以上或不夠長回 None"""
+    if len(days) < n:
+        return None
+    x, miss = 1.0, 0
+    for _, q in days[-n:]:
+        v = q.get(code)
+        if not v or not v[5] or v[6] is None or v[5] - v[6] <= 0:
+            miss += 1
+            continue
+        x *= v[5] / (v[5] - v[6])
+    return None if miss >= 3 else (x - 1) * 100
+
+
+def exday_judge(u: dict) -> str | None:
+    if not (u.get("y") and EXDAY["yMin"] <= u["y"] < EXDAY["yMax"] and u.get("sf") and (u.get("valYi") or 0) >= EXDAY["minVal"]
+            and (u.get("close") or 0) >= EXDAY["minPx"] and u["code"][0] != "0"):
+        return None
+    return "yes" if (u.get("r20") is not None and u["r20"] >= EXDAY["r20Min"]) or (u.get("hq") is not None and u["hq"] >= EXDAY["hqMin"]) else "no"
 
 
 def build(data_dir: Path, public_dir: Path):
@@ -71,6 +97,9 @@ def build(data_dir: Path, public_dir: Path):
             upcoming.append({"hq": hq, "fx": h.get("fx"), "hqTop": h.get("top", [])[:4], "hqLots": h.get("hqLots"), "date": d, "code": code, "name": name, "mk": mk, "kind": kind, "cash": round(cash, 3), "close": px,
                              "y": round(y, 2) if y else None, "valYi": round(val / 1e8, 2), "sf": code in sf, "dealer": dealer10(code),
                              "noShort": code in nox, "ok": ok, "tomorrow": d == nxt})
+            r20 = run_up(days, code)
+            upcoming[-1]["r20"] = round(r20, 2) if r20 is not None else None
+            upcoming[-1]["dt"] = exday_judge(upcoming[-1])
         elif d <= last and d in pos:
             i = pos[d]
             o = (days[i][1].get(code) or [None] * 9)[2]
@@ -111,6 +140,6 @@ def build(data_dir: Path, public_dir: Path):
     done.sort(key=lambda x: x["date"], reverse=True)
     bt = _load(data_dir / "strategy" / "exdiv_bt.json", {}) or {}
     out = {"updatedAt": datetime.now(TPE).isoformat(timespec="minutes"), "asof": last, "next": nxt, "minYield": MIN_YIELD, "hold": HOLD,
-           "hqMin": HQ_MIN, "upcoming": upcoming, "active": active, "done": done[:60], "backtest": bt}
+           "hqMin": HQ_MIN, "exday": EXDAY, "upcoming": upcoming, "active": active, "done": done[:60], "backtest": bt}
     (public_dir / "exdiv.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"除權息黑K：未來 {AHEAD} 天 {len(upcoming)} 檔（符合 {sum(u['ok'] for u in upcoming)}）、持有中 {len(active)}、近期出場 {len(done)}")

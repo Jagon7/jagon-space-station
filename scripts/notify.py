@@ -2091,20 +2091,18 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
 EXDIV_STATE = ROOT / "data" / "notify" / "exdiv-alerted.json"
 
 
-EXDAY = {"yMin": 3.0, "yMax": 20.0, "minVal": 0.5, "minPx": 10.0, "top": 10}   # 除息日當沖空（research_dt_exday.py 的參數）
-EXDAY_BT = ("回測 2014～2026（docs/research/dt_exday.md，只算有個股期的股票、成本保守用 0.23%，9 項門檻全過）：夏普 1.34、每筆 +0.34%、勝率 54%、"
-            "一年約 111 筆、最大回撤 −8.1%；2020 年以前大致打平、獲利集中在 2020 年後，先小量試行（每天 1～2 口）")
+EXDAY_BT = ("回測 2022/3～2026/12（docs/research/dt_exday_v2.md，扣掉改抱 4 天的，成本用 0.23%）：夏普 1.37、每筆 +0.71%、勝率 59%、最大回撤 −6.6%，"
+            "152 筆；舊條件同期 1.10、+0.43%、−10.7%。「符合一個就做」是看過歷史才定的，先小量試行（每天 1～2 口）")
 
 
-def exday_cands(ex: dict) -> list:
-    """除息日當沖空（個股期）：明天除息、現金殖利率 3～20%、有個股期、20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元的普通股，殖利率高的前 10 檔；
+def exday_cands(ex: dict) -> tuple[list, list]:
+    """除息日當沖空（個股期）→（要做的, 因子不符合排除的）。條件與判斷在 build_exdiv.exday_judge：現金殖利率 3～20%、有個股期、20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元，
+    而且除息前 20 天漲 ≥ 4% 或總公司 30 天買超 ≥ 2%（2026-12-31 使用者決定）；殖利率高的前 10 檔；
     已經是「除權息黑K（空 4 天）」候選的不重複列；處置中的不列。現股做不了：除息前後停券，現股當沖暫停先賣後買
     （2026/6 起 207 筆有 205 筆在名單上，research_dt_exday.py）"""
     disp = {x["code"] for x in ((load_data("disposition.json", {}) or {}).get("data") or []) if (x.get("endDate") or "") >= (ex.get("next") or "")}
-    out = [u for u in ex.get("upcoming", []) if u.get("tomorrow") and u.get("y") and EXDAY["yMin"] <= u["y"] < EXDAY["yMax"] and u.get("sf")
-           and (u.get("valYi") or 0) >= EXDAY["minVal"] and (u.get("close") or 0) >= EXDAY["minPx"] and u["code"][0] != "0"
-           and not u.get("ok") and u["code"] not in disp]
-    return sorted(out, key=lambda u: -u["y"])[:EXDAY["top"]]
+    out = sorted((u for u in ex.get("upcoming", []) if u.get("tomorrow") and u.get("dt") and not u.get("ok") and u["code"] not in disp), key=lambda u: -u["y"])
+    return [u for u in out if u["dt"] == "yes"][:(ex.get("exday") or {}).get("top", 10)], [u for u in out if u["dt"] == "no"]
 
 
 def exdiv_alert(dry: bool, force: bool = False) -> int:
@@ -2125,8 +2123,8 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
     cand = [u for u in ex.get("upcoming", []) if u["tomorrow"] and u["ok"]]
     cover = [a for a in ex.get("active", []) if a.get("exit") == nxt and not a.get("low")]
     soon = [u for u in ex.get("upcoming", []) if u["ok"] and not u["tomorrow"]][:8]
-    dtx = exday_cands(ex)   # 除息日當沖空（試行，docs/research/dt_exday.md）
-    if not cand and not cover and not dtx and not force:
+    dtx, dtno = exday_cands(ex)   # 除息日當沖空（試行，docs/research/dt_exday_v2.md）
+    if not cand and not cover and not dtx and not dtno and not force:
         print("明天沒有除息候選、也沒有要回補的部位")
         if not dry:
             state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
@@ -2160,17 +2158,27 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
         _low_note(m, SS, "exdiv", x_low)
     if cand:   # 2026-12-25 加：金管會 2026-11-23 起禁止平盤以下融券、借券賣出（轉載資料，沒查到解除公告）
         m.note("提醒：2026-11-23 起平盤以下不能融券、借券賣出；這個策略只用個股期貨空，個股期不受影響。沒有個股期的候選現股空不到")
+    if dtno and not dtx:   # 0 檔也要寫原因
+        m.section(f"{md(nxt)} 除息日當沖空（個股期・試行）", "0 檔")
     if dtx:
         m.section(f"{md(nxt)} 除息日當沖空（個股期・試行）", f"{len(dtx)} 檔")
         m.line("✅ 進場條件：除息日 09:00 股票開盤時用個股期貨空 1 口、13:25 前回補；殖利率 ≥ 3%、有個股期、20 日均成交 ≥ 5000 萬、股價 ≥ 10；"
+               "而且除息前 20 天漲 ≥ 4%，或總公司分點 30 天買超 ≥ 2%（有人為股利先買，領完就走）；"
                "停損＝股票碰到除息參考價 +7.5%。現股做不了（除息日幾乎都暫停先賣後買）", bold=True)
         for u in dtx:
             ref = u["close"] - u["cash"]
             m.plan(u["name"], u["code"], "空（個股期當沖）", f"{md(nxt)} 09:00 股票開盤", "期貨市價空 1 口（股票試撮接近漲停不做）", "13:25 前", "期貨市價回補",
                    f"股票 {_tick_floor(ref * (1 + DT_STOP / 100)):g}（參考價約 {ref:.2f} +{DT_STOP:g}%）",
-                   why=_join(f"殖利率 {u['y']:.2f}%（現金 {u['cash']:g} 元）", f"日均 {u['valYi']:g} 億", "權息：參考價以券商為準" if "權" in (u.get("kind") or "") else ""),
+                   why=_join(f"殖利率 {u['y']:.2f}%（現金 {u['cash']:g} 元）", f"20 天漲 {u['r20']:+.1f}%" if u.get("r20") is not None else "",
+                             f"總公司 30 日 {u['hq']:+.1f}%" if u.get("hq") is not None else "", f"日均 {u['valYi']:g} 億", "權息：參考價以券商為準" if "權" in (u.get("kind") or "") else ""),
                    color="#E5484D")
         m.note(EXDAY_BT)
+    if dtno:
+        nohq = [u["name"] for u in dtno if u.get("hq") is None]
+        if len(dtno) > len(nohq):
+            m.line(f"當沖空另有 {len(dtno) - len(nohq)} 檔除息前 20 天沒漲到 4%、總公司也沒買超 2%，照規則不做", color="#64748B")
+        if nohq:
+            m.line(f"⚠️ {'、'.join(nohq)}：沒漲到 4%，總公司買超資料沒抓到，沒辦法判斷，先不列", color="#D97706")
     if cover:
         m.section(f"⏰ {md(nxt)} 收盤回補", f"{len(cover)} 檔")
         m.cols("除息日", "目前損益")
