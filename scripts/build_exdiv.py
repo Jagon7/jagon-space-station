@@ -96,7 +96,9 @@ def build(data_dir: Path, public_dir: Path):
             ok = y is not None and y >= MIN_YIELD and val >= MIN_VAL and hq is not None and hq >= HQ_MIN
             upcoming.append({"hq": hq, "fx": h.get("fx"), "hqTop": h.get("top", [])[:4], "hqLots": h.get("hqLots"), "date": d, "code": code, "name": name, "mk": mk, "kind": kind, "cash": round(cash, 3), "close": px,
                              "y": round(y, 2) if y else None, "valYi": round(val / 1e8, 2), "sf": code in sf, "dealer": dealer10(code),
-                             "noShort": code in nox, "ok": ok, "tomorrow": d == nxt})
+                             "noShort": code in nox, "ok": ok, "tomorrow": d == nxt,
+                             # 殖利率、成交都過，只差總公司分點資料沒抓到（2026-12-30 富邦分點 410）→ 無法判斷，推播要寫明，不當成不符合
+                             "hqMissing": hq is None and y is not None and y >= MIN_YIELD and val >= MIN_VAL})
             r20 = run_up(days, code)
             upcoming[-1]["r20"] = round(r20, 2) if r20 is not None else None
             upcoming[-1]["dt"] = exday_judge(upcoming[-1])
