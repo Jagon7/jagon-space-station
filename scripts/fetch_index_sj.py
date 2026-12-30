@@ -79,7 +79,14 @@ def main():
         if sum(1 for d in have if d.startswith(ym)) >= 15 and ym != datetime.now(TPE).strftime("%Y-%m"):
             cur = (cur - timedelta(days=1)).replace(day=1)
             continue
-        main_days = bars_by_day(api.kbars(contract=main_c, start=cur.isoformat(), end=e.isoformat()))
+        if __import__("sj_quota").low(api, log, "加權／類股 1 分 K "):
+            break
+        got_m = sorted(d for d in have if d.startswith(ym))
+        s0 = max(cur, date.fromisoformat(got_m[-1]) + timedelta(days=1)) if got_m else cur   # 本月已有的不重抓（以前每晚整月重抓約 12 MB）
+        if s0 > min(e, datetime.now(TPE).date()):
+            cur = (cur - timedelta(days=1)).replace(day=1)
+            continue
+        main_days = bars_by_day(api.kbars(contract=main_c, start=s0.isoformat(), end=e.isoformat()))
         if not main_days:
             log(f"{ym}：沒有加權指數資料，停止")
             break
@@ -90,7 +97,7 @@ def main():
         sec_days = {}
         for c in secs:
             try:
-                sec_days[getattr(c, "name", c.code)] = bars_by_day(api.kbars(contract=c, start=cur.isoformat(), end=e.isoformat()))
+                sec_days[getattr(c, "name", c.code)] = bars_by_day(api.kbars(contract=c, start=s0.isoformat(), end=e.isoformat()))
             except Exception as ex:  # noqa: BLE001
                 log(f"{getattr(c, 'name', '')} 失敗：{ex}")
         doc = load(ym)

@@ -210,6 +210,8 @@ def run_shioaji(since: str, minutes: float):
         if sum(1 for d in have if d.startswith(cur.isoformat()[:7])) >= 15:
             cur = (cur - timedelta(days=1)).replace(day=1)
             continue
+        if __import__("sj_quota").low(api, log, "夜盤 1 分 K "):
+            break
         try:
             acc, dg = sj_nights(api, c, cur, e + timedelta(days=1))
         except Exception as ex:  # noqa: BLE001

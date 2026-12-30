@@ -72,8 +72,14 @@ def main():
         if len(doc) >= 15 and ym != datetime.now(TPE).strftime("%Y-%m"):
             cur = (cur - timedelta(days=1)).replace(day=1)
             continue
-        t = by_day(api.kbars(contract=tse, start=cur.isoformat(), end=e.isoformat()))
-        o = by_day(api.kbars(contract=otc, start=cur.isoformat(), end=e.isoformat())) if otc else {}
+        if __import__("sj_quota").low(api, log, "指數成交量 1 分 K "):
+            break
+        s0 = max(cur, date.fromisoformat(max(doc)) + timedelta(days=1)) if doc else cur   # 本月已有的不重抓
+        if s0 > min(e, datetime.now(TPE).date()):
+            cur = (cur - timedelta(days=1)).replace(day=1)
+            continue
+        t = by_day(api.kbars(contract=tse, start=s0.isoformat(), end=e.isoformat()))
+        o = by_day(api.kbars(contract=otc, start=s0.isoformat(), end=e.isoformat())) if otc else {}
         if not t:
             log(f"{ym}：沒有資料，停止")
             break
