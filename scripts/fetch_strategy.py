@@ -239,6 +239,10 @@ def exdiv_hq() -> dict:
     today = datetime.now(TPE).date()
     d0 = today - timedelta(days=30)
     out = {}
+    try:   # 網站連不上時沿用 4 天內抓到的（2026-12-30 晚上整批失敗，檔案被寫成空的）
+        old = json.loads((OUT / "exdiv_hq.json").read_text(encoding="utf-8")).get("stocks", {})
+    except (OSError, ValueError):
+        old = {}
     for r in ev:
         d, code, cash = r[0], r[1], r[5]
         if not cash or not re.fullmatch(r"[1-9]\d{3}", code) or not (today.isoformat() < d <= (today + timedelta(days=14)).isoformat()) or code in out:
@@ -246,6 +250,9 @@ def exdiv_hq() -> dict:
         rows = zco(code, d0, today)
         if rows is not None:
             out[code] = {"exDate": d, "from": d0.isoformat(), "to": today.isoformat(), **hq_flow(rows)}
+        elif (old.get(code) or {}).get("exDate") == d and old[code].get("to", "") >= (today - timedelta(days=4)).isoformat():
+            out[code] = old[code]
+            log(f"總公司分點 {code} 沒抓到，沿用 {old[code]['to']} 的")
         time.sleep(0.8)
     return out
 
