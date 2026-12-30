@@ -33,7 +33,8 @@ python scripts/research_qulla_live.py run /tmp/qmep/research/intraday_1m
 
 - 只需要 commit `data/strategy/qm_ep_paper.json`；1 分 K 放暫存資料夾，不進 repo。
 - 2026-11-20～12-24 每天有 0～126 檔候選，中位 7 檔；大盤大漲那天最多。
-- 1 分 K 沒抓到的記在當天 `missing`，5 個交易日內自動補；已經記下的進場不會再改。
+- 1 分 K 沒抓到的記在當天 `missing`，10 個交易日內自動補；已經記下的進場不會再改。
+- 永豐流量先留給隔天盤中（保留量看 `scripts/sj_quota.py` 的 `night_reserve()`：隔天有盤留 420 MB，沒盤留 30 MB）。剩餘低於保留量就整晚不抓，當天候選全部記進 `missing`，多半到星期五或放假前一晚一次補齊。
 
 ## 紀錄檔
 
