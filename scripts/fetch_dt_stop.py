@@ -105,7 +105,7 @@ def main():
             OUT.write_bytes(gzip.compress(json.dumps(have, separators=(",", ":")).encode()))
             u = api.usage()
             log(f"{n} 個（{d}），剩 {u.remaining_bytes / 1e6:.0f} MB")
-            if u.remaining_bytes < 60e6:
+            if u.remaining_bytes < max(60e6, __import__("sj_quota").keep_bytes()):   # 隔天有盤留 420 MB
                 log("永豐流量快用完，停止")
                 break
         time.sleep(0.05)
