@@ -3,7 +3,7 @@
 
 候選：data/strategy/limitup_lock.json（limitup_lock.py，前一天收盤後產生；next＝今天、ready 才用）
 09:00:45：推「今日標的」（2026-12-27 使用者改 09:01 放空、最晚 09:03，原本 09:05；研究 docs/research/dtentry.md）——每檔開盤價、跳空；開在 gapMin～gapMax%（參數同 daytrade_lab luLock）→ 放空，停損＝昨收 +7.5%
-       （所有策略一律 +7.5%），13:25 回補；開太低、開太高（≥ 7.5% 已超過停損價）、還沒成交 → 列在不做
+       （所有策略一律 +7.5%），13:25 回補；開太低、開太高（超過進場上限，或已過停損價）、還沒成交 → 列在不做
 那時還沒成交的（延後開盤）09:03 前開出來且符合 → 補推；做的寫進 data/strategy/dtentry_fills.json（晚上和 09:05 舊版並排算）
 盤中：做的那幾檔成交到停損價 → 推停損（每檔一次）
 """
@@ -121,7 +121,9 @@ class LimitupLive:
                 self.go[code] = {"open": o, "gap": gap, "stop": stop}
                 go.append((x, o, gap))
             else:
-                skip.append((x, gap, "開太低" if gap < lo else "開太高（已過停損價）"))
+                why = ("開太低" if gap < lo else "開太高（已過停損價）" if o >= stop
+                       else f"開太高（超過 +{hi:g}%）")   # 12/30 仁大資訊 +5.5%：超過進場上限、還沒到停損
+                skip.append((x, gap, why))
         self.log("漲停隔日黑K 今日標的：" + ("、".join(f"{x['name']} 開 {g:+.1f}%" for x, o, g in go) or "沒有") +
                  "｜不做：" + "、".join(f"{x['name']}（{why}）" for x, g, why in skip))
         if self.record and go:
