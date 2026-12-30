@@ -345,7 +345,9 @@ def check_flow():
     d = days[-1]
     r = v["days"][d]
     msg = f"{d}：{r['n']} 檔相關 {r['corr']}、方向一致 {r['sign']}%、合計 即時 {r['liveNet']:+} vs 逐筆 {r['tickNet']:+} 億"
-    if r["v"] >= 2 and r["corr"] is not None and (r["corr"] < 0.5 or r["sign"] < 65):
+    if r.get("level") == "partial":   # 盤中停訂逐筆：即時資金流本來就不完整，不算數值錯誤（資金流向頁會標示）
+        res("資金流", "即時資金流 vs 逐筆", "warn", f"{d}：不比對，{r.get('partial')}（{msg.split('：', 1)[1]}）")
+    elif r["v"] >= 2 and r["corr"] is not None and (r["corr"] < 0.5 or r["sign"] < 65):
         res("資金流", "即時資金流 vs 逐筆", "error", msg)
     elif r["level"] == "warn":
         res("資金流", "即時資金流 vs 逐筆", "warn", msg)

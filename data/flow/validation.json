@@ -498,7 +498,7 @@
 "corr": 0.959,
 "sign": 79.8,
 "mae": 3.7,
-"liveNet": 377.1,
+"liveNet": 377.2,
 "tickNet": 217.5,
 "amtRatio": 105.0,
 "secCorr": 0.983,
@@ -1441,7 +1441,7 @@
 "corr": 1.0,
 "sign": 99.1,
 "mae": 0.05,
-"liveNet": 639.1,
+"liveNet": 639.0,
 "tickNet": 640.0,
 "amtRatio": 99.9,
 "secCorr": 1.0,
@@ -1720,15 +1720,16 @@
 1.7
 ]
 ],
-"level": "warn"
+"level": "partial",
+"partial": "即時只收到 54% 成交額（盤中停訂逐筆或斷線）"
 }
 },
 "summary": {
 "days": 20,
-"corr": 0.965,
-"sign": 98.3,
-"amtRatio": 97.6,
+"corr": 1.0,
+"sign": 99.9,
+"amtRatio": 99.9,
 "latest": "2026-12-30"
 },
-"updatedAt": "2026-12-30T22:38+08:00"
+"updatedAt": "2026-12-30T23:12+08:00"
 }

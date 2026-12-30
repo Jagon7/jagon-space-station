@@ -73,7 +73,16 @@ def validate_day(flow: dict, ticks: dict) -> dict | None:
             "liveNet": round(sum(a), 1), "tickNet": round(sum(b), 1),
             "amtRatio": round(sum(p[4] for p in pairs) / sum(p[5] for p in pairs) * 100, 1),
             "secCorr": corr([v[0] for v in sec.values()], [v[1] for v in sec.values()]), "secSign": round(s_sign, 1) if s_sign is not None else None,
-            "secN": len(big), "worst": [[p[0], round(p[2], 2), round(p[3], 2)] for p in worst], "level": judge(c, sign)}
+            "secN": len(big), "worst": [[p[0], round(p[2], 2), round(p[3], 2)] for p in worst], "level": judge(c, sign),
+            **partial(flow, sum(p[4] for p in pairs) / sum(p[5] for p in pairs) * 100)}
+
+
+def partial(flow: dict, amt: float) -> dict:
+    """盤中停訂逐筆（永豐流量快用完、省流量日）→ 即時只收到一部分成交，跟逐筆全天資料不能比（2026-12-30：09:47 停訂，成交額只收到 54%）"""
+    why = flow.get("paused") or (f"{flow['shedAt']} 起停訂逐筆" if flow.get("shedAt") else None)
+    if not why and amt < 80:
+        why = f"即時只收到 {amt:.0f}% 成交額（盤中停訂逐筆或斷線）"
+    return {"level": "partial", "partial": why} if why else {}
 
 
 def main():
@@ -92,7 +101,7 @@ def main():
             doc["days"][d] = r
             n += 1
     days = sorted(doc["days"])
-    recent = [doc["days"][d] for d in days[-20:]]
+    recent = [doc["days"][d] for d in days if doc["days"][d]["level"] != "partial"][-20:]   # 停訂的日子不算進平均
     doc["summary"] = {"days": len(recent), "corr": round(st.mean(r["corr"] for r in recent if r["corr"] is not None), 3) if recent else None,
                       "sign": round(st.mean(r["sign"] for r in recent), 1) if recent else None,
                       "amtRatio": round(st.mean(r["amtRatio"] for r in recent), 1) if recent else None,
