@@ -30,8 +30,12 @@ jobs:
       - run: pip install requests pyyaml
       - name: Compile scripts with Python 3.11
         run: python3 -m compileall -q scripts
-      - name: Workflow files are valid YAML
-        run: python3 -c "import glob, yaml; [yaml.safe_load(open(p, encoding='utf-8')) for p in glob.glob('.github/workflows/*.yml')]"
+      # actionlint：GitHub 自己會擋的 workflow 錯誤（12/30 active-cost.yml 同一步寫了兩次 continue-on-error，
+      # Python 的 yaml 讀得過、GitHub 卻直接判失敗並寄信）
+      - name: Lint workflow files (actionlint)
+        run: |
+          curl -sSL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz | tar xz actionlint
+          ./actionlint -shellcheck= -pyflakes= .github/workflows/*.yml
       - name: Build data views (same as Daily Notify)
         run: TZ=Asia/Taipei python3 scripts/build_views.py
 
