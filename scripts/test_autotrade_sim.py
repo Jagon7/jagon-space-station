@@ -26,8 +26,10 @@ class Fake:
     def name(self, c):
         return "名"
 
+    hold: dict = {}
+
     def holdings(self):
-        return []
+        return self.hold
 
     def quotes(self, cs):
         return {} if self.empty else {c: self.q[c] for c in cs}
@@ -559,6 +561,9 @@ class T(unittest.TestCase):
         self.assertIn("沒補回", A.closing(self.b, self.e)[1])
         self.go((13, 20), 2)
         self.assertEqual(A.closing(self.b, self.e), (False, "✅ 收盤核對：部位 0"))
+        for hold, bad in (({"2890": False}, False), ({"2330": False}, True), ({"9999": True}, True), (None, False)):
+            self.b.hold = hold
+            self.assertEqual(A.closing(self.b, self.e)[0], bad)
         self.b.down = True
         self.assertIn("不知道", A.closing(self.b, self.e)[1])
 

@@ -147,9 +147,9 @@ class SimBroker:
             return ""
 
     def holdings(self):
-        """永豐庫存裡還有張數的代號；查不到 → None"""
+        """永豐庫存裡還有張數的 {代號: 是不是空單}；查不到 → None"""
         try:
-            return sorted({str(x.code) for x in self.api.list_positions(self.api.stock_account) if x.quantity})
+            return {str(x.code): str(getattr(x.direction, "value", x.direction)) == "Sell" for x in self.api.list_positions(self.api.stock_account) if x.quantity}
         except Exception as e:  # noqa: BLE001
             log(f"庫存查不到 {type(e).__name__}")
             return None
@@ -719,13 +719,15 @@ def closing(b, eng):
         return True, f"⚠️ 收盤核對失敗（{type(e).__name__}），部位是不是 0 不知道，請登入永豐模擬帳號看"
     left, over = eng.left()
     hold = b.holdings()
+    traded = {k[1:] for k in eng.pos if eng.qty(k)[0]}
+    bad = sorted(c for c, short in (hold or {}).items() if short or c in traded)      # 只看今天做過的和任何空單；模擬帳戶裡本來就有一檔不是程式買的 2890
     out = []
     if left:
         out.append(f"🚨 收盤後還有空單沒補回：{'、'.join(left)}。正式環境遇到這種情況要在當天借券")
     if over:
         out.append(f"🚨 補過頭、變成多單：{'、'.join(over)}")
-    if hold and not left and not over:
-        out.append(f"⚠️ 委託算起來是 0，但永豐庫存還有：{'、'.join(hold)}")
+    if bad and not left and not over:
+        out.append(f"⚠️ 委託算起來是 0，但永豐庫存還有：{'、'.join(bad)}")
     return bool(out), "\n".join(out) or "✅ 收盤核對：部位 0" + ("（永豐庫存查不到，只用委託成交算）" if hold is None else "")
 
 
