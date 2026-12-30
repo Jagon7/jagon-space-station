@@ -267,6 +267,9 @@ class SnapMeter:
         log(f"永豐流量：{mb}；本程式快照累計 {per or '0 次'}")
 
 
+# 省流量日（2026-12-30 coordinator 依推薦選定，只停 12/31 一天；使用者回來可改）：09:00 起只訂推播、停損、進場要用的股票，
+# 資金流向頁和疑似投信 11:30 名單當天停。12/30 盤中光逐筆就用了約 617 MB，上限 524 MB。
+LEAN_DAYS = {"2026-12-31": "今天省永豐行情流量，只訂推播和停損要用的股票，資金流向不更新"}
 SHED_MB, WAP_DROP_MB = 420, 120   # 剩不到 420 MB 開始停訂（12/29 盤中用了約 745 MB，上限只有 524 MB）；剩不到 120 MB 連疑似投信股池也停（快照要留給模擬單進場、量價齊揚、13:15／13:20 判斷）
 WAP_END, ENTRY_END = (11, 30), (9, 47)   # 09:47 以後當沖都進場完了：只留有部位（還沒停損）的逐筆
 
@@ -291,7 +294,7 @@ class Shed:
         self.api, self.sj, self.on, self.keep_fn, self.send = api, sj, set(codes), keep_fn, send
         self.at = None
 
-    def check(self, now, left):
+    def check(self, now, left, why=None):
         if left is None or left >= SHED_MB:
             return
         keep = set(self.keep_fn(now, left))
@@ -307,10 +310,16 @@ class Shed:
             except Exception:  # noqa: BLE001
                 bad += 1
             self.on.discard(c)
-        log(f"永豐流量剩 {left:.0f} MB：停訂 {len(drop)} 檔逐筆（失敗 {bad}），留 {len(self.on)} 檔給推播")
+        log(f"{why or f'永豐流量剩 {left:.0f} MB'}：停訂 {len(drop)} 檔逐筆（失敗 {bad}），留 {len(self.on)} 檔給推播")
         if first and self.send:
             try:
                 from line_flex import Msg
+                if why:
+                    m = Msg("ℹ️ 今天省永豐行情流量", f"{now:%m/%d %H:%M}", accent="#64748B")
+                    m.line(f"{why}：停訂 {len(drop)} 檔逐筆，留推播要盯的 {len(self.on)} 檔；09:47 後只留有部位的。"
+                           "停損、開盤推播、13:15 判斷照常；疑似投信 11:30 今天不出名單", color="#DC2626")
+                    self.send(m)
+                    return
                 m = Msg("⚠️ 永豐行情流量快用完", f"{now:%m/%d %H:%M}", accent="#64748B")
                 m.line(f"剩 {left:.0f} MB（上限約 524 MB，每天下午約 14 點重置）→ 資金流向頁停掉 {len(drop)} 檔逐筆，"
                        f"只留推播要盯的 {len(self.on)} 檔；停損、盤中推播照常，資金流向 {self.at} 以後只算留下的股票"
@@ -622,10 +631,15 @@ def main():
                 log(f"鎖漲停打開低接檢查失敗：{e}")
         meter.report(now, done)
         try:
-            shed.check(now, meter.left)
+            lean = LEAN_DAYS.get(today.isoformat()) if now >= open_t else None
+            if lean and wap is not None and not getattr(wap, "cut_why", None):
+                wap.cut_why = "今天省永豐行情流量，股池沒有訂閱逐筆"
+            shed.check(now, 0 if lean else meter.left, why=lean)
         except Exception as e:  # noqa: BLE001
             log(f"停訂檢查失敗：{e}")
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
+        if LEAN_DAYS.get(today.isoformat()) and now >= open_t:
+            doc["paused"] = LEAN_DAYS[today.isoformat()] + f"（{shed.at or '09:00'} 起只剩推播要盯的股票）"
         if shed.at:
             doc["shedAt"] = shed.at   # 這個時間以後只有留下的股票有逐筆
         publish(doc, not a.no_push)
