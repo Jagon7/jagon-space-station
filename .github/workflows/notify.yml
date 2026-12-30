@@ -44,7 +44,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          TZ=Asia/Taipei python3 scripts/build_views.py 2>&1 | tee /tmp/views.log
+          TZ=Asia/Taipei python3 scripts/build_views_safe.py 2>&1 | tee /tmp/views.log
       - name: Insider alert (≥1 億)
         continue-on-error: true
         run: TZ=Asia/Taipei python3 scripts/notify.py --insider-alert
@@ -176,7 +176,7 @@ jobs:
         if: always() && steps.views.outcome == 'failure'
         run: |
           python3 scripts/ops_alert.py "每日推播" "建網站資料（build_views）" /tmp/views.log || true
-          echo "::error::build_views 失敗，見上面 Build data views 的 log"
+          echo "::error::建網站資料有段沒建好（其他段和推播照跑），見上面 Build data views 的 log"
           exit 1
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

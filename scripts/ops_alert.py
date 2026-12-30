@@ -24,6 +24,18 @@ def main():
     import notify
     from line_flex import Msg
     m = Msg("🛠 排程出錯", f"{job}・{step}", accent="#DC2626")
+    import json
+    for f in ("build_errors.json", "build_status.json"):   # 建網站資料：列出是哪幾段沒建好
+        try:
+            errs = json.loads((Path(__file__).resolve().parents[1] / "public" / "data" / f).read_text(encoding="utf-8")).get("errors") or []
+        except (OSError, ValueError, AttributeError):
+            continue
+        for e in errs[:5]:
+            if isinstance(e, dict):
+                m.line(f"沒建好：{e.get('step') or e.get('name')}｜{str(e.get('error') or '')[:150]}")
+        if errs:
+            err = ""
+            break
     if err:
         m.line(f"錯誤：{err}")
     m.line("營運會修；這一步之後的推播照常發，網站資料可能停在上一版")

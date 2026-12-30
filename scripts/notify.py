@@ -313,8 +313,34 @@ def _tg_post(tok: str, payload: dict) -> bool:
     return False
 
 
+_BUILD_WARN = None
+
+
+def _build_warn() -> str:
+    """這次建網站資料有段沒建好（build_views_safe 的 build_errors.json，或網站版的 build_status.json）→ 推播最後標明。
+    排程的 public/data 每次重建、不在 git 裡：沒建好的段是「沒有檔」，名單不會悄悄用到舊資料，但可能整段缺（2026-12-30 起）"""
+    global _BUILD_WARN
+    if _BUILD_WARN is None:
+        _BUILD_WARN = ""
+        for f in ("build_errors.json", "build_status.json"):
+            try:
+                errs = json.loads((ROOT / "public" / "data" / f).read_text(encoding="utf-8")).get("errors") or []
+            except (OSError, ValueError, AttributeError):
+                continue
+            if errs:
+                names = "、".join(str(e.get("step") or e.get("name") or "?")[:40] for e in errs[:3] if isinstance(e, dict))
+                _BUILD_WARN = f"⚠️ 這次網站資料有 {len(errs)} 段沒建好（{names}），上面若有策略寫 0 檔或沒出現，可能是資料沒建好，不是真的沒有；營運已收到通知"
+                break
+    return _BUILD_WARN
+
+
 def _telegram(text: str, html: list[str] | None = None) -> bool:
     """純文字每 3800 字切一則；有 html（Msg.telegram()）就用 HTML 排版逐則送，某則格式被拒（400）就改送那一則的純文字"""
+    warn = _build_warn()
+    if warn:
+        text = f"{text}\n\n{warn}"
+        if html:
+            html = html[:-1] + [f"{html[-1]}\n\n{warn}"]
     tok, chat = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip(), (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
     if tok.lower().startswith("bot") and ":" in tok:
         tok = tok[3:]  # 貼成「bot123:ABC」時去掉前面的 bot

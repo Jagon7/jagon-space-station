@@ -53,6 +53,13 @@ jobs:
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Watchdog — alert if the intraday monitor stopped before 13:30
+        if: always()
+        continue-on-error: true
+        run: TZ=Asia/Taipei python3 scripts/flow_watch.py --early
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Order-flow watch list (1-min BVC of top-120 stocks → Telegram, trial)
         if: always()
         run: |
