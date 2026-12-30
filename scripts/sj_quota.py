@@ -29,3 +29,17 @@ def night_reserve(now=None) -> float:
 
 def keep_bytes(now=None) -> float:
     return night_reserve(now) * 1e6
+
+
+def low(api, log=print, what="") -> bool:
+    """抓之前先看：剩餘低於保留量就回 True（並記一行），呼叫端不要再抓。
+    12/29 夜盤補指數是「抓完一個月才檢查」，印了快用完還是多抓約 12 MB → 一律抓之前檢查"""
+    try:
+        left = api.usage().remaining_bytes
+    except Exception as e:  # noqa: BLE001
+        log(f"讀不到永豐流量（{type(e).__name__}），{what}先不抓")
+        return True
+    if left < keep_bytes():
+        log(f"永豐流量剩 {left / 1e6:.0f} MB，低於要留給隔天盤中的 {night_reserve():.0f} MB，{what}不抓")
+        return True
+    return False
