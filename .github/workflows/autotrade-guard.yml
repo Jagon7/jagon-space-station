@@ -1,0 +1,45 @@
+name: Day-trade Auto Order Guard (Simulation)
+
+# 模擬單的備援（2026-12-30 使用者：已經打出去的單收盤前一定要出場）：和主程式不同台機器，只停損和回補、不進場，只進永豐模擬環境。
+# 主程式（autotrade-sim.yml）不在了就接手；還在也從 13:21:30 起核對。Cloudflare 08:45、11:00、13:15 各觸發一次，前一個還在跑時後面的排隊，收盤後自己結束。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: autotrade-guard
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: for i in 1 2 3 4 5; do pip install -q shioaji==1.7.9 requests numpy && exit 0; sleep 15; done; exit 1
+      - name: Guard (simulation only)
+        run: |
+          set -o pipefail
+          for i in $(seq 1 60); do
+            rc=0
+            TZ=Asia/Taipei python3 -u scripts/autotrade_sim.py guard 2>&1 | sed -u -E "s/[A-Z][12][0-9]{8}/[已遮蔽]/g; s/('account_id': ')[^']*/\1[已遮蔽]/g; s/('quantity': )[0-9]+/\1[已遮蔽]/g" || rc=$?
+            if [ $rc = 0 ]; then exit 0; fi
+            if [ "$(TZ=Asia/Taipei date +%H%M)" -ge 1333 ]; then exit $rc; fi
+            echo "備援中斷（$rc），10 秒後重新啟動"; sleep 10
+          done
+          exit 1
+        env:
+          SHIOAJI_SIM_API_KEY: ${{ secrets.SHIOAJI_SIM_API_KEY }}
+          SHIOAJI_SIM_SECRET_KEY: ${{ secrets.SHIOAJI_SIM_SECRET_KEY }}
+          JSS_DATA_DIR: ./data
+          GITHUB_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

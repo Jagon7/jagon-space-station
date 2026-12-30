@@ -21,6 +21,9 @@ const PLAN = [
   ["08:05", TUE_SAT, "fetch-etf.yml"],
   ["08:45", TUE_SAT, "active-cost.yml"],   // 晚公布的投信持股早上補到後，再重算一次建倉成本
   ["08:15", WD, "autotrade-sim.yml", { check: "false" }],   // 永豐模擬環境自動下單（2026-12-28 GitHub 08:17 排程沒觸發，改由這裡準時觸發）；休市日程式自己結束
+  ["08:45", WD, "autotrade-guard.yml"],   // 模擬單備援：主程式不在了就接手停損和回補（2026-12-30 使用者：收盤前一定出場）
+  ["11:00", WD, "autotrade-guard.yml"],   // 前一個還在跑就排隊；已經掛掉就換這個
+  ["13:15", WD, "autotrade-guard.yml"],
   ["08:25", WD, "g85-morning.yml"],      // 85g 當沖標的，等到 08:30 才發
   ["08:35", TUE_SAT, "fetch-intel.yml"],
   ["08:40", WD, "flow-live.yml"],

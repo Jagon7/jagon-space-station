@@ -23,6 +23,12 @@ class Fake:
     def set(self, c, last, ref=100., high=None, bid=None):
         self.q[c] = {"ref": ref, "last": last, "open": ref, "high": high or last, "bid": last if bid is None else bid, "ask": last}
 
+    def name(self, c):
+        return "名"
+
+    def holdings(self):
+        return []
+
     def quotes(self, cs):
         return {} if self.empty else {c: self.q[c] for c in cs}
 
@@ -459,6 +465,102 @@ class T(unittest.TestCase):
         self.assertTrue(A.running([r("2026-12-29T00:15:06Z")], "2026-12-29"))
         for x in (r("2026-12-29T00:15:06Z", "queued"), r("2026-12-29T00:15:06Z", "completed"), r("2026-12-28T00:15:06Z")):
             self.assertFalse(A.running([x], "2026-12-29"))
+
+    # ---------------- 收盤前一定出清
+    def guard(self, start, alive, during=None):
+        """假時鐘跑備援到收盤；during(now)＝同時間主程式做的事"""
+        t, said = [datetime(2026, 12, 28, *start, tzinfo=A.TPE)], []
+
+        def sleep(sec):
+            t[0] += timedelta(seconds=sec)
+            if during:
+                during(t[0])
+        A.guard("2026-12-28", clock=lambda: t[0], sleep=sleep, broker=lambda: self.b, is_alive=lambda d: alive(t[0]) if callable(alive) else alive, say=said.append)
+        return said
+
+    def test_guard_takes_over_when_main_died(self):
+        self.add("2330", "2317")
+        self.go((9, 5), 2)
+        self.b.set("2330", 108.)
+        said = self.guard((9, 40), False)
+        self.assertEqual([x["tag"] for x in self.b.L if x["tag"].endswith("X")], ["B2330X", "B2317X"])     # 2330 停損先補，2317 等 13:20
+        self.assertIn("接手", said[0])
+        self.assertIn("部位 0", said[-1])
+
+    def test_guard_and_main_never_double_cover(self):
+        self.add("2330", "2317")
+        self.go((9, 5), 2)
+        said = self.guard((13, 15), True, self.e.step)
+        self.assertEqual(len([x for x in self.b.L if x["tag"].endswith("X")]), 2)
+        self.assertEqual(self.e.left(), ([], []))
+        self.assertEqual(said, [])
+
+    def test_guard_covers_when_main_hangs(self):
+        self.add("2330")
+        self.go((9, 5), 2)
+        self.guard((13, 15), True)       # 工作還在，但沒有在處理
+        self.assertEqual([x["filled"] for x in self.b.L if x["tag"].endswith("X")], [10])
+        self.go((13, 25), 5)             # 主程式醒來不會再補一次
+        self.assertEqual(self.e.qty("B2330"), (10, 10, 0, 0))
+
+    def test_guard_leaves_queued_cover_alone(self):
+        self.add("2330")
+        self.go((9, 5), 2)
+        self.b.fill = 0
+        said = self.guard((13, 15), True, self.e.step)
+        self.assertEqual(len([x for x in self.b.L if x["tag"].endswith("X")]), 1)
+        self.assertIn("還沒平倉", said[0])
+        self.assertIn("沒補回", said[-1])
+        self.assertTrue([m for m in self.msg if m.startswith("13:25")])
+
+    def test_guard_relogin(self):
+        self.add("2330")
+        self.go((9, 5), 2)
+        n = []
+
+        def broker():
+            n.append(1)
+            if len(n) < 4:
+                raise ConnectionError
+            return self.b
+        t = [datetime(2026, 12, 28, 13, 0, tzinfo=A.TPE)]
+        A.guard("2026-12-28", clock=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + timedelta(seconds=s)), broker=broker, is_alive=lambda d: False, say=lambda s: None)
+        self.assertEqual(len(n), 4)
+        self.assertEqual([x["filled"] for x in self.b.L if x["tag"].endswith("X")], [10])
+
+    def test_one_bad_stock_or_signal_error_does_not_block_others(self):
+        self.add("2330", "2317")
+        self.go((9, 5), 2)
+        self.e.b = b = type("X", (Fake,), {"info": lambda s, c: None if c == "2330" else Fake.info(s, c)})()
+        b.__dict__ = self.b.__dict__
+
+        def boom(now):
+            raise KeyError
+        self.e.signals = boom
+        self.b.set("2317", 108.)
+        self.go((9, 50), 2)
+        self.assertEqual(self.e.qty("B2317")[1], 10)
+        self.go((13, 20), 2)
+        self.assertTrue([m for m in self.msg if "2330 處理時出錯" in m])
+
+    def test_partial_cover_resent_after_cancel(self):
+        self.add("2330")
+        self.go((9, 5), 2)
+        self.b.fill = 4
+        self.go((13, 20), 2)
+        self.b.L[-1]["status"] = "Cancelled"      # 剩下的被取消 → 補送剩下的 6 張
+        self.b.fill = True
+        self.go((13, 21), 3)
+        self.assertEqual(self.e.qty("B2330"), (10, 10, 0, 0))
+
+    def test_closing(self):
+        self.add("2330")
+        self.go((9, 5), 2)
+        self.assertIn("沒補回", A.closing(self.b, self.e)[1])
+        self.go((13, 20), 2)
+        self.assertEqual(A.closing(self.b, self.e), (False, "✅ 收盤核對：部位 0"))
+        self.b.down = True
+        self.assertIn("不知道", A.closing(self.b, self.e)[1])
 
     def test_simulation_locked(self):
         src = Path(A.__file__).read_text(encoding="utf-8")
