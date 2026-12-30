@@ -54,7 +54,6 @@ jobs:
         run: |
           set -o pipefail
           TZ=Asia/Taipei python3 scripts/build_views_safe.py > /tmp/views.log 2>&1 || { tail -40 /tmp/views.log; exit 1; }
-        continue-on-error: true
       - name: New-high strategy scan (Yahoo adjusted prices + today's quotes)
         run: TZ=Asia/Taipei python3 -u scripts/scan_new_high.py
         continue-on-error: true
