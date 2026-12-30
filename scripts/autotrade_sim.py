@@ -593,7 +593,23 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
             alert(f"今天沒有{name}名單，這個策略不跑")
     lu = U.LimitupLive.load(S / "limitup_lock.json", today, **kw)
     if lu is None:
-        alert("今天沒有漲停隔日黑K 名單，這個策略不跑")
+        log("漲停隔日黑K：現在還沒有今天的名單，08:50 起每分鐘重抓")
+    lu_try = [None]
+
+    def relist(now):
+        """08:50～08:59 從 main 重讀：早上 08:25 才補到分點的名單 08:30 才存進來，比這支程式啟動晚。讀到今天的就用新的"""
+        nonlocal lu
+        if not (8, 50) <= (now.hour, now.minute) < (8, 59) or lu_try[0] == "ok" or (lu_try[0] and (now - lu_try[0]).total_seconds() < 55):
+            return
+        lu_try[0] = now
+        try:
+            new = remote_limitup(today, **kw)
+        except Exception as e:  # noqa: BLE001  讀不到就用原本的
+            log(f"漲停隔日黑K 名單重抓失敗 {type(e).__name__}")
+            return
+        if new:
+            log(f"漲停隔日黑K：{now:%H:%M} 重讀到今天的名單 {len(new.codes())} 檔")
+            lu, lu_try[0] = new, "ok"
     ex = X.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today, **kw)
     if ex is None:
         alert("今天沒有早盤力竭反轉的名單，這個策略不跑")
@@ -643,6 +659,10 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
 
     def f(now):
         naive, hm = now.replace(tzinfo=None), (now.hour, now.minute)
+        relist(now)
+        if lu is None and hm >= (9, 0) and "lu" not in said:
+            said.add("lu")
+            alert("今天沒有漲停隔日黑K 名單（分點資料缺，或沒有候選），這個策略不跑")
         if (9, 0, 45) <= (*hm, now.second) and hm <= STRATS["luLock"][3] and lu:
             limitup(naive)
         for z, name, at, end in watch:
@@ -696,6 +716,19 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
         return [(k, c, *v) for (k, c), v in P.items() if (k, c) not in seen]
     f.why_not = why_not
     return f
+
+
+def remote_limitup(today, **kw):
+    """main 上最新的 limitup_lock.json → LimitupLive；不是今天的、還沒準備好 → None"""
+    import subprocess
+    import tempfile
+    import limitup_live as U
+    subprocess.run(["git", "-C", str(ROOT), "fetch", "-q", "origin", "main"], timeout=15, check=True)
+    out = subprocess.run(["git", "-C", str(ROOT), "show", "origin/main:data/strategy/limitup_lock.json"], capture_output=True, text=True, encoding="utf-8", timeout=15, check=True).stdout
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "limitup_lock.json"
+        p.write_text(out, encoding="utf-8")
+        return U.LimitupLive.load(p, today, **kw)
 
 
 def plain(why, gap):
