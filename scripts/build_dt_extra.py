@@ -618,17 +618,15 @@ def build_paper_watch(data_dir: Path, out: Path):
     print(f"測試觀察：{len(S)} 個策略 → public/data/paper_watch.json")
 
 
+SUBSTEPS = [("漲停隔日黑K", build_limitup), ("恐慌開盤", build_panic), ("動能輪動", build_momo), ("大型低當沖比新高", build_nhlowdt),
+            ("量價齊揚", build_climb), ("明日當沖名單", build_preview), ("狂歡開盤", build_euphoria), ("投信連續買賣名單", build_wap),
+            ("股性黑K／弱勢股急漲", build_dt_trial), ("融券最後回補日隔天放空", build_covernext), ("首頁交易推薦", build_trade_picks),
+            ("測試觀察與上線策略專頁", build_paper_watch)]
+
+
 def build(data_dir: Path, out: Path):
+    """每個子步驟分開：一個出錯（例如紀錄檔欄位格式變了）不影響其他頁，錯誤記在 build_guard，build_views 最後統一回報。"""
+    import build_guard as G
     out.mkdir(parents=True, exist_ok=True)
-    build_limitup(data_dir, out)
-    build_panic(data_dir, out)
-    build_momo(data_dir, out)
-    build_nhlowdt(data_dir, out)
-    build_climb(data_dir, out)
-    build_preview(data_dir, out)
-    build_euphoria(data_dir, out)
-    build_wap(data_dir, out)
-    build_dt_trial(data_dir, out)
-    build_covernext(data_dir, out)
-    build_trade_picks(data_dir, out)
-    build_paper_watch(data_dir, out)
+    for name, fn in SUBSTEPS:
+        G.run(name, fn, data_dir, out)

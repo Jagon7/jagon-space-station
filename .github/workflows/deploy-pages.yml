@@ -61,10 +61,20 @@ jobs:
         continue-on-error: true
         run: python3 -m pip install --user --break-system-packages openpyxl || python3 -m pip install --user openpyxl
 
+      # 2026-12-30：上一版的網站資料（public/data）先還原；某一步建置出錯時，那一步的檔案留舊的，其他頁照常更新
+      - name: Restore previous site data
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: public/data
+          key: site-data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-data-
+
       - name: Build static site
         if: steps.check.outputs.skip != 'true'
-        run: npm run build   # prebuild 會先跑 scripts/build_views.py
+        run: npm run build   # prebuild 會先跑 scripts/build_views.py；一步出錯不停（BUILD_KEEP_GOING），錯誤寫在 public/data/build_status.json
         env:
+          BUILD_KEEP_GOING: '1'
           PAGES_BASE_PATH: ${{ env.CF != 'true' && format('/{0}', github.event.repository.name) || '' }}   # 注意：'' 在 &&／|| 運算裡算 false，要反過來寫
           TZ: Asia/Taipei
 
@@ -99,9 +109,31 @@ jobs:
         with:
           path: out
 
+      - name: Save site data for next build
+        if: steps.check.outputs.skip != 'true' && always() && hashFiles('public/data/build_status.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: public/data
+          key: site-data-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # 有任何一步建置失敗：其他頁已經照常部署，這裡把工作標成失敗並發 Telegram，不把錯藏起來
+      - name: Report failed data steps
+        if: steps.check.outputs.skip != 'true' && always()
+        run: |
+          [ -f public/data/build_status.json ] || exit 0
+          n=$(python3 -c "import json;print(len(json.load(open('public/data/build_status.json')).get('errors') or []))")
+          [ "$n" = "0" ] && { echo "網站資料：全部步驟成功"; exit 0; }
+          python3 -c "import json;[print(f\"{e['label']}：{e['error']}（上次成功 {e.get('lastOk') or '不知道'}）\") for e in json.load(open('public/data/build_status.json'))['errors']]" | tee /tmp/build_errors.log
+          python3 scripts/ops_alert.py "網站部署" "建網站資料有 $n 步失敗（其他頁已照常更新，失敗的頁顯示上一版）" /tmp/build_errors.log || true
+          echo "::error::網站資料有 $n 步失敗，見上面列表"
+          exit 1
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
   deploy:
     needs: build
-    if: needs.build.outputs.skip != 'true' && needs.build.outputs.cf != 'true'
+    if: always() && needs.build.result != 'cancelled' && needs.build.outputs.skip != 'true' && needs.build.outputs.cf != 'true'   # 建置有步驟失敗（job 標紅）也照常部署其他頁
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
