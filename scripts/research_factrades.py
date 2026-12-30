@@ -11,7 +11,27 @@ MOD = {"nh_lowdt": "research_nh_lowdt", "momo": "research_momo_sop", "buyback": 
        "luchase": "research_sw_luchase_near", "exday": "research_dt_exday", "panic": "research_dt_panic"}
 
 
+def ep():
+    """改良版跳空突破（紙上追蹤的規則，盤中版）：每個訊號各算一筆"""
+    import research_qulla as M
+    Q, days = M.Q, M.G["days"]
+    Q.feats()
+    B, w = M.LEAD["ep"]
+    Q.load_bars(Q.need_mask(B))
+    E = M.restop(M.events(B, "min", 1), w)
+    P = Q.paths(E, B)
+    k = Q.single(E, P, B)[0]
+    R = Q.book([(E, P, B)], Q.M_START)
+    tr = [{"in": days[int(E["t"][i])], "out": days[int(P[i]["d"][-1])], "ret": float(P[i]["ret"]), "hold": int(P[i]["hold"]), "code": M.G["codes"][int(E["j"][i])]}
+          for i in range(len(P)) if (k[i] if len(k) == len(P) else True)]
+    r = type("R", (), {})()
+    r.trades, r.capital, r.rets = tr, 1.0, R.rets
+    return r
+
+
 def get(name):
+    if name == "ep":
+        return ep()
     if name in MOD:
         m = __import__(MOD[name])
         return m.run(m.SPEC.params)
