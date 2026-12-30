@@ -52,6 +52,8 @@ SHARE = {"exhaust": 1 / 3}      # 單檔最多佔策略額度多少；沒寫的�
 VOL_CAP = .01                   # 單檔不超過前一天成交金額的 1%
 BY_LETTER = {v[0]: k for k, v in STRATS.items()}
 REPRICE_SEC, MAX_TRY = 20, 3
+IDLE_SYNC_SEC = 30       # 沒有在途委託時隔幾秒才對帳一次（部位只會因為自己的委託改變）；有在途的每輪都對
+METER_MIN = 15           # 隔幾分鐘記一次行情流量
 HELD_QUOTE_SEC = 30      # 已進場的主要用逐筆盯（不算流量），快照只當備援，隔幾秒才抓一次
 EXIT_AT, END_AT = (13, 20), (13, 31)
 ACTIVE = {"PendingSubmit", "PreSubmitted", "Submitted", "PartFilled"}
@@ -68,6 +70,7 @@ class Unknown(Exception):
 class SimBroker:
     """永豐模擬環境。唯一會碰到下單介面的地方"""
     n_quote = [0, 0]      # 快照叫了幾次、共幾檔次（算自己用多少行情流量）
+    n_tick = n_sync = 0   # 收到幾筆逐筆、對帳幾次
 
     def __init__(self):
         key, sec = os.environ.get("SHIOAJI_SIM_API_KEY", ""), os.environ.get("SHIOAJI_SIM_SECRET_KEY", "")
@@ -136,7 +139,17 @@ class SimBroker:
                     del self._feeds[c]
                     raise
 
+    def subs(self):
+        return set(self._feeds)
+
+    def drop(self, code):
+        """退訂逐筆；現價和最高價一起清掉，之後再訂閱不會拿到舊的"""
+        self.api.unsubscribe(self.api.Contracts.Stocks[code], quote_type=self.sj.QuoteType.Tick, version=self.sj.QuoteVersion.v1)
+        self._feeds.pop(code, None)
+        self._tk.pop(code, None)
+
     def _on_tick(self, _exchange, t):
+        self.n_tick += 1
         px = float(t.close or 0)
         if not px or getattr(t, "simtrade", False) or getattr(t, "intraday_odd", False):
             return
@@ -164,6 +177,7 @@ class SimBroker:
                 self.api.cancel_order(t, timeout=10000)
 
     def orders(self):
+        self.n_sync += 1
         self.api.update_status(self.api.stock_account, timeout=10000)
         out = []
         for t in self._trades():
@@ -275,8 +289,9 @@ class Engine:
     def step(self, now):
         hm = (now.hour, now.minute)
         try:
-            self.o = self.b.orders()
-            self.synced = now
+            if self._sync_due(now):
+                self.o = self.b.orders()
+                self.synced = now
         except Exception as e:  # noqa: BLE001
             if self.synced is None or (now - self.synced).total_seconds() > 60:
                 self.once(("sync", hm), f"超過 1 分鐘拿不到委託回報（{type(e).__name__}），暫停送單")
@@ -298,12 +313,14 @@ class Engine:
             for strat, L in new.items():
                 self._alloc(strat, L)
         live = [k for k in self.pos if self._needs_quote(k, hm)]
-        for c in {k[1:] for k in live} - self.watched:   # 停損同時用逐筆盯：快照拿不到時還有一份
+        held = {k[1:] for k in live if self._in_market(k)}     # 只訂閱已進場、進場中的；還在等進場的用快照（幾乎不算流量）
+        for c in held - self.watched:   # 停損同時用逐筆盯：快照拿不到時還有一份
             try:
                 self.b.ticks([c])
                 self.watched.add(c)
             except Exception as e:  # noqa: BLE001  下一輪再訂閱
                 log(f"{c} 逐筆訂閱失敗 {type(e).__name__}")
+        self._drop_ticks(held)
         ask = sorted({k[1:] for k in live if self._ask(now, k)})
         self.q_at.update(dict.fromkeys(ask, now))
         try:
@@ -316,6 +333,23 @@ class Engine:
         order = list(STRATS)
         for key in sorted(self.pos, key=lambda k: order.index(BY_LETTER[k[0]])):
             self._one(now, hm, key, q.get(key[1:]))
+
+    def _in_market(self, key):
+        s, c, e, _ = self.qty(key)
+        return s > c or e > 0 or bool(self.pos[key].get("wait") or self.pos[key].get("unknown"))
+
+    def _sync_due(self, now):
+        busy = any(x["status"] in ACTIVE for x in self.o) or any(p.get("wait") or p.get("unknown") for p in self.pos.values())
+        return busy or self.synced is None or (now - self.synced).total_seconds() >= IDLE_SYNC_SEC
+
+    def _drop_ticks(self, held):
+        """平倉的、力竭看完訊號又沒進場的 → 退訂逐筆省流量；退訂失敗就留著，下一輪再試"""
+        for c in self.b.subs() - held - getattr(self.signals, "need", set()):
+            try:
+                self.b.drop(c)
+                self.watched.discard(c)
+            except Exception as e:  # noqa: BLE001
+                log(f"{c} 逐筆退訂失敗 {type(e).__name__}")
 
     def _ask(self, now, key):
         """這輪要不要抓快照：要進場的每輪抓（要買一價）；只剩停損要盯、逐筆也有價的，隔 HELD_QUOTE_SEC 秒抓一次"""
@@ -537,7 +571,9 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
             for c, s in ex.fired.items():
                 t = datetime.strptime(s["time"], "%H:%M") + timedelta(minutes=2)
                 seen[("exhaust", c)] = {"name": ex.c[c]["name"], "stop": s["stop"], "px": s["px"], "until": (t.hour, t.minute), "floor": round(s["px"] - 2 * tick(s["px"]), 2)}
+        f.need = set(ex.codes()) if ex and hm <= (9, 46) else set()      # 力竭要用逐筆組 5 分 K，看完就可以退訂
         return [(k, c, x) for (k, c), x in seen.items()]
+    f.need = set(ex.codes()) if ex else set()
     return f
 
 
@@ -646,6 +682,27 @@ def daily(today):
         raise SystemExit("沒送出去：" + "、".join(bad))
 
 
+def meter(b):
+    mb = b.left_mb()
+    log("流量紀錄：剩", "不知道" if mb is None else f"{mb:.1f} MB", f"；本程式累計逐筆 {b.n_tick} 筆（現在訂閱 {len(b.subs())} 檔）、快照 {b.n_quote[0]} 次 {b.n_quote[1]} 檔次、對帳 {b.n_sync} 次")
+
+
+def quota(b, wait=75):
+    """收盤、額度重置後跑：量「查委託」和「快照」各算多少行情流量（用量會晚記，每段後等一下）；不下單"""
+    def used():
+        time.sleep(wait)
+        return b.api.usage().bytes
+    con = ["2330", "2317", "2454", "2308", "2303", "3037", "2368", "8046", "3189", "2382"]
+    u = used()
+    v = used()
+    log(f"什麼都不做：{(v - u) / 1e3:.1f} KB；現在有 {len(b.orders())} 筆委託")
+    for name, fn, n in (("查委託", b.orders, 200), ("快照 10 檔", lambda: b.quotes(con), 200)):
+        u = used()
+        for _ in range(n):
+            fn()
+        log(f"{name} {n} 次：{(used() - u) / 1e3:.1f} KB")
+
+
 def tell(feed, now, eng):
     try:
         feed.update(now, eng)
@@ -655,12 +712,12 @@ def tell(feed, now, eng):
 
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd not in ("run", "check", "watch", "daily"):
+    if cmd not in ("run", "check", "watch", "daily", "quota"):
         raise SystemExit("用法：autotrade_sim.py run｜check｜watch｜daily")
     now = datetime.now(TPE)
     today = now.strftime("%Y-%m-%d")
     hol = json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", [])
-    if cmd != "check" and (now.weekday() > 4 or today in hol):
+    if cmd not in ("check", "quota") and (now.weekday() > 4 or today in hol):
         log("今天休市")
         return
     if cmd == "watch":
@@ -680,6 +737,9 @@ def main():
     mb = b.left_mb()
     log("額度：", "每策略 5 倍、總額 30 倍單檔設定" if d == 6 * n and float(os.environ["AUTOTRADE_NAME_CAP"]) != n else "照設定")
     log("剩餘行情流量", "不知道" if mb is None else f"{mb:.0f} MB")
+    if cmd == "quota":
+        quota(b)
+        return
     if cmd == "check":
         log("委託回報可讀，今天模擬委託", len(b.orders()), "筆；沒有送單")
         b.ticks(["2330"])
@@ -689,6 +749,7 @@ def main():
         telegram(f"行情流量只剩 {mb:.0f} MB，盤中快照可能會斷")
     feed = autotrade_feed.from_env({k: STRATS[v][1] for k, v in BY_LETTER.items()}, COST, log).start()   # 通知在背景送，不擋停損
     eng = Engine(b, n, d, make_signals(today, b, feed.say), feed.say, halt=os.environ.get("AUTOTRADE_HALT", "") == "1", turnover=turnover(today))
+    metered = None
     while (now := datetime.now(TPE)).hour * 60 + now.minute < END_AT[0] * 60 + END_AT[1]:
         if (now.hour, now.minute) >= (8, 50):
             try:
@@ -696,13 +757,16 @@ def main():
             except Exception as e:  # noqa: BLE001  一輪出錯不能讓停損停掉
                 eng.once(("step", type(e).__name__, now.hour), f"程式這一輪出錯（{type(e).__name__}），下一輪繼續")
         tell(feed, now, eng)
+        if metered is None or (now - metered).total_seconds() >= METER_MIN * 60:
+            metered = now
+            meter(b)
         time.sleep(1 if (9, 0) <= (now.hour, now.minute) <= (9, 7) else 3)   # 09:01、09:05 進場晚了明顯變差
     try:
         eng.o = b.orders()
     except Exception as e:  # noqa: BLE001
         log(f"收盤對帳失敗 {type(e).__name__}，用最後一次回報")
     tell(feed, datetime.now(TPE), eng)
-    log("收盤剩餘行情流量 MB", b.left_mb(), "；本程式快照", b.n_quote[0], "次、共", b.n_quote[1], "檔次")
+    meter(b)
     rep = eng.report(today)
     try:
         doc = json.loads(OUT.read_text(encoding="utf-8"))

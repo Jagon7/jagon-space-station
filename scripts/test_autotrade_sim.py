@@ -14,7 +14,7 @@ import autotrade_sim as A  # noqa: E402
 class Fake:
     def __init__(self):
         self.L, self.q, self.fill, self.mode, self.down, self.sent = [], {}, True, None, False, 0
-        self.dt, self.tk, self.empty = True, {}, False
+        self.dt, self.tk, self.empty, self.sub, self.n = True, {}, False, set(), 0
 
     def info(self, c):
         r = self.q[c]["ref"]
@@ -27,7 +27,13 @@ class Fake:
         return {} if self.empty else {c: self.q[c] for c in cs}
 
     def ticks(self, cs, feed=None):
-        pass
+        self.sub |= set(cs)
+
+    def subs(self):
+        return set(self.sub)
+
+    def drop(self, c):
+        self.sub.discard(c)
 
     def tick(self, c):
         return self.tk.get(c)
@@ -45,6 +51,7 @@ class Fake:
         self.L[int(oid)]["status"] = "Cancelled"
 
     def orders(self):
+        self.n += 1
         if self.down:
             raise ConnectionError
         return [dict(x) for x in self.L]
@@ -289,6 +296,38 @@ class T(unittest.TestCase):
         for px, sim, odd in ((99, 1, 0), (98, 0, 1), (105, 0, 0), (103, 0, 0)):
             b._on_tick(None, N(code="2330", close=px, simtrade=sim, intraday_odd=odd, datetime=None))
         self.assertEqual((b.tick("2330"), got), ((103., 105.), ["sub", 105., 103.]))
+
+    def test_ticks_only_while_in_market(self):
+        """等進場的不訂閱；進場才訂、補完就退；力竭候選看完訊號才退"""
+        f = lambda now: self.sig  # noqa: E731
+        f.need = {"3333"}
+        self.e.signals, self.b.sub = f, {"3333"}
+        self.add("2330")
+        self.add("2317", strat="gWeak")
+        self.go((9, 4), 3)
+        self.assertEqual(self.b.sub, {"3333"})
+        self.go((9, 5), 2)
+        self.assertEqual(self.b.sub, {"3333", "2330"})
+        f.need = set()
+        self.go((9, 47), 1)
+        self.assertEqual(self.b.sub, {"2330"})
+        self.b.tk["2330"] = (107.5, 107.5)       # 逐筆碰停損：當輪就送回補，不等對帳
+        n = self.b.sent
+        self.go((10, 0), 1)
+        self.assertEqual(self.b.sent, n + 1)
+        self.go((10, 0, 10), 3)
+        self.assertEqual((self.e.qty("B2330"), self.b.sub), ((10, 10, 0, 0), set()))
+
+    def test_idle_sync_every_30s(self):
+        self.add("2330")
+        self.go((9, 5), 5)
+        self.b.n = 0
+        self.go((10, 0), 100)                    # 5 分鐘沒有在途委託
+        self.assertEqual(self.b.n, 10)
+        self.b.fill, self.b.n = 0, 0
+        self.b.tk["2330"] = (107.5, 107.5)
+        self.go((10, 6), 10)                     # 回補單掛著：每輪都對帳
+        self.assertGreaterEqual(self.b.n, 9)
 
     def test_no_entry_after_touching_stop(self):
         self.add("2330")
