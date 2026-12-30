@@ -96,7 +96,8 @@ class WapWatch:
         if cut:
             from line_flex import Msg
             m = Msg("🕵️ 疑似投信連續賣（盤中參考）", f"{now:%m/%d} 11:30", accent="#64748B")
-            m.line(f"⚠️ 今天不出名單：永豐行情流量快用完，{cut} 起停訂股池的逐筆，09:00～11:30 資料不完整 → 有沒有符合：不知道", color="#DC2626")
+            why = getattr(self, "cut_why", None) or f"永豐行情流量快用完，{cut} 起停訂股池的逐筆"
+            m.line(f"⚠️ 今天不出名單：{why}，09:00～11:30 資料不完整 → 有沒有符合：不知道", color="#DC2626")
             self.log(m.text())
             if self.send:
                 try:
