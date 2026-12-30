@@ -2438,5 +2438,19 @@
    "doc": "docs/research/corescore.md",
    "live": "未上線（各策略並排較好；分數只當名單排序的候選）"
   }
+ },
+ "trio789": {
+  "name": "隔夜強日內弱＋昨天人擠人的熱門股（合成一個）",
+  "kind": "daytrade",
+  "verdict": "小量試行",
+  "date": "2026-12-30",
+  "sharpe": 2.921,
+  "ann": 56.34,
+  "mdd": -14.933,
+  "n": 9005.0,
+  "oosSharpe": 2.442,
+  "script": "scripts/research_trio789.py",
+  "doc": "docs/research/trio789.md",
+  "live": "未上線（候選，等使用者決定；現行三個策略不變）"
  }
 }
