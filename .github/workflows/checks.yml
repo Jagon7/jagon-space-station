@@ -1,0 +1,36 @@
+name: PR Checks
+
+# 合併前先擋：12/26 Python 3.11 不支援的 f-string 寫法進了 main，每日推播和美股資訊抓取失敗 4 次；
+# 12/29 網站資料程式讀到格式不同的紀錄，每日推播和網站部署一起失敗。
+# 1. scripts/ 全部用 Actions 的 Python 3.11 編譯一次
+# 2. 用 main 上最新的資料實際跑一次 build_views.py（約 1 分鐘），任何一頁出錯就擋
+on:
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - 'data/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests pyyaml
+      - name: Compile scripts with Python 3.11
+        run: python3 -m compileall -q scripts
+      - name: Workflow files are valid YAML
+        run: python3 -c "import glob, yaml; [yaml.safe_load(open(p, encoding='utf-8')) for p in glob.glob('.github/workflows/*.yml')]"
+      - name: Build data views (same as Daily Notify)
+        run: TZ=Asia/Taipei python3 scripts/build_views.py
