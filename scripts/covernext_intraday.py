@@ -288,8 +288,9 @@ def recover(x: dict, r: dict, fut: dict, stk, get, bars) -> dict:
     k = fut[out["kind"]]
     if not out.get("stopAt"):
         hit = next((t for t, h in bars(stk) if h >= x["stop"] - 1e-6), None)   # 永豐 1 分 K 的時間是那一分鐘結束
-        if hit:
-            out["stopAt"] = hit
+        if hit:   # 用逐筆找第一次碰到停損價的那一秒（一分鐘內價格可能差很多）
+            one = next((r["t"] for r in get(stk, add_sec(hit, -60), add_sec(hit, 60)) if r["px"] >= x["stop"] - 1e-6), hit)
+            out["stopAt"] = add_sec(one, 5)
     if out.get("stopAt") and not out.get("futStop"):
         q = as_of(get(k, "08:45:00", out["stopAt"]), out["stopAt"])
         out["futStop"] = q and q["ask"]
