@@ -33,6 +33,35 @@ def bars(k, day):
     return [[m - shift, *x] for m, x in sorted(out.items()) if 0 <= m - shift <= 270]
 
 
+def five(k, day):
+    """永豐 kbars → 早盤力竭用的 5 分 K {第幾根: [開, 高, 低, 收]}"""
+    out = {}
+    L = [(datetime.fromtimestamp(t / 1e9, timezone.utc), *x) for t, *x in zip(k.ts, k.Open, k.High, k.Low, k.Close)]
+    L = sorted(x for x in L if x[0].date().isoformat() == day)
+    shift = 1 if L and (L[0][0].hour, L[0][0].minute) != (9, 0) else 0
+    for t, o, h, lo, c in L:
+        b = out.setdefault(((t.hour - 9) * 60 + t.minute - shift) // 5, [o, h, lo, c])
+        b[1], b[2], b[3] = max(b[1], h), min(b[2], lo), c
+    return out
+
+
+def kind(why):
+    """沒進場的原因分類"""
+    for k, words in (("程式問題", ("程式比",)), ("額度不夠", ("額度", "總額")), ("名額已滿", ("選滿",)), ("不能先賣後買", ("不能先賣後買",)), ("不知道", ("不知道",)),
+                     ("拿不到價格", ("拿不到", "沒有成交", "才判斷")), ("碰過停損價", ("停損價",)), ("掛單沒成交", ("都沒成交", "最晚進場", "委託", "不追"))):
+        if any(w in why for w in words):
+            return k
+    return "不符進場條件"
+
+
+def tally(L):
+    """[{why}] → 名額已滿 68、不符進場條件 3"""
+    G = {}
+    for x in L:
+        G[kind(x["why"])] = G.get(kind(x["why"]), 0) + 1
+    return "、".join(f"{k} {n}" for k, n in sorted(G.items(), key=lambda t: -t[1]))
+
+
 def vwap(B):
     """到每一分鐘為止的當日均價（成交金額 ÷ 成交量）"""
     a = v = 0
@@ -91,8 +120,11 @@ def build(day, orders, rep, names, cost, getbars, info, mode="sim"):
         charts[c] = {"prev": i and i[1], "bars": [b[:5] for b in B], "vwap": vwap(B), "vol": sum(b[4] for b in B)}
     fills, odd, adj = reality(rows, charts, cost)
     done = [r for r in rows if r["ret"] is not None]
-    skips = [{"strat": next((n for s, n in names.values() if s == r["strat"]), r["strat"]), "code": r["code"], "name": r["name"], "why": r["skip"]} for r in rep["rows"] if "skip" in r]
-    return {"date": day, "mode": mode, "cost": cost, "rows": rows, "skips": skips, "charts": charts,
+    label = {s: n for s, n in names.values()}
+    out = lambda L, f: [{"strat": label.get(r["strat"], r["strat"]), "code": r["code"], "name": r["name"], "why": r[f], "kind": kind(r[f])} for r in L]  # noqa: E731
+    skips = out([r for r in rep["rows"] if "skip" in r], "skip")
+    pool = out(rep.get("pool", []), "why")
+    return {"date": day, "mode": mode, "cost": cost, "rows": rows, "skips": skips, "pool": pool, "strats": order, "charts": charts,
             "sum": {"fills": fills, "odd": odd, "adj": adj, "n": len(rows), "win": sum(r["ret"] > 0 for r in done), "pnl": sum(r["pnl"] for r in done), "ret": round(sum(r["ret"] for r in done) / len(done), 2) if done else None,
                     "amount": sum(r["amount"] for r in rows), "stops": sum(r["why"] == "停損" for r in rows), "open": sum(r["qty"] > r["covered"] for r in rows)}}
 
@@ -114,6 +146,9 @@ def text(d):
         out.append(f"・{r['name']}{r['code']} 空 {r['qty']} 張\n　進 {r['in'][0]} 均 {r['entry']:g} → " + (f"出 {r['out'][-1]} 均 {r['exit']:g}（{r['why']}）\n　{r['ret']:+.2f}%，{r['pnl']:+,} 元" if r["out"] else "還沒補回"))
     if d["skips"]:
         out += ["", "沒進場：" + "；".join(f"{x['name']}{x['code']}（{x['why']}）" for x in d["skips"])]
+    if d.get("pool"):
+        out += ["", f"候選名單裡其他沒進場的 {len(d['pool'])} 檔（每檔原因在網頁）："]
+        out += [f"・{s}：{tally(L)}" for s in d["strats"] if (L := [x for x in d["pool"] if x["strat"] == s])]
     return "\n".join(out)
 
 
@@ -157,26 +192,29 @@ def draw(d, code):
     ys = [q[1] for q in B] + [q[2] for q in B] + [f[2] for r in R for f in r["fills"]] + ([prev] if prev else [])
     lo, hi = min(ys), max(ys)
     stop = next((r["stop"] for r in R if r["stop"]), None)
-    if stop and stop <= hi + (hi - lo) * .35:
+    wide = bool(prev) and max(hi / prev - 1, 1 - lo / prev) > .1005      # 新股等沒有漲跌幅限制的
+    if stop and (prev or stop <= hi + (hi - lo) * .35):
         a.axhline(stop, color="#fb923c", lw=1.1, ls=(0, (5, 4)), label=f"停損 {pp(stop, prev)}")
         hi = max(hi, stop)
     pad = (hi - lo) * .12 or 1
-    a.set_ylim(lo - pad, hi + pad)
+    a.set_ylim(*((lo - pad, hi + pad) if wide or not prev else (prev * .9, prev * 1.1)))      # 2026-12-30 使用者：固定相對昨收 −10%～+10%
     if prev:      # 右軸：相對昨收 %，和左軸同一個刻度
         L, H = ((v / prev - 1) * 100 for v in a.get_ylim())
-        st = next((v for v in (.1, .2, .5, 1, 2, 2.5, 5, 10) if (H - L) / v <= 7), 20)
-        pc = [k * st for k in range(-int(-L // st), int(H // st) + 1)]
+        st = next((v for v in (5, 10, 20, 50) if (H - L) / v <= 10), 100) if wide else 2
+        pc = [k * st for k in range(-int(-L // st), int(H // st) + 1)] if wide else list(range(-10, 11, 2))
         at = [prev * (1 + v / 100) for v in pc]
         a.set_yticks(at, [f"{v:.2f}" if v < 100 else f"{v:.1f}" for v in at])
         z = a.secondary_yaxis("right")
         z.set_yticks(at, [f"{v:+g}%" if v else "0%" for v in pc])
         z.tick_params(colors=dim, labelsize=10, length=0)
         z.spines["right"].set_color("#33415a")
+    edge = lambda p, dy: -dy if prev and not wide and (p / prev - 1) * dy > .085 * abs(dy) else dy      # 靠近上下緣的字放到裡面  # noqa: E731
     for q, i, w, dy in ((max(B, key=lambda q: q[1]), 1, "高", 7), (min(B, key=lambda q: q[2]), 2, "低", -7)):
+        dy = edge(q[i], dy)
         a.annotate(f"{w} {pp(q[i], prev, ' {}')}", (q[0], q[i]), xytext=(0, dy), textcoords="offset points", color=ink, fontsize=10, ha="right" if q[0] > 160 else "left", va="bottom" if dy > 0 else "top", zorder=7)
     pts = [(m, i) for i, r in enumerate(R) for m in merged(r["fills"])]
     for (t, s, px, _), _i in pts:
-        a.scatter([t / 60 - 540], [px], s=190, color=dn if s == "S" else up, edgecolors="white", linewidths=1.2, zorder=5)
+        a.scatter([t / 60 - 540], [px], s=190, color=dn if s == "S" else up, edgecolors="white", linewidths=1.2, zorder=5, clip_on=False)
         a.text(t / 60 - 540, px, s, color="white", fontsize=9, weight="bold", ha="center", va="center_baseline", zorder=6)
     b.bar(x, [q[4] for q in B], color="#7aa2f7", width=.8)
     b.set_ylabel("每分鐘張數", color=dim, fontsize=10)
@@ -186,7 +224,7 @@ def draw(d, code):
     L = [f"{r['name']} {code}　{r['strat']}　空 {r['qty']} 張　" + (f"{r['ret']:+.2f}%　{r['pnl']:+,} 元" if r["ret"] is not None else "還沒補回") for r in R]
     for r in R:
         L.append(f"S 進場 {r['in'][0]}～{r['in'][1]} 均 {pp(round(r['entry'], 2), prev)}" + (f"　B 回補 {r['out'][0]}～{r['out'][1]} 均 {pp(round(r['exit'], 2), prev)}（{r['why']}）" if r["out"] else ""))
-    L.append(f"{d['date']}　當天總成交量 {C['vol']:,} 張" + ("　模擬單" if d["mode"] == "sim" else "") + "　括號是相對昨收漲跌幅")
+    L.append(f"{d['date']}　當天總成交量 {C['vol']:,} 張" + ("　模擬單" if d["mode"] == "sim" else "") + "　括號是相對昨收漲跌幅" + ("　沒有漲跌幅限制，刻度超過 ±10%" if wide else ""))
     n = len(L)
     fig.subplots_adjust(left=.09, right=.925, bottom=.05, top=1 - (.075 + .036 * n))
     for i, t in enumerate(L):

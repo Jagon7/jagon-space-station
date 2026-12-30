@@ -9,7 +9,8 @@ type Sum = { n: number; win: number; pnl: number; ret: number | null; amount: nu
 type Row = { strat: string; code: string; name: string; qty: number; covered: number; entry: number; exit: number | null; in: [string, string]; out: [string, string] | null;
   amount: number; stop: number | null; why: string | null; pnl: number | null; ret: number | null; fills: [number, "S" | "B", number, number][] };
 type Chart = { prev: number | null; bars: [number, number, number, number, number][]; vwap: (number | null)[]; vol: number };
-type Day = { date: string; mode: string; cost: number; rows: Row[]; skips: { strat: string; code: string; name: string; why: string }[]; charts: Record<string, Chart>; sum: Sum };
+type Miss = { strat: string; code: string; name: string; why: string; kind?: string };
+type Day = { date: string; mode: string; cost: number; rows: Row[]; skips: Miss[]; pool?: Miss[]; strats?: string[]; charts: Record<string, Chart>; sum: Sum };
 
 const pct = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
 const clock = (m: number) => `${String(9 + Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -42,12 +43,17 @@ function IntradayChart({ c, rows }: { c: Chart; rows: Row[] }) {
   const g = useMemo(() => {
     const ys = [...c.bars.flatMap((b) => [b[1], b[2]]), ...M.map((m) => m.p), ...(c.prev ? [c.prev] : [])];
     let lo = Math.min(...ys), hi = Math.max(...ys);
-    const s = rows.find((r) => r.stop)?.stop ?? null, stop = s && s <= hi + (hi - lo) * 0.35 ? s : null;
-    if (stop) hi = Math.max(hi, stop);
-    const pad = (hi - lo) * 0.13 || 1;
-    lo -= pad; hi += pad;
+    const s = rows.find((r) => r.stop)?.stop ?? null, stop = s && (c.prev || s <= hi + (hi - lo) * 0.35) ? s : null;
+    // 固定相對昨收 −10%～+10%；新股等沒有漲跌幅限制、超出範圍的才放大並標明
+    const wide = !!c.prev && Math.max(hi / c.prev - 1, 1 - lo / c.prev) > 0.1005;
+    if (c.prev && !wide) { lo = c.prev * 0.9; hi = c.prev * 1.1; }
+    else {
+      if (stop) hi = Math.max(hi, stop);
+      const pad = (hi - lo) * 0.13 || 1;
+      lo -= pad; hi += pad;
+    }
     const top = c.bars.reduce((a, b) => (b[1] > a[1] ? b : a)), bot = c.bars.reduce((a, b) => (b[2] < a[2] ? b : a));
-    return { lo, hi, stop, top, bot, vm: Math.max(1, ...c.bars.map((b) => b[4])) };
+    return { lo, hi, wide, stop, top, bot, vm: Math.max(1, ...c.bars.map((b) => b[4])) };
   }, [c, M, rows]);
   const X = (m: number) => L + ((m + 3) / 276) * (W - L - R), Y = (p: number) => T + ((g.hi - p) / (g.hi - g.lo)) * (PB - T);
   const line = (f: (i: number) => number | null) => c.bars.map((b, i) => { const v = f(i); return v == null ? "" : `${X(b[0]).toFixed(1)},${Y(v).toFixed(1)}`; }).filter(Boolean).join(" ");
@@ -55,15 +61,17 @@ function IntradayChart({ c, rows }: { c: Chart; rows: Row[] }) {
   const hit = cur ? M.filter((m) => Math.abs(m.m - cur[0]) < 1.5) : [];
   // 刻度取整數 %（以昨收為 0），價格是換算回來的
   const base = c.prev || g.lo, pLo = (g.lo / base - 1) * 100, pHi = (g.hi / base - 1) * 100;
-  const step = [0.1, 0.2, 0.5, 1, 2, 2.5, 5, 10].find((x) => (pHi - pLo) / x <= 6) ?? 20;
-  const ticks = Array.from({ length: Math.floor(pHi / step) - Math.ceil(pLo / step) + 1 }, (_, i) => base * (1 + ((Math.ceil(pLo / step) + i) * step) / 100));
+  const step = c.prev && !g.wide ? 2 : [0.1, 0.2, 0.5, 1, 2, 2.5, 5, 10].find((x) => (pHi - pLo) / x <= 6) ?? 20;
+  const k0 = Math.ceil(pLo / step - 1e-6), k1 = Math.floor(pHi / step + 1e-6);
+  const ticks = Array.from({ length: k1 - k0 + 1 }, (_, i) => base * (1 + ((k0 + i) * step) / 100));
+  const near = (v: number, dy: number) => !!c.prev && !g.wide && (dy < 0 ? v / c.prev - 1 : 1 - v / c.prev) > 0.085; // 靠近上下緣的字放到裡面
   return (
     <div>
       <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-0.5 px-1 font-mono text-[11px] text-[#a3adbd]" aria-live="off">
         {cur ? <><span className="text-white">{clock(cur[0])}</span><span>股價 <P p={cur[3]} prev={c.prev} /></span><span>均價 <P p={c.vwap[at!]} prev={c.prev} /></span><span>量 {cur[4].toLocaleString("en-US")} 張</span>
           {hit.map((m, i) => <span key={i} className={m.side === "S" ? "text-[#4ade80]" : "text-[#f87171]"}>{m.side === "S" ? "進場" : "回補"} {m.q} 張 @<P p={m.p} prev={c.prev} /></span>)}</>
           : <><span><i className="mr-1 inline-block h-0.5 w-3 bg-[#f5c542] align-middle" />股價</span><span><i className="mr-1 inline-block h-0.5 w-3 bg-[#c084fc] align-middle" />當日均價</span>
-            {c.prev && <span><i className="mr-1 inline-block h-px w-3 bg-[#8b97ab] align-middle" />昨收 {px(c.prev)}</span>}{g.stop && <span><i className="mr-1 inline-block w-3 border-t border-dashed border-[#fb923c] align-middle" />停損 <P p={g.stop} prev={c.prev} /></span>}</>}
+            {c.prev && <span><i className="mr-1 inline-block h-px w-3 bg-[#8b97ab] align-middle" />昨收 {px(c.prev)}</span>}{g.stop && <span><i className="mr-1 inline-block w-3 border-t border-dashed border-[#fb923c] align-middle" />停損 <P p={g.stop} prev={c.prev} /></span>}{g.wide && <span className="text-[#fbbf24]">沒有漲跌幅限制，刻度超過 ±10%</span>}</>}
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full touch-pan-y select-none" role="img" aria-label="分時走勢與進出場點" onPointerLeave={() => setAt(null)}
         onPointerMove={(e) => {
@@ -82,12 +90,36 @@ function IntradayChart({ c, rows }: { c: Chart; rows: Row[] }) {
         <text x={L - 6} y={VT + 8} textAnchor="end" fontSize="13" fill="#8b97ab">{g.vm.toLocaleString("en-US")}</text><text x={L - 6} y={VB} textAnchor="end" fontSize="13" fill="#8b97ab">張</text>
         {[{ b: g.top, v: g.top[1], dy: -6 }, { b: g.bot, v: g.bot[2], dy: 15 }].map(({ b, v, dy }) => {
           const left = X(b[0]) > W * 0.6;
-          return <text key={dy} x={X(b[0]) + (left ? -4 : 4)} y={Y(v) + dy} textAnchor={left ? "end" : "start"} fontSize="12" fill="#e2e8f0" stroke="#0d1220" strokeWidth="3" paintOrder="stroke">{dy < 0 ? "高" : "低"} {px(v)}{c.prev ? ` ${pct(chg(v, c.prev))}` : ""}</text>;
+          return <text key={dy} x={X(b[0]) + (left ? -4 : 4)} y={Y(v) + (near(v, dy) ? (dy < 0 ? 15 : -6) : dy)} textAnchor={left ? "end" : "start"} fontSize="12" fill="#e2e8f0" stroke="#0d1220" strokeWidth="3" paintOrder="stroke">{dy < 0 ? "高" : "低"} {px(v)}{c.prev ? ` ${pct(chg(v, c.prev))}` : ""}</text>;
         })}
         {cur && <line x1={X(cur[0])} x2={X(cur[0])} y1={T} y2={VB} stroke="#4f8cff" />}
         {M.map((m, i) => <g key={i}><circle cx={X(m.m)} cy={Y(m.p)} r="8.5" fill={m.side === "S" ? "#16803c" : "#d23b3b"} stroke="#fff" strokeWidth="1.3" /><text x={X(m.m)} y={Y(m.p) + 4} textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff">{m.side}</text></g>)}
       </svg>
     </div>
+  );
+}
+
+/** 候選名單裡每一檔沒進場的原因，照策略分組、再照原因分類 */
+function Pool({ day }: { day: Day }) {
+  const all = [...day.skips.map((x) => ({ ...x, sent: true })), ...day.pool!.map((x) => ({ ...x, sent: false }))];
+  const strats = (day.strats ?? [...new Set(all.map((x) => x.strat))]).filter((s) => all.some((x) => x.strat === s) || day.rows.some((r) => r.strat === s));
+  return (
+    <section className={`${box} p-4`}>
+      <h2 className="text-sm font-semibold text-white">候選名單裡沒進場的（{all.length} 檔）和原因</h2>
+      <p className="mb-3 mt-1 text-xs leading-relaxed text-[#8b97ab]">點策略看每一檔。同一檔股票可能出現在不同策略的名單。</p>
+      <div className="space-y-2">{strats.map((s) => {
+        const L = all.filter((x) => x.strat === s), n = day.rows.filter((r) => r.strat === s).length;
+        const kinds = [...new Set(L.map((x) => x.kind ?? "其他"))].map((k) => ({ k, L: L.filter((x) => (x.kind ?? "其他") === k) })).sort((a, b) => b.L.length - a.L.length);
+        return (
+          <details key={s} className="rounded-lg border border-[#243247]">
+            <summary className="cursor-pointer px-3 py-2.5 text-xs leading-relaxed text-[#a3adbd]"><b className="text-sm text-white">{s}</b>　名單 {n + L.length} 檔，進場 {n} 檔{kinds.map(({ k, L }) => <span key={k}>・{k} {L.length}</span>)}</summary>
+            {kinds.map(({ k, L }) => <div key={k} className="border-t border-[#1a2436] px-3 py-2">
+              <h3 className="mb-1 text-xs font-semibold text-slate-200">{k}（{L.length}）</h3>
+              <ul className="grid gap-x-6 gap-y-1 text-xs leading-relaxed text-[#a3adbd] md:grid-cols-2">{L.map((r) => <li key={r.code}><span className="text-slate-200">{r.name}</span> <span className="font-mono text-[#8b97ab]">{r.code}</span>：{r.why}</li>)}</ul>
+            </div>)}
+          </details>);
+      })}</div>
+    </section>
   );
 }
 
@@ -181,7 +213,8 @@ export default function DailyResults({ tok, onBad }: { tok: string; onBad: () =>
           })}</div>
         </section>
 
-        {day.skips.length > 0 && <section className={`${box} p-4`}>
+        {!!day.pool?.length && <Pool day={day} />}
+        {day.skips.length > 0 && !day.pool?.length && <section className={`${box} p-4`}>
           <h2 className="mb-2 text-sm font-semibold text-white">沒進場的（{day.skips.length} 筆）和原因</h2>
           <ul className="space-y-1 text-xs leading-relaxed text-[#a3adbd]">{day.skips.map((r) => <li key={r.strat + r.code}>{r.name}{r.code}（{r.strat}）：{r.why}</li>)}</ul>
         </section>}
