@@ -2121,10 +2121,11 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
         return 0
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     cand = [u for u in ex.get("upcoming", []) if u["tomorrow"] and u["ok"]]
+    nohq_bk = [u for u in ex.get("upcoming", []) if u["tomorrow"] and u.get("hqMissing")]   # 總公司分點沒抓到、無法判斷
     cover = [a for a in ex.get("active", []) if a.get("exit") == nxt and not a.get("low")]
     soon = [u for u in ex.get("upcoming", []) if u["ok"] and not u["tomorrow"]][:8]
     dtx, dtno = exday_cands(ex)   # 除息日當沖空（試行，docs/research/dt_exday_v2.md）
-    if not cand and not cover and not dtx and not dtno and not force:
+    if not cand and not cover and not dtx and not dtno and not nohq_bk and not force:
         print("明天沒有除息候選、也沒有要回補的部位")
         if not dry:
             state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
@@ -2154,6 +2155,9 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
                    color="#D97706")
     else:
         m.line("明天沒有符合條件的除息股" + ("（或分數低於門檻）" if x_low else ""), color="#64748B")
+    if nohq_bk:
+        m.line(f"⚠️ {'、'.join(u['name'] for u in nohq_bk)}：殖利率、成交都符合，但總公司分點資料沒抓到（富邦分點網站連不上），"
+               "沒辦法判斷，先不列、不要當成符合", color="#D97706")
     if SS and (cand or x_low):
         _low_note(m, SS, "exdiv", x_low)
     if cand:   # 2026-12-25 加：金管會 2026-11-23 起禁止平盤以下融券、借券賣出（轉載資料，沒查到解除公告）
