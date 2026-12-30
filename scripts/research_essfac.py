@@ -104,5 +104,20 @@ def dump():
         print(p.name, p.stat().st_size // 1024, "KB")
 
 
+def dump_px():
+    """全部普通股日線（2011 起）壓成 4 個檔，給本機一次測很多因子用；價格 ×100 存整數"""
+    G = N.G
+    ci = lambda x: np.nan_to_num(np.round(np.asarray(x, float) * 100), nan=0).astype(np.int32)
+    OUT.mkdir(parents=True, exist_ok=True)
+    head = {"days": np.array(G["days"]), "codes": np.array(G["codes"])}
+    np.savez_compressed(OUT / "px_1.npz", **head, O=ci(G["O"]), K=np.asarray(G["K"], np.float32), BAD=np.asarray(G["BAD"], bool), tw=np.asarray(G["TW"], np.float64) if "TW" in G else np.zeros(1))
+    np.savez_compressed(OUT / "px_2.npz", H=ci(G["H"]), L=ci(G["L"]))
+    np.savez_compressed(OUT / "px_3.npz", C=ci(G["C"]), REF=ci(G["REF"]))
+    np.savez_compressed(OUT / "px_4.npz", V=np.nan_to_num(np.asarray(G["V"], float)).astype(np.int64))
+    print({k: getattr(v, "shape", type(v).__name__) for k, v in G.items()})
+    for i in range(1, 5):
+        print(i, (OUT / f"px_{i}.npz").stat().st_size // 1024, "KB")
+
+
 if __name__ == "__main__":
-    {"dump": dump}[sys.argv[1]]()
+    {"dump": dump, "dump_px": dump_px}[sys.argv[1]]()
