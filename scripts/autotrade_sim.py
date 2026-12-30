@@ -716,9 +716,9 @@ def exhaust_why(ex, code):
     if op * 100 >= X.GAP_MAX:
         return f"開盤 {op:+.1f}%，開高 3% 以上不做"
     if (hi - op) * 100 < X.RISE:
-        return f"09:45 前最多只比開盤拉高 {hi - op:.1f}%，要 2% 以上"
+        return f"09:45 前最多只比開盤拉高 {hi - op:.2f}%，要 2% 以上"
     if hi * 100 < X.LO:
-        return f"09:45 前最高只到 {hi:+.1f}%，要 +3% 以上"
+        return f"09:45 前最高只到 {hi:+.2f}%，要 +3% 以上"
     if hi * 100 >= min(X.HI, pct(X._limit_up(pc)) * 100 - 10):
         return f"09:45 前最高 {hi:+.1f}%，到 +9% 或接近漲停的不做"
     if any(i - 1 in B and B[i][3] < B[i - 1][2] for i in B if i > top):

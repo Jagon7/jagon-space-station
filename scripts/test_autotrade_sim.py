@@ -245,7 +245,7 @@ class T(unittest.TestCase):
 
     def test_exhaust_why(self):
         import exhaust_live as X
-        for px, w in (([103.5], "開高 3%"), ([100, 101], "只比開盤拉高 1.0%"), ([99, 102], "最高只到 +2.0%"), ([100, 104, 109.5, 108], "+9%"), ([100, 104, 105, 105], "沒有 5 分 K 收盤跌破"), ([], "沒有成交")):
+        for px, w in (([103.5], "開高 3%"), ([100, 101], "只比開盤拉高 1.00%"), ([99, 102], "最高只到 +2.00%"), ([100, 104, 109.5, 108], "+9%"), ([100, 104, 105, 105], "沒有 5 分 K 收盤跌破"), ([], "沒有成交")):
             ex = X.Exhaust({"1": {"name": "測", "close": 100.}}, log=lambda *a: None)
             ex.bars["1"] = {i: [p, p, p, p] for i, p in enumerate(px)}
             self.assertIsNone(ex._eval("1", 8))
