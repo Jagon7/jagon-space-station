@@ -15,15 +15,20 @@
 下單：
   進場 限價賣在買一（現股先賣），20 秒沒成交就刪單改價，最多 3 次；停損 昨收 +7.5% → 限價買在漲停價（等於市價，鎖漲停就排隊）
   13:20 起全部回補（實測 13:20 補夏普 2.49、收盤補 2.37），留 10 分鐘處理沒補到的
+收盤前一定出清（2026-12-30 使用者規定；鎖漲停沒人賣時做不到，只能排隊和通知）：
+  回補掛漲停價，一直排到 13:30 收盤集合競價；被退單每 5 秒重送；13:25、13:29 還有沒補的發 Telegram；收盤後再核對部位是不是 0
+  程式當掉、卡住 4 分鐘、3 分鐘對不到帳 → workflow 立刻重新啟動，從永豐回報認回部位
+  另一個工作 autotrade-guard.yml（guard）：主程式不在了就接手停損和回補；主程式還在也從 13:21:30 起核對，沒人處理滿 1 分鐘才補，避免兩邊重複
 部位完全由券商回報推算（委託的自訂欄位＝策略字母＋代號＋E 進場／X 回補）→ 程式重開不會重複送單；送單結果不明時先對帳、不盲目重送
 紀錄：data/strategy/autotrade_sim.json（只有價格、報酬、滑價檔數，不寫張數和金額）；委託、成交、退單、停損、異常、收盤總結發 Telegram，即時部位送到網頁 /autotrade（autotrade_feed.py）
-用法：python scripts/autotrade_sim.py run｜daily（收盤後的明細和進出場圖，見 autotrade_daily.py）｜check（只驗證登入和設定，不下單）｜watch（flow-live 08:40 啟動時檢查今天的 run 有沒有在跑，沒有就發 Telegram）
+用法：python scripts/autotrade_sim.py run｜guard（備援，只回補、不進場）｜daily（收盤後的明細和進出場圖，見 autotrade_daily.py）｜check（只驗證登入和設定，不下單）｜watch（flow-live 08:40 啟動時檢查今天的 run 有沒有在跑，沒有就發 Telegram）
 """
 from __future__ import annotations
 
 import json
 import os
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -55,12 +60,41 @@ REPRICE_SEC, MAX_TRY = 20, 3
 IDLE_SYNC_SEC = 30       # 沒有在途委託時隔幾秒才對帳一次（部位只會因為自己的委託改變）；有在途的每輪都對
 METER_MIN = 15           # 隔幾分鐘記一次行情流量
 HELD_QUOTE_SEC = 30      # 已進場的主要用逐筆盯（不算流量），快照只當備援，隔幾秒才抓一次
-EXIT_AT, END_AT = (13, 20), (13, 31)
+EXIT_AT, END_AT = (13, 20), (13, 34)      # 13:30 收盤；個股延後收盤最晚 13:33
+WARN_AT = ((13, 25), (13, 29))   # 還沒補完就通知
+GUARD_AT = (13, 21, 30)  # 備援：主程式還在跑也從這時起核對
+PATIENCE = 60            # 備援：主程式還在時，沒人處理滿幾秒才由備援補
+HANG_SEC, LOST_SEC = 240, 180    # 主迴圈卡住、對不到帳多久就重新啟動
 ACTIVE = {"PendingSubmit", "PreSubmitted", "Submitted", "PartFilled"}
 
 
 def log(*a):
     print(datetime.now(TPE).strftime("%H:%M:%S"), *a, flush=True)
+
+
+def stop_config(why):
+    """設定有錯：重試也沒用 → 結束碼 2，workflow 不再重新啟動"""
+    log(why)
+    raise SystemExit(2)
+
+
+BEAT = [0.]
+
+
+def beat():
+    BEAT[0] = time.monotonic()
+
+
+def watchdog():
+    """主迴圈卡住（永豐套件沒回應）就結束程式，讓 workflow 重新啟動"""
+    beat()
+
+    def loop():
+        while time.monotonic() - BEAT[0] < HANG_SEC:
+            time.sleep(5)
+        log(f"主迴圈 {HANG_SEC} 秒沒有動，結束後重新啟動")
+        os._exit(3)
+    threading.Thread(target=loop, daemon=True).start()
 
 
 class Unknown(Exception):
@@ -75,9 +109,9 @@ class SimBroker:
     def __init__(self):
         key, sec = os.environ.get("SHIOAJI_SIM_API_KEY", ""), os.environ.get("SHIOAJI_SIM_SECRET_KEY", "")
         if not key or not sec:
-            raise SystemExit("沒有設定模擬金鑰 SHIOAJI_SIM_API_KEY／SHIOAJI_SIM_SECRET_KEY")
+            stop_config("沒有設定模擬金鑰 SHIOAJI_SIM_API_KEY／SHIOAJI_SIM_SECRET_KEY")
         if key == os.environ.get("SHIOAJI_API_KEY"):
-            raise SystemExit("模擬金鑰和看行情的正式金鑰相同，拒絕執行")
+            stop_config("模擬金鑰和看行情的正式金鑰相同，拒絕執行")
         import shioaji as sj
         self.sj = sj
         self.api = sj.Shioaji(simulation=True)   # 只准 True
@@ -105,6 +139,20 @@ class SimBroker:
             return None
         dt = c.day_trade
         return str(getattr(dt, "value", dt)) == "Yes", float(c.reference), float(c.limit_up), float(c.limit_down)
+
+    def name(self, code):
+        try:
+            return str(self.api.Contracts.Stocks[code].name)
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def holdings(self):
+        """永豐庫存裡還有張數的代號；查不到 → None"""
+        try:
+            return sorted({str(x.code) for x in self.api.list_positions(self.api.stock_account) if x.quantity})
+        except Exception as e:  # noqa: BLE001
+            log(f"庫存查不到 {type(e).__name__}")
+            return None
 
     def quotes(self, codes):
         """{code: {last, open, high, bid, ask}}"""
@@ -210,6 +258,8 @@ class Engine:
         self.q_at: dict[str, datetime] = {}      # 代號 → 最後一次去抓快照
         self.q_ok: dict[str, datetime] = {}      # 代號 → 最後一次拿到快照
         self.watched: set = set()                # 已訂閱逐筆的代號
+        self.patience = 0                        # 備援用：沒人處理滿幾秒才補（0＝馬上）
+        self.warn_at = WARN_AT
 
     # ---------------- 由委託回報推算
     def legs(self, key, side):
@@ -310,12 +360,17 @@ class Engine:
             key = tag[:-1]
             if len(tag) > 2 and tag[0] in BY_LETTER and tag[-1] in "EX" and key not in self.pos:
                 i = self.b.info(key[1:])
-                self.pos[key] = {"name": "", "stop": i[1] * (1 + STOP) if i else None, "high0": 0, "try": MAX_TRY, "recovered": True}
+                self.pos[key] = {"name": self.b.name(key[1:]), "stop": i[1] * (1 + STOP) if i else None, "high0": 0, "try": MAX_TRY, "recovered": True}
         for key in self.pos:
             self._settle(now, key)
         if hm < EXIT_AT:
             new: dict[str, list] = {}
-            for strat, code, x in self.signals(now):
+            try:
+                sig = self.signals(now)
+            except Exception as e:  # noqa: BLE001  找訊號出錯不能擋到停損
+                self.once(("signals", type(e).__name__, now.hour), f"找進場訊號時出錯（{type(e).__name__}），停損和回補照常")
+                sig = []
+            for strat, code, x in sig:
                 key = STRATS[strat][0] + code
                 if key not in self.pos:
                     self.pos[key] = {"name": x.get("name", ""), "stop": x["stop"], "try": 0, "until": x.get("until"), "floor": x.get("floor", 0)}
@@ -342,7 +397,25 @@ class Engine:
         self._quote_alert(now, [k for k in live if k[1:] in ask], q)
         order = list(STRATS)
         for key in sorted(self.pos, key=lambda k: order.index(BY_LETTER[k[0]])):
-            self._one(now, hm, key, q.get(key[1:]))
+            try:
+                self._one(now, hm, key, q.get(key[1:]))
+            except Exception as e:  # noqa: BLE001  一檔出錯不能擋到別檔的停損和回補
+                self.once((key, "one", type(e).__name__, now.hour), f"{self.pos[key]['name']}{key[1:]} 處理時出錯（{type(e).__name__}），其他檔照常；請看這一檔的部位")
+        for t in self.warn_at:
+            if t <= hm < (13, 30) and (left := self.left()[0]):
+                self.once(("warn", t), f"{t[0]}:{t[1]} 還沒平倉：{'、'.join(left)}。回補單掛漲停價排隊，13:30 收盤集合競價還會撮合一次")
+
+    def left(self):
+        """(還沒補回的, 補過頭的) 名稱代號"""
+        f = lambda sign: sorted(f"{p['name']}{k[1:]}" for k, p in self.pos.items() if (self.qty(k)[0] - self.qty(k)[1]) * sign > 0)  # noqa: E731
+        return f(1), f(-1)
+
+    def _mine(self, now, key):
+        """備援：同一檔的缺口和回補委託滿 patience 秒都沒變（主程式沒在處理）才輪到我"""
+        p, state = self.pos[key], (len(self.legs(key, "X")), self.qty(key))
+        if p.get("gap") != state:
+            p.update(gap=state, gap_at=now)
+        return (now - p["gap_at"]).total_seconds() >= self.patience
 
     def _in_market(self, key):
         s, c, e, _ = self.qty(key)
@@ -350,7 +423,7 @@ class Engine:
 
     def _sync_due(self, now):
         busy = any(x["status"] in ACTIVE for x in self.o) or any(p.get("wait") or p.get("unknown") for p in self.pos.values())
-        return busy or self.synced is None or (now - self.synced).total_seconds() >= IDLE_SYNC_SEC
+        return busy or self.patience or (now.hour, now.minute) >= EXIT_AT or self.synced is None or (now - self.synced).total_seconds() >= IDLE_SYNC_SEC
 
     def _drop_ticks(self, held):
         """平倉的、力竭看完訊號又沒進場的 → 退訂逐筆省流量；退訂失敗就留著，下一輪再試"""
@@ -408,6 +481,8 @@ class Engine:
             if e_live:
                 self._cancel(key, "E")
             need = short - cov - x_live
+            if need > 0 and not self._mine(now, key):
+                return
             if need > 0 and not (p.get("sent_X") and (now - p["sent_X"]).total_seconds() < 5):   # 被退單時最快 5 秒重送一次
                 self._send(now, key, "X", self.b.info(code)[2], need)
             elif x_live and p.get("sent_X") and (now - p["sent_X"]).total_seconds() > 60:
@@ -596,9 +671,9 @@ def caps():
     try:
         n, d = float(os.environ["AUTOTRADE_NAME_CAP"]), float(os.environ["AUTOTRADE_DAY_CAP"])
     except (KeyError, ValueError):
-        raise SystemExit("沒有設定金額上限 AUTOTRADE_NAME_CAP／AUTOTRADE_DAY_CAP，不執行") from None
+        stop_config("沒有設定金額上限 AUTOTRADE_NAME_CAP／AUTOTRADE_DAY_CAP，不執行")
     if not 0 < n <= d:
-        raise SystemExit("金額上限不合理：要 0 < 單檔上限 ≤ 每日總額")
+        stop_config("金額上限不合理：要 0 < 單檔上限 ≤ 每日總額")
     return (5 * n, 30 * n) if d == 20 * n else (n, d)
 
 
@@ -627,7 +702,6 @@ def summary(rep):
     if done:
         sl = [r["slipTicks"] for r in done if "slipTicks" in r]
         out.append(f"平均每檔 {sum(r['ret'] for r in done) / len(done):+.2f}%（扣成本），進場滑價平均 " + (f"{sum(sl) / len(sl):.2f} 檔" if sl else "不知道"))
-    out += [f"⚠ {r['name']}{r['code']} 還有空單沒補回" for r in rep["rows"] if r.get("uncovered")]
     return "\n".join(out + ["明細和進出場圖幾分鐘後另外發；這是永豐模擬環境，不是真的成交"])
 
 
@@ -637,13 +711,87 @@ def running(runs, today):
     return any(r["status"] == "in_progress" and t(r).strftime("%Y-%m-%d") == today and t(r).hour >= 8 for r in runs)
 
 
-def watch(today):
+def closing(b, eng):
+    """收盤核對：(有沒有問題, 說明)。以永豐的委託成交為準，再對一次永豐庫存"""
+    try:
+        eng.o = b.orders()
+    except Exception as e:  # noqa: BLE001
+        return True, f"⚠️ 收盤核對失敗（{type(e).__name__}），部位是不是 0 不知道，請登入永豐模擬帳號看"
+    left, over = eng.left()
+    hold = b.holdings()
+    out = []
+    if left:
+        out.append(f"🚨 收盤後還有空單沒補回：{'、'.join(left)}。正式環境遇到這種情況要在當天借券")
+    if over:
+        out.append(f"🚨 補過頭、變成多單：{'、'.join(over)}")
+    if hold and not left and not over:
+        out.append(f"⚠️ 委託算起來是 0，但永豐庫存還有：{'、'.join(hold)}")
+    return bool(out), "\n".join(out) or "✅ 收盤核對：部位 0" + ("（永豐庫存查不到，只用委託成交算）" if hold is None else "")
+
+
+def alive(today):
+    """主程式的工作還在不在跑；查不到 → None"""
+    try:
+        return running(runs(), today)
+    except Exception as e:  # noqa: BLE001
+        log(f"查不到主程式狀態 {type(e).__name__}")
+        return None
+
+
+def guard(today, clock=lambda: datetime.now(TPE), sleep=time.sleep, broker=SimBroker, is_alive=alive, say=None):
+    """備援（autotrade-guard.yml，另一台機器）：不進場，只負責停損和回補"""
+    said = set()
+
+    def tell_(text, key=None):
+        if key not in said:
+            said.add(key or text)
+            log("⚠", text)
+            (say or telegram)("［備援］" + text)
+    b = eng = polled = None
+    dead, took = 0, False
+    while ((now := clock()).hour, now.minute) < END_AT:
+        beat()
+        if polled is None or (now - polled).total_seconds() >= 60:
+            polled, a = now, is_alive(today)
+            dead = dead + 1 if a is False else 0
+        gone = dead >= 2      # 連兩次（約 1 分鐘）都不在才算
+        if (now.hour, now.minute) >= (9, 0) and (gone or (now.hour, now.minute, now.second) >= GUARD_AT):
+            if gone and not took:
+                took = True
+                tell_("主程式沒在跑，由備援接手：不再進場，已進場的照停損和 13:20 回補", "took")
+            try:
+                if b is None:
+                    b = broker()
+                    eng = Engine(b, 0, 0, lambda now: [], tell_, halt=True)
+                    eng.warn_at, t0 = WARN_AT if gone else WARN_AT[1:], now
+                eng.patience = 0 if gone else PATIENCE
+                eng.step(now)
+                if (now - (eng.synced or t0)).total_seconds() > LOST_SEC:
+                    b = None      # 連線斷了：重新登入
+            except (Exception, SystemExit) as e:  # noqa: BLE001
+                tell_(f"出錯（{type(e).__name__}），持續重試", ("err", type(e).__name__, now.hour))
+                sleep(15)
+        sleep(3 if b else 15)
+    if eng is None or b is None:
+        tell_("收盤前登入不了永豐，部位是不是 0 不知道，請登入模擬帳號看")
+        return
+    bad, text = closing(b, eng)
+    log("備援收盤核對：", text)
+    if bad or took:
+        tell_(text)
+
+
+def runs():
     import requests
     h = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
+    r = requests.get(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/autotrade-sim.yml/runs?per_page=10", headers=h, timeout=20)
+    r.raise_for_status()
+    return r.json()["workflow_runs"]
+
+
+def watch(today):
     try:
-        r = requests.get(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/autotrade-sim.yml/runs?per_page=10", headers=h, timeout=20)
-        r.raise_for_status()
-        ok, why = running(r.json()["workflow_runs"], today), "還沒啟動"
+        ok, why = running(runs(), today), "還沒啟動"
     except Exception as e:  # noqa: BLE001
         ok, why = False, f"查不到有沒有啟動（{type(e).__name__}）"
     log("模擬下單", "正在跑" if ok else why)
@@ -740,8 +888,8 @@ def tell(feed, now, eng):
 
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd not in ("run", "check", "watch", "daily", "quota"):
-        raise SystemExit("用法：autotrade_sim.py run｜check｜watch｜daily")
+    if cmd not in ("run", "guard", "check", "watch", "daily", "quota"):
+        raise SystemExit("用法：autotrade_sim.py run｜guard｜check｜watch｜daily")
     now = datetime.now(TPE)
     today = now.strftime("%Y-%m-%d")
     hol = json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", [])
@@ -751,8 +899,16 @@ def main():
     if cmd == "watch":
         watch(today)
         return
-    if cmd == "run" and (now.hour, now.minute) >= EXIT_AT:   # GitHub 備援排程常晚到下午才跑，不能蓋掉當天紀錄
-        log("13:20 以後才啟動，不跑")
+    if cmd == "guard":
+        if (now.hour, now.minute) >= END_AT:      # 排在後面的備援，收盤後才輪到
+            log("已經收盤，備援結束")
+            return
+        watchdog()
+        guard(today)
+        return
+    again = int(os.environ.get("AUTOTRADE_TRY") or 1) > 1      # workflow 在程式中斷後重新啟動
+    if cmd == "run" and (now.hour, now.minute) >= (END_AT if again else EXIT_AT):   # GitHub 備援排程常晚到下午才跑，不能蓋掉當天紀錄
+        log("太晚啟動，不跑")
         return
     if cmd == "daily":
         daily(today)
@@ -760,6 +916,10 @@ def main():
     if cmd == "check":
         log("即時部位網頁：", autotrade_feed.check(os.environ.get("SITE_URL", ""), os.environ.get("AUTOTRADE_PAGE_KEY", "")))
     n, d = caps()
+    if cmd == "run":
+        watchdog()
+        if again:
+            telegram("⚠️ 程式中斷後重新啟動，從永豐的委託回報認回部位，繼續停損和回補")
     b = SimBroker()
     log("模擬環境登入成功、商品檔已載入")
     mb = b.left_mb()
@@ -771,28 +931,38 @@ def main():
     if cmd == "check":
         log("委託回報可讀，今天模擬委託", len(b.orders()), "筆；沒有送單")
         b.ticks(["2330"])
+        eng = Engine(b, 0, 0, lambda now: [], halt=True)      # 新登入的連線能不能從永豐回報認回部位（備援靠這個）
+        bad, text = closing(b, eng)
+        tags = {x["tag"][:-1] for x in eng.o if len(x["tag"]) > 2 and x["tag"][0] in BY_LETTER}
+        eng.pos = {k: {"name": b.name(k[1:])} for k in tags}
+        log("從委託回報認回", len(tags), "筆部位，還沒補回", len(eng.left()[0]), "、補過頭", len(eng.left()[1]), "；", "庫存有剩" if bad else text)
+        h = b.holdings()
+        log("永豐庫存", "查不到" if h is None else f"{len(h)} 檔")
         log("逐筆訂閱、快照可用：2330 可先賣後買", b.info("2330")[0], "快照", len(b.quotes(["2330"])), "檔")
         return
     if mb is not None and mb < 100:
         telegram(f"行情流量只剩 {mb:.0f} MB，盤中快照可能會斷")
     feed = autotrade_feed.from_env({k: STRATS[v][1] for k, v in BY_LETTER.items()}, COST, log).start()   # 通知在背景送，不擋停損
-    eng = Engine(b, n, d, make_signals(today, b, feed.say), feed.say, halt=os.environ.get("AUTOTRADE_HALT", "") == "1", turnover=turnover(today))
-    metered = None
-    while (now := datetime.now(TPE)).hour * 60 + now.minute < END_AT[0] * 60 + END_AT[1]:
+    eng = Engine(b, n, d, (lambda now: []) if (now.hour, now.minute) > STRATS["exhaust"][3] else make_signals(today, b, feed.say), feed.say, halt=os.environ.get("AUTOTRADE_HALT", "") == "1", turnover=turnover(today))
+    metered = t0 = None
+    while ((now := datetime.now(TPE)).hour, now.minute) < END_AT:
+        beat()
         if (now.hour, now.minute) >= (8, 50):
             try:
                 eng.step(now)
             except Exception as e:  # noqa: BLE001  一輪出錯不能讓停損停掉
                 eng.once(("step", type(e).__name__, now.hour), f"程式這一輪出錯（{type(e).__name__}），下一輪繼續")
+            t0 = t0 or now
+            if (now - (eng.synced or t0)).total_seconds() > LOST_SEC:
+                log(f"{LOST_SEC} 秒對不到帳，結束後重新登入")
+                raise SystemExit(4)
         tell(feed, now, eng)
         if metered is None or (now - metered).total_seconds() >= METER_MIN * 60:
             metered = now
             meter(b)
         time.sleep(1 if (9, 0) <= (now.hour, now.minute) <= (9, 7) else 3)   # 09:01、09:05 進場晚了明顯變差
-    try:
-        eng.o = b.orders()
-    except Exception as e:  # noqa: BLE001
-        log(f"收盤對帳失敗 {type(e).__name__}，用最後一次回報")
+    beat()
+    bad, flat = closing(b, eng)
     tell(feed, datetime.now(TPE), eng)
     meter(b)
     rep = eng.report(today)
@@ -802,8 +972,9 @@ def main():
         doc = {"note": "永豐模擬環境的當沖自動下單紀錄，不是真的成交；ret＝扣成本 %；slipTicks＝進場比訊號當下成交價差幾檔（正的＝比較差）；張數與金額不公開", "days": []}
     doc["days"] = [x for x in doc["days"] if x["date"] != today] + [rep]
     OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding="utf-8")
+    beat()
     feed.flush()
-    feed.say(summary(rep))
+    feed.say(flat + "\n" + summary(rep))
     feed.close()
     log("完成", len(rep["rows"]), "檔")
     if os.environ.get("GITHUB_OUTPUT"):      # 有真的跑完一天才接著做每日結果
@@ -812,6 +983,17 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    code = 0
+    try:
+        main()
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 1 if e.code else 0
+        if isinstance(e.code, str):
+            log(e.code)
+    except BaseException:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        code = 1
     sys.stdout.flush()
-    os._exit(0)   # 不等 shioaji 背景連線關閉
+    sys.stderr.flush()
+    os._exit(code)   # 不等 shioaji 背景連線關閉（出錯時也是，才能馬上重新啟動）

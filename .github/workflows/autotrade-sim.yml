@@ -69,7 +69,15 @@ jobs:
         # 永豐登入訊息會印出身分證字號格式的識別碼，公開的 log 一律遮掉
         run: |
           set -o pipefail
-          TZ=Asia/Taipei python3 -u scripts/autotrade_sim.py ${{ inputs.quota && 'quota' || inputs.check && 'check' || 'run' }} 2>&1 | sed -u -E "s/[A-Z][12][0-9]{8}/[已遮蔽]/g; s/('account_id': ')[^']*/\1[已遮蔽]/g; s/('quantity': )[0-9]+/\1[已遮蔽]/g"
+          MODE=${{ inputs.quota && 'quota' || inputs.check && 'check' || 'run' }}
+          for i in $(seq 1 60); do      # 程式當掉、卡住、對不到帳就重新啟動，從永豐回報認回部位；結束碼 2＝設定有錯，不重試
+            rc=0
+            AUTOTRADE_TRY=$i TZ=Asia/Taipei python3 -u scripts/autotrade_sim.py $MODE 2>&1 | sed -u -E "s/[A-Z][12][0-9]{8}/[已遮蔽]/g; s/('account_id': ')[^']*/\1[已遮蔽]/g; s/('quantity': )[0-9]+/\1[已遮蔽]/g" || rc=$?
+            if [ $rc = 0 ]; then exit 0; fi
+            if [ $MODE != run ] || [ $rc = 2 ] || [ "$(TZ=Asia/Taipei date +%H%M)" -ge 1333 ]; then exit $rc; fi
+            echo "程式中斷（$rc），10 秒後重新啟動"; sleep 10
+          done
+          exit 1
         env:
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
           AUTOTRADE_PAGE_KEY: ${{ secrets.AUTOTRADE_PAGE_KEY }}   # /autotrade 的密碼；沒設定就只發 Telegram
