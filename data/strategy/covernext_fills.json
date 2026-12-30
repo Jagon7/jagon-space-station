@@ -1,0 +1,67 @@
+{
+"date": "2026-12-30",
+"rows": {
+"2454": {
+"backfill": true,
+"open": 3655.0,
+"openAt": "09:02:01",
+"kind": "std",
+"futIn": 3655.0,
+"futInAt": "09:02:04",
+"contract": "DVFA7",
+"futOpen": {
+"std": {
+"code": "DVFA7",
+"last": 3655.0,
+"bid": 3655.0,
+"ask": 3665.0
+}
+},
+"futOut": 3730.0,
+"futOutAt": "13:29:57",
+"closeAt": "13:30:10"
+},
+"4919": {
+"backfill": true,
+"open": 120.0,
+"openAt": "09:00:09",
+"kind": "std",
+"futIn": 117.0,
+"futInAt": "09:00:10",
+"contract": "REFA7",
+"futOpen": {
+"std": {
+"code": "REFA7",
+"last": 118.0,
+"bid": 117.0,
+"ask": 118.0
+}
+},
+"futOut": 116.0,
+"futOutAt": "13:29:55",
+"closeAt": "13:30:10"
+},
+"5483": {
+"backfill": true,
+"open": 163.5,
+"openAt": "09:00:04",
+"kind": "std",
+"futIn": 162.5,
+"futInAt": "09:00:08",
+"contract": "NOFA7",
+"futOpen": {
+"std": {
+"code": "NOFA7",
+"last": 163.5,
+"bid": 162.5,
+"ask": 163.5
+}
+},
+"stopAt": "09:11:35",
+"futStop": 169.5,
+"futOut": 163.5,
+"futOutAt": "13:30:05",
+"closeAt": "13:30:10"
+}
+}
+}
