@@ -75,6 +75,7 @@ jobs:
           git commit -m "strategy: group rebound paper tracking"
           for i in 1 2 3 4 5; do
             git push && exit 0
+            sleep $((i * 5))   # main 很忙時等一下再重試（12/25 台指期訊號連 5 次推不上去）
             git pull --rebase --autostash -X theirs origin main || { git rebase --abort || true; git pull --no-rebase --autostash -X ours origin main || true; }
           done
           exit 1
