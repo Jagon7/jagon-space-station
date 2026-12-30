@@ -34,8 +34,19 @@ SLICE_MIN = 15
 LIVE_DIR = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "flow-live"
 
 
+BOOT_FAILS: list[str] = []   # 啟動時「沒啟動」的模組（12/30 融券回補放空缺 numpy 沒啟動，只留一行 log）
+BOOT_FAIL_FILE = Path("/tmp/flow_boot_fail.txt")   # workflow 最後一步讀它，有內容就把工作標成失敗
+
+
 def log(*a):
-    print(f"[{datetime.now(TPE):%H:%M:%S}]", *a, flush=True)
+    msg = " ".join(str(x) for x in a)
+    print(f"[{datetime.now(TPE):%H:%M:%S}]", msg, flush=True)
+    if "沒啟動" in msg and not msg.startswith("快照計數"):   # 快照計數只是記錄用
+        BOOT_FAILS.append(msg)
+        try:
+            BOOT_FAIL_FILE.write_text("\n".join(BOOT_FAILS), encoding="utf-8")
+        except OSError:
+            pass
 
 
 def universe(extra=()):
@@ -573,6 +584,17 @@ def main():
         except Exception as e:  # noqa: BLE001
             log(f"{c} 訂閱失敗：{e}")
     log(f"已訂閱 {ok} 檔")
+    other = [x for x in BOOT_FAILS if not x.startswith("融券最後回補日")]   # 融券那個自己會推
+    if other and send:
+        try:
+            from line_flex import Msg
+            m = Msg("🛠 盤中監控有程式沒啟動", f"{today:%m/%d} 開盤前", accent="#DC2626")
+            for x in other:
+                m.line(x[:200])
+            m.line("這些今天盤中不會推播；營運會修。其他照常")
+            send(m)
+        except Exception as e:  # noqa: BLE001
+            print(f"沒啟動的通知推播失敗：{e}", flush=True)
 
     end = datetime.now(TPE).replace(hour=hh, minute=mm, second=0, microsecond=0)
     open_t = datetime.now(TPE).replace(hour=9, minute=0, second=0, microsecond=0)

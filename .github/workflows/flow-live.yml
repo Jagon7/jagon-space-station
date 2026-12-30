@@ -80,3 +80,11 @@ jobs:
             git pull --rebase --autostash -X theirs origin main || { git rebase --abort || true; git pull --no-rebase --autostash -X ours origin main || true; }
           done
           exit 1
+      - name: Fail the run if any intraday module did not start
+        if: always()
+        run: |
+          if [ -s /tmp/flow_boot_fail.txt ]; then
+            echo "::error::盤中監控有程式沒啟動（開盤前已發 Telegram）："
+            cat /tmp/flow_boot_fail.txt
+            exit 1
+          fi

@@ -62,7 +62,7 @@ def fit():
     sys.path.insert(0, str(ROOT / "scripts"))
     import lightgbm as lgb
     import numpy as np
-    import research_size_rotation as r
+    import research_size_rotation as r   # check-imports: skip（fit／check 手動維護才用，排程跑的預設模式不會載入）
     days, agg, day, tsmc = r.build()
     rows = r.features(days, agg, tsmc)
     keys = list(rows[0]["f"]) + list(rows[0]["pre"])
@@ -215,7 +215,7 @@ def run():
 def check():
     """線上版（data/daily）和研究版（yahoo_adj）的因子在重疊日期比對"""
     sys.path.insert(0, str(ROOT / "scripts"))
-    import research_size_rotation as r
+    import research_size_rotation as r   # check-imports: skip（fit／check 手動維護才用，排程跑的預設模式不會載入）
     days, agg, day, tsmc = r.build()
     rows = {x["n"]: x for x in r.features(days, agg, tsmc)}
     model = json.loads(MODEL.read_text(encoding="utf-8"))

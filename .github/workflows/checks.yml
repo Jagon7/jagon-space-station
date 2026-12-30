@@ -34,3 +34,36 @@ jobs:
         run: python3 -c "import glob, yaml; [yaml.safe_load(open(p, encoding='utf-8')) for p in glob.glob('.github/workflows/*.yml')]"
       - name: Build data views (same as Daily Notify)
         run: TZ=Asia/Taipei python3 scripts/build_views.py
+
+  # 3. 各排程工作只裝自己 workflow 寫的套件；在同樣的安裝下實際載入它會用到的程式，缺套件就擋
+  #    （12/30「融券最後回補日隔天放空」盤中沒啟動：共用函式多 import numpy，flow-live 沒裝）
+  job-imports-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - id: m
+        run: echo "matrix=$(python3 scripts/check_job_imports.py --matrix)" >> "$GITHUB_OUTPUT"
+  job-imports:
+    needs: job-imports-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: imports (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.job-imports-plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install ${{ matrix.pip }}
+      - name: Load each job's modules with only its own packages
+        run: |
+          rc=0
+          for w in ${{ matrix.wfs }}; do TZ=Asia/Taipei python3 scripts/check_job_imports.py "$w" || rc=1; done
+          exit $rc
