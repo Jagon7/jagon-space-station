@@ -83,6 +83,7 @@ class SimBroker:
         self.api = sj.Shioaji(simulation=True)   # 只准 True
         self._feeds: dict[str, list] = {}
         self._tk: dict[str, tuple] = {}
+        self._mk: dict[str, float] = {}      # 部位 → 開始進場後的最高成交價
         self.api.login(api_key=key, secret_key=sec)
         self.api.set_order_callback(lambda *a: None)   # 登入後才能設；不設的話套件會把每筆委託（帳號、張數）印到公開的 log
         for _ in range(120):   # 等商品檔下載
@@ -154,12 +155,21 @@ class SimBroker:
         if not px or getattr(t, "simtrade", False) or getattr(t, "intraday_odd", False):
             return
         self._tk[t.code] = (px, max(px, self._tk.get(t.code, (0, 0))[1]))
+        for k in [k for k in self._mk if k[1:] == t.code]:
+            self._mk[k] = max(px, self._mk[k])
         for f in self._feeds.get(t.code, ()):
             f(t.code, t.datetime, px)
 
     def tick(self, code):
         """(逐筆現價, 訂閱後最高價)；還沒有成交 → None"""
         return self._tk.get(code)
+
+    def mark(self, key):
+        self._mk[key] = 0.
+
+    def high(self, key):
+        """開始進場後的最高成交價；沒標記過 → 訂閱後的最高"""
+        return self._mk.get(key, self._tk.get(key[1:], (0, 0))[1])
 
     def left_mb(self):
         """今天剩下的行情流量 MB；查不到 → None"""
@@ -388,7 +398,7 @@ class Engine:
         short, cov, e_live, x_live = self.qty(key)
         if short > cov and not p.get("exit") and p.get("stop"):
             tk, line = self.b.tick(code), p["stop"] - 1e-6
-            if (tk and tk[1] >= line) or (q and (q["last"] >= line or (q["high"] >= line and q["high"] > p.get("high0", 0)))):
+            if (tk and max(tk[0], self.b.high(key)) >= line) or (q and (q["last"] >= line or (q["high"] >= line and q["high"] > p.get("high0", 0)))):
                 p["exit"] = "停損"
         if hm >= EXIT_AT and short > cov and not p.get("exit"):
             p["exit"] = "13:20 回補"
@@ -427,7 +437,8 @@ class Engine:
         if not q or not q["bid"]:
             p["wait_why"] = "拿不到買價，不進場"
             return    # 還沒有買價，下一輪再看
-        if max(q["last"], q["high"], (self.b.tick(code) or (0, 0))[1]) >= p["stop"] - 1e-6:
+        seen = 0 if key[0] == "C" and not p["try"] else self.b.high(key) if key[0] == "C" else max(q["high"], (self.b.tick(code) or (0, 0))[1])
+        if max(q["last"], seen) >= p["stop"] - 1e-6:       # 早盤力竭照回測：訊號前拉高碰過停損價、現在跌回來的還是做，只看現價和進場後的最高
             p["skip"] = "進場前已碰停損價" if not short else "碰停損價，剩下的不追"
             return
         px = max(q["bid"], i[3])
@@ -448,6 +459,8 @@ class Engine:
             return
         if not p["try"]:
             p.update(ref=q["last"], high0=q["high"], bid0=q["bid"])
+            if key[0] == "C":
+                self.b.mark(key)
         p["try"] += 1
         self._send(now, key, "E", px, min(n, fit, day))
 
@@ -654,7 +667,10 @@ def daily(today):
                 log(f"{c} 1 分 K 失敗 {type(e).__name__}")
                 time.sleep(3)
         return []
-    d = Y.build(today, b.orders(), rep, {k: (v, STRATS[v][1]) for k, v in BY_LETTER.items()}, COST, getbars, b.info)
+    done = b.orders()
+    make = lambda: Y.build(today, done, rep, {k: (v, STRATS[v][1]) for k, v in BY_LETTER.items()}, COST, getbars, b.info)  # noqa: E731
+    d = make()
+    late = bool(d["charts"]) and not any(c["bars"] for c in d["charts"].values())     # 行情流量用完 → 等下午重置再補圖
     want = sum("skip" not in r for r in rep["rows"])
     log("每日結果", len(d["rows"]), "筆（紀錄", want, "筆），1 分 K", sum(bool(c["bars"]) for c in d["charts"].values()), "/", len(d["charts"]), "檔")
     if len(d["rows"]) != want:
@@ -668,13 +684,25 @@ def daily(today):
         return
     post = autotrade_feed.poster(os.environ.get("SITE_URL", ""), os.environ.get("AUTOTRADE_PAGE_KEY", ""), "?day=" + today)
     bad = []
+    if late:
+        log("1 分 K 全部拿不到（多半是行情流量用完），先發明細，等流量重置再補圖")
+        try:
+            post(d)
+        except Exception as e:  # noqa: BLE001
+            log(f"網頁先發明細失敗（{type(e).__name__}）")
+        telegram(Y.text(d) + "\n\n今天的行情流量用完了，進出場圖等下午重置後補發（最晚 14:50）")
+        while (now := datetime.now(TPE)).hour * 60 + now.minute < 14 * 60 + 50 and (b.left_mb() or 0) < 50:
+            time.sleep(120)
+        d = make()
+        log("補抓 1 分 K", sum(bool(c["bars"]) for c in d["charts"].values()), "/", len(d["charts"]), "檔")
     try:
         post(d)
         log("網頁每日結果已更新")
     except Exception as e:  # noqa: BLE001
         bad.append(f"網頁（{type(e).__name__}）")
     if os.environ.get("TELEGRAM_BOT_TOKEN"):
-        telegram(Y.text(d))
+        if not late:
+            telegram(Y.text(d))
         pics = [(f"{c}.png", next(r["name"] for r in d["rows"] if r["code"] == c) + c, Y.draw(d, c)) for c, x in d["charts"].items() if x["bars"]]
         if not Y.album(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"], pics, log):
             bad.append("Telegram 圖")
