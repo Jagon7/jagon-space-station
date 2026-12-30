@@ -245,37 +245,41 @@ def publish(doc, push: bool):
 
 
 class SnapMeter:
-    """永豐行情流量：記各程式打了幾次快照、幾檔，每 15 分鐘寫進 log（流量每天下午約 14 點重置，上限約 524 MB，盤中曾用爆）"""
+    """永豐行情流量：記本程式各檔案叫了幾次快照／K 線／ticks、共幾檔，每 5 分鐘連同總用量寫進 log。
+    流量每天下午約 14 點重置，上限約 524 MB，盤中曾用爆；12/30 收盤後還找不到每 5 分鐘 21 MB 的來源，所以每 5 分鐘都記。
+    12/30 包 api.snapshots 失敗（實例屬性唯讀，AttributeError）→ 改包類別方法"""
 
     def __init__(self, api):
         self.api, self.n, self.last, self.left = api, {}, None, None
-        try:
-            raw = api.snapshots
+        cls = type(api)
+        for name in ("snapshots", "kbars", "ticks"):
+            try:
+                raw = getattr(cls, name)
 
-            def snapshots(contracts, *a, **kw):
-                f = sys._getframe(1).f_code.co_filename.rsplit("/", 1)[-1].removesuffix(".py")
-                c = self.n.setdefault(f, [0, 0])
-                c[0] += 1
-                c[1] += len(contracts)
-                return raw(contracts, *a, **kw)
+                def wrap(self_api, *a, _raw=raw, _name=name, **kw):
+                    f = sys._getframe(1).f_code.co_filename.rsplit("/", 1)[-1].removesuffix(".py")
+                    c = self.n.setdefault((_name, f), [0, 0])
+                    c[0] += 1
+                    arg = a[0] if a else kw.get("contracts", kw.get("contract"))
+                    c[1] += len(arg) if isinstance(arg, (list, tuple)) else 1
+                    return _raw(self_api, *a, **kw)
 
-            api.snapshots = snapshots
-        except Exception as e:  # noqa: BLE001  包不起來就只記總用量
-            log(f"快照計數沒啟動：{type(e).__name__}")
+                setattr(cls, name, wrap)
+            except Exception as e:  # noqa: BLE001  包不起來就只記總用量
+                print(f"[{datetime.now(TPE):%H:%M:%S}] 流量計數（{name}）包不起來：{type(e).__name__}", flush=True)
 
     def report(self, now, force=False):
-        gap = 5 if self.left is not None and self.left < 450 else 15   # 快用完時看密一點
-        if not force and self.last and (now - self.last).total_seconds() < gap * 60:
+        if not force and self.last and (now - self.last).total_seconds() < 5 * 60:
             return
         self.last = now
         try:
             u = self.api.usage()
             self.left = u.remaining_bytes / 1e6
-            mb = f"已用 {u.bytes / 1e6:.0f} MB，剩 {u.remaining_bytes / 1e6:.0f} MB"
+            mb = f"已用 {u.bytes / 1e6:.1f} MB，剩 {u.remaining_bytes / 1e6:.0f} MB，連線 {getattr(u, 'connections', '?')}"
         except Exception as e:  # noqa: BLE001
             mb = f"讀不到（{type(e).__name__}）"
-        per = "、".join(f"{k} {v[0]} 次 {v[1]} 檔" for k, v in sorted(self.n.items(), key=lambda t: -t[1][1]))
-        log(f"永豐流量：{mb}；本程式快照累計 {per or '0 次'}")
+        per = "、".join(f"{k[1]} {k[0]} {v[0]} 次 {v[1]} 檔" for k, v in sorted(self.n.items(), key=lambda t: -t[1][1]))
+        log(f"永豐流量：{mb}；本程式累計 {per or '0 次'}")
 
 
 # 省流量日（2026-12-30 coordinator 依推薦選定，只停 12/31 一天；使用者回來可改）：09:00 起只訂推播、停損、進場要用的股票，
