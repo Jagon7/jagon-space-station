@@ -12,39 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import build_etf_views  # noqa: E402
-import build_market  # noqa: E402
-import build_fund  # noqa: E402
-import build_chips  # noqa: E402
-import build_signals  # noqa: E402
-import build_intel  # noqa: E402
-import build_brief  # noqa: E402
-import build_fund_radar  # noqa: E402
-import build_weekly_review  # noqa: E402
-import build_strategy  # noqa: E402
-import build_turnover  # noqa: E402
-import build_risk  # noqa: E402
-import build_exdiv  # noqa: E402
-import build_85g  # noqa: E402
-import build_group_weak  # noqa: E402
-import build_exhaust  # noqa: E402
-import build_us_heat  # noqa: E402
-import build_theme_ignite  # noqa: E402
-import build_tx_daytrade  # noqa: E402
-import build_margin  # noqa: E402
-import build_margin_flow  # noqa: E402
-import build_active_dd  # noqa: E402
-import build_settlement  # noqa: E402
-import build_us_events  # noqa: E402
-import build_bottom  # noqa: E402
-import build_dual_momentum  # noqa: E402
-import build_daytrade_review  # noqa: E402
-import build_dt_extra  # noqa: E402
-import build_ohlc  # noqa: E402
-import build_broker_hist  # noqa: E402
-import build_scorecard  # noqa: E402
-import build_expo  # noqa: E402
-import build_home  # noqa: E402
+import build_guard as G  # noqa: E402
 
 
 _ADD_JIAN = r"\1 檔"   # f-string 內不能有反斜線（Python 3.11），放外面
@@ -504,44 +472,40 @@ def build_preopen_journal():
     print(f"開盤前實際結果：{len(doc.get('days') or [])} 天" + ("（還沒有 data/strategy/preopen_journal.json）" if doc.get("missing") else "") + " → public/data/preopen_journal.json")
 
 
+# 每一步的中文名稱（網站上方「這項資料更新失敗」提示用）
+LABELS = {"flow_validation": "資金流驗證", "build_etf_views": "ETF 持股", "ranking": "排行", "broker": "分點", "insider": "內部人申報／庫藏股",
+          "build_market": "大盤與個股行情", "build_fund": "基本面", "build_chips": "籌碼", "build_intel": "國際情報", "build_brief": "每日快報",
+          "build_fund_radar": "基金雷達", "build_strategy": "波段策略", "build_turnover": "週轉率／散戶擁擠", "build_risk": "風險", "build_signals": "訊號",
+          "build_exdiv": "除權息黑K", "build_85g": "85g 策略", "build_group_weak": "空族群弱勢", "build_exhaust": "早盤力竭", "build_us_heat": "美股熱度",
+          "build_theme_ignite": "族群點火", "build_tx_daytrade": "台指期當沖", "build_margin": "融資融券", "build_margin_flow": "資券流向",
+          "build_active_dd": "主動式 ETF 回撤", "build_settlement": "結算", "build_us_events": "美股事件", "build_daytrade_review": "當沖每日復盤",
+          "build_weekly_review": "每週復盤", "build_scorecard": "策略總表", "build_bottom": "抄底", "build_dt_extra": "當沖其他頁",
+          "build_ohlc": "個股日 K", "build_broker_hist": "分點歷史", "preopen_journal": "開盤前實際結果", "ideas_index": "每日研究索引",
+          "research_projects": "專題研究", "build_dual_momentum": "雙動能", "build_expo": "展會行事曆", "build_home": "首頁"}
+
+
 if __name__ == "__main__":
-    build_flow_validation()
-    build_etf_views.build()
-    build_ranking()
-    build_broker()
-    build_insider()
-    build_market.build(DATA_DIR, ROOT / "public" / "data")
-    build_fund.build(DATA_DIR, ROOT / "public" / "data")
-    build_chips.build(DATA_DIR, ROOT / "public" / "data")
-    build_intel.build(DATA_DIR, ROOT / "public" / "data")
-    build_brief.build(DATA_DIR, ROOT / "public" / "data")
-    build_fund_radar.build(DATA_DIR, ROOT / "public" / "data")
-    build_strategy.build(DATA_DIR, ROOT / "public" / "data")
-    build_turnover.build(DATA_DIR, ROOT / "public" / "data")
-    build_risk.build(DATA_DIR, ROOT / "public" / "data")
-    build_signals.build(ROOT / "public" / "data")
-    build_exdiv.build(DATA_DIR, ROOT / "public" / "data")
-    build_85g.build(DATA_DIR, ROOT / "public" / "data")
-    build_group_weak.build(DATA_DIR, ROOT / "public" / "data")
-    build_exhaust.build(DATA_DIR, ROOT / "public" / "data")
-    build_us_heat.build(DATA_DIR, ROOT / "public" / "data")
-    build_theme_ignite.build(DATA_DIR, ROOT / "public" / "data")
-    build_tx_daytrade.build(DATA_DIR, ROOT / "public" / "data")
-    build_margin.build(DATA_DIR, ROOT / "public" / "data")
-    build_margin_flow.build(DATA_DIR, ROOT / "public" / "data")
-    build_active_dd.build(DATA_DIR, ROOT / "public" / "data")
-    build_settlement.build(DATA_DIR, ROOT / "public" / "data")
-    build_us_events.build(DATA_DIR, ROOT / "public" / "data")
-    build_daytrade_review.build(DATA_DIR, ROOT / "public" / "data")
-    build_weekly_review.build(DATA_DIR, ROOT / "public" / "data")
-    build_scorecard.build(DATA_DIR, ROOT / "public" / "data")
-    build_bottom.build(DATA_DIR, ROOT / "public" / "data")
-    build_dt_extra.build(DATA_DIR, ROOT / "public" / "data")
-    build_ohlc.build(DATA_DIR, ROOT / "public" / "data")
-    build_broker_hist.build(DATA_DIR, ROOT / "public" / "data")
-    build_preopen_journal()
-    build_ideas_index()
-    build_research_projects()
-    build_dual_momentum.build(DATA_DIR, ROOT / "public" / "data")
-    build_expo.build(DATA_DIR, ROOT / "public" / "data")
-    build_home.build(DATA_DIR, ROOT / "public" / "data")
+    # 2026-12-30：每一步分開跑，一步出錯其他照常（build_guard.py）；錯誤寫進 public/data/build_status.json，有錯 exit 1
+    # （deploy-pages 設 BUILD_KEEP_GOING=1 先照常部署、部署完再標失敗＋發 Telegram）
+    OUT = ROOT / "public" / "data"
+    OUT.mkdir(parents=True, exist_ok=True)
+    G.run("flow_validation", build_flow_validation)
+    G.run("build_etf_views", lambda: G.mod("build_etf_views").build())
+    G.run("ranking", build_ranking)
+    G.run("broker", build_broker)
+    G.run("insider", build_insider)
+    for m in ["build_market", "build_fund", "build_chips", "build_intel", "build_brief", "build_fund_radar", "build_strategy", "build_turnover", "build_risk"]:
+        G.run(m, lambda m=m: G.mod(m).build(DATA_DIR, OUT))
+    G.run("build_signals", lambda: G.mod("build_signals").build(OUT))
+    for m in ["build_exdiv", "build_85g", "build_group_weak", "build_exhaust", "build_us_heat", "build_theme_ignite", "build_tx_daytrade", "build_margin",
+              "build_margin_flow", "build_active_dd", "build_settlement", "build_us_events", "build_daytrade_review", "build_weekly_review", "build_scorecard",
+              "build_bottom", "build_dt_extra", "build_ohlc", "build_broker_hist"]:
+        G.run(m, lambda m=m: G.mod(m).build(DATA_DIR, OUT))
+    G.run("preopen_journal", build_preopen_journal)
+    G.run("ideas_index", build_ideas_index)
+    G.run("research_projects", build_research_projects)
+    for m in ["build_dual_momentum", "build_expo", "build_home"]:
+        G.run(m, lambda m=m: G.mod(m).build(DATA_DIR, OUT))
+    import build_dt_extra as _dx  # noqa: E402 — 子步驟的中文名稱
+    G.write_status(OUT, {**LABELS, **{n: n for n, _ in getattr(_dx, "SUBSTEPS", [])}})
+    sys.exit(G.exit_code())
