@@ -243,6 +243,38 @@ class T(unittest.TestCase):
         self.assertIn("+12.2%", why[("luLock", "5556")])
         self.assertEqual(["進場分數" in m for m in self.msg], [True])     # 沒有分數資料 → 照原名單做、講一次
 
+    def test_limitup_list_arrives_late(self):
+        """08:15 啟動時沒有漲停名單、08:30 才存進 main → 08:50 起重讀；一直沒有就 09:00 講一次"""
+        import tempfile
+        from types import SimpleNamespace as N
+        import limitup_live as U
+        d, day = Path(tempfile.mkdtemp()), "2026-12-28"
+        (d / "data" / "strategy").mkdir(parents=True)
+        ts = int(datetime(2026, 12, 28, 9, 0, 30, tzinfo=timezone.utc).timestamp() * 1e9)
+        snap = lambda cs: [N(code=c.code, open=103., close=103., high=103., buy_price=103., sell_price=103., ts=ts, total_volume=5) for c in cs]  # noqa: E731
+        br = N(api=N(Contracts=N(Stocks={"5555": N(code="5555")}), snapshots=snap))
+        new = U.LimitupLive({"next": day, "params": {"gapMin": 2, "gapMax": 5}, "cand": [{"code": "5555", "name": "測", "close": 100., "stop": 107.5}]}, log=lambda *a: None)
+        root, data, rem = A.ROOT, A.DATA, A.remote_limitup
+        A.ROOT, A.DATA = d, d / "data"
+        t = lambda h, m, s=5: datetime(2026, 12, 28, h, m, s, tzinfo=A.TPE)  # noqa: E731
+        try:
+            for ready, want in ((True, 1), (False, 0)):
+                n, msg = [], []
+
+                def remote(today, **kw):
+                    n.append(1)
+                    return new if ready and len(n) > 2 else None
+                A.remote_limitup = remote
+                f = A.make_signals(day, br, msg.append, now=t(8, 15))
+                for m in range(48, 60):
+                    f(t(8, m)), f(t(8, m, 20))
+                f(t(9, 0, 5))
+                self.assertEqual(len([x for x in f(t(9, 0, 50)) if x[0] == "luLock"]), want)
+                self.assertEqual(len(n), 3 if ready else 9)
+                self.assertEqual(sum("漲停隔日黑K 名單" in m for m in msg), 1 - want)
+        finally:
+            A.ROOT, A.DATA, A.remote_limitup = root, data, rem
+
     def test_exhaust_why(self):
         import exhaust_live as X
         for px, w in (([103.5], "開高 3%"), ([100, 101], "只比開盤拉高 1.00%"), ([99, 102], "最高只到 +2.00%"), ([100, 104, 109.5, 108], "+9%"), ([100, 104, 105, 105], "沒有 5 分 K 收盤跌破"), ([], "沒有成交")):
