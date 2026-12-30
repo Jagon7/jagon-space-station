@@ -23,6 +23,9 @@ def get(name):
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     for n in sys.argv[1:]:
-        r = get(n)
-        (OUT / f"tr_{n}.json").write_text(json.dumps({"trades": r.trades, "rets": r.rets(), "capital": r.capital}, ensure_ascii=False, default=lambda x: x.item() if hasattr(x, "item") else str(x)), encoding="utf-8")
+        r, legs = get(n), None
+        if n in ("exdiv", "theme", "newHigh", "bottom"):   # 每筆的逐日損益路徑（算回撤、夏普用）
+            import research_live_sop as S
+            legs = [{k: v for k, v in x.items() if not callable(v)} for x in S._legs(n)[0]]
+        (OUT / f"tr_{n}.json").write_text(json.dumps({"trades": r.trades, "rets": r.rets(), "capital": r.capital, "legs": legs}, ensure_ascii=False, default=lambda x: x.item() if hasattr(x, "item") else str(x)), encoding="utf-8")
         print(n, len(r.trades), "筆")
