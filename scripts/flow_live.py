@@ -540,6 +540,13 @@ def main():
         covernext_intraday.start(api, today.isoformat(), send=send, log=log)
     except Exception as e:  # noqa: BLE001
         log(f"融券最後回補日隔天放空沒啟動：{e}")
+        if send:   # 2026-12-30 沒啟動卻只寫在 log，使用者沒收到任何通知
+            try:
+                from line_flex import Msg
+                send(Msg("⚠️ 融券最後回補日隔天放空：今天盤中程式沒啟動", f"{today:%m/%d}", accent="#DC2626")
+                     .line("09:00 定案和停損不會推，請看昨晚的名單；報價收盤後會補記"))
+            except Exception as e2:  # noqa: BLE001
+                log(f"沒啟動的通知也推播失敗：{e2}")
     try:   # 動能輪動改法驗證（docs/research/verify3.md，2026-12-28 起只記錄）：13:20 快照記觀察名單價格 → data/strategy/momo_px13.json
         import momo_px13
         momo_px13.start(api, today.isoformat(), log)
