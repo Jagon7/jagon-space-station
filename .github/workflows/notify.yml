@@ -44,7 +44,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          TZ=Asia/Taipei python3 scripts/build_views_safe.py 2>&1 | tee /tmp/views.log
+          TZ=Asia/Taipei python3 scripts/build_views.py 2>&1 | tee /tmp/views.log
       - name: Insider alert (≥1 億)
         continue-on-error: true
         run: TZ=Asia/Taipei python3 scripts/notify.py --insider-alert
