@@ -4,6 +4,7 @@ name: Day-trade Pair Paper
 # （使用者 2026-12-25 在當沖研究 thread 選「追蹤最好的 2 個」；規格 docs/research/dt50_live.md，程式 scripts/research_dt50_live.py）。
 # 2026-12-28 起記、不回填；缺的資料 5 個交易日內自動補。永豐只查 1 分 K 與歷史逐筆報價，暫存資料夾不進 repo。
 # 2026-12-30 起也記股性黑K「偏黑分數 vs 現行」並排（scripts/blackbody_score_paper.py，規格 docs/research/blackk3_live.md；使用者 2026-12-29 同意，只記錄）。
+# 2026-12-31 起也記「隔夜強日內弱、人氣王收紅、當沖比暴增合成一個 vs 分開做」並排（scripts/trio_paper.py，規格 docs/research/trio789_live.md；使用者 2026-12-30 同意，只記錄）。
 # 由 Cloudflare 排程平日 23:10 觸發（暫停先賣後買名單 dt-evening 22:20 更新之後、避開台指夜盤 21:45～22:55 的永豐連線）；
 # 當天收盤行情沒到齊就不記，下次再補。run 也會存明天的事前名單。
 on:
@@ -61,6 +62,7 @@ jobs:
           TZ=Asia/Taipei python3 -u scripts/dtentry_paper.py need /tmp/x/need.json || true
           TZ=Asia/Taipei python3 -u scripts/blackbody_score_paper.py need /tmp/x/need.json || true
           TZ=Asia/Taipei python3 -u scripts/dt_review_live.py need /tmp/x/need.json || true
+          TZ=Asia/Taipei python3 -u scripts/trio_paper.py need /tmp/x/need.json || true
       - name: Fetch 1-minute bars and 09:05 quotes (Shioaji quotes only, no orders)
         if: steps.gate.outputs.ok == '1'
         continue-on-error: true
@@ -72,6 +74,7 @@ jobs:
           if [ "$(python3 -c 'import json;print(len(json.load(open("/tmp/x/need.json"))))')" = "0" ]; then echo "沒有要抓的"; echo '{}' > /tmp/x/quotes.json; exit 0; fi
           JSS_DATA_DIR=/tmp/x python3 -u scripts/fetch_intraday_1m.py --minutes 20 --need /tmp/x/need.json 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
           TZ=Asia/Taipei python3 -u scripts/research_dt50_live.py quotes /tmp/x/need.json /tmp/x/quotes.json 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+          TZ=Asia/Taipei python3 -u scripts/trio_paper.py quotes /tmp/x/quotes0901.json 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
       - name: Paper tracking (also saves tomorrow's pre-open list)
         if: steps.gate.outputs.ok == '1'
         run: |
@@ -80,6 +83,8 @@ jobs:
           TZ=Asia/Taipei python3 -u scripts/dtentry_paper.py run /tmp/x/research/intraday_1m || echo "::warning::新舊版並排沒記到"
           TZ=Asia/Taipei python3 -u scripts/blackbody_score_paper.py run /tmp/x/research/intraday_1m /tmp/x/quotes.json || echo "::warning::股性黑K 偏黑分數並排沒記到"
           TZ=Asia/Taipei python3 -u scripts/dt_review_live.py run /tmp/x/research/intraday_1m || echo "::warning::每日復盤（現行六個策略）沒記到"
+          [ -e /tmp/x/quotes0901.json ] || echo '{}' > /tmp/x/quotes0901.json
+          TZ=Asia/Taipei python3 -u scripts/trio_paper.py run /tmp/x/research/intraday_1m /tmp/x/quotes0901.json || echo "::warning::三合一並排沒記到"
       - name: Push today's paper P&L (隔夜強日內弱／人氣王收紅／當沖比暴增，2026-12-27 上線)
         if: steps.gate.outputs.ok == '1'
         run: TZ=Asia/Taipei python3 -u scripts/dt50_live.py pnl ${{ inputs.dry_run && '--dry-run' || '--push' }}
@@ -95,6 +100,7 @@ jobs:
           [ -e data/strategy/dt50_paper.json ] && git add data/strategy/dt50_paper.json || true
           [ -e data/strategy/dtentry_paper.json ] && git add data/strategy/dtentry_paper.json || true
           [ -e data/strategy/blackbody_score_paper.json ] && git add data/strategy/blackbody_score_paper.json || true
+          [ -e data/strategy/trio_paper.json ] && git add data/strategy/trio_paper.json || true
           [ -e data/strategy/dt_review.json ] && git add data/strategy/dt_review.json || true
           [ -e data/notify/dt50-sent.json ] && git add data/notify/dt50-sent.json || true
           git diff --staged --quiet && exit 0

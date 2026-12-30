@@ -2499,6 +2499,6 @@
   "oosSharpe": 2.442,
   "script": "scripts/research_trio789.py",
   "doc": "docs/research/trio789.md",
-  "live": "未上線（候選，等使用者決定；現行三個策略不變）"
+  "live": "未上線（2026-12-31 起並排記錄 60 個交易日；現行三個策略不變）"
  }
 }
