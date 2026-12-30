@@ -784,23 +784,23 @@
       "topSectors": [
         {
           "name": "資訊服務",
-          "count": 19
+          "count": 4
         },
         {
           "name": "數位雲端",
-          "count": 7
-        },
-        {
-          "name": "通信網路",
-          "count": 6
+          "count": 4
         },
         {
           "name": "半導體",
-          "count": 2
+          "count": 1
         },
         {
           "name": "光電",
-          "count": 2
+          "count": 1
+        },
+        {
+          "name": "生技醫療",
+          "count": 1
         }
       ]
     }
