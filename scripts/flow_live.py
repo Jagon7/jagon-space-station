@@ -82,6 +82,8 @@ class Flow:
         self.nh = None   # 大型低當沖比新高（試行）盤中停損（nh_lowdt_live.StopWatch）
         self.v1x = None  # 當沖比暴增等力竭（dt50_intraday.V1XWatch）
         self.wap = None  # 疑似投信連續賣（wap_live.WapWatch）：每 5 分鐘主動買賣金額，11:30 推參考名單
+        self.sampled: set = set()   # 改成取樣的股票：用累計外盤／內盤張數×均價，不逐筆累加（SAMPLE）
+        self.fresh: set = set()     # 這一輪取樣有收到的
 
     def on_tick(self, _exchange, t):
         if getattr(t, "intraday_odd", False):
@@ -132,6 +134,14 @@ class Flow:
                 pass
         v = float(t.volume or 0)
         ask, bid = float(getattr(t, "trade_ask_vol_sum", 0) or 0), float(getattr(t, "trade_bid_vol_sum", 0) or 0)
+        if code in self.sampled:   # 取樣：整天累計張數 × 均價（第一筆就是累計，不扣）
+            if t.datetime.hour * 60 + t.datetime.minute >= 13 * 60 + 30:
+                return
+            with self.lock:
+                self.s[code] = {"out": 0.0, "in": 0.0, "a0": ask, "b0": bid, "avg": float(t.avg_price or t.close or 0),
+                                "close": float(t.close), "chg": float(t.pct_chg or 0), "amt": float(t.total_amount or 0), "ts": t.datetime.strftime("%H:%M:%S")}
+                self.fresh.add(code)
+            return
         with self.lock:
             st = self.s.get(code)
             if st is None:
@@ -299,6 +309,73 @@ def active_codes(w) -> set:
         st = getattr(w, "stopped", set())
         return {c for c in fired if c not in st}
     return set(w.codes())
+
+
+# 資金流向「每 5 分鐘短暫訂閱」（使用者 12/29：改成 5 分鐘更新一次；12/31 實測短暫訂閱第一筆就帶當天累計外盤＋內盤）
+#   on＝True：from 之後，只給資金流向用的股票（推播、停損、疑似投信股池以外）改成每 every 分鐘訂閱 secs 秒、拿到累計就退訂；
+#   推播和停損要盯的照舊連續訂閱。13:25 後不再取樣（13:30 收盤集合競價不算主動買賣）。開關要使用者決定才打開。
+SAMPLE = {"on": False, "from": (9, 16), "every": 5, "secs": 15, "last": (13, 25)}
+
+
+class Sampler(threading.Thread):
+    def __init__(self, api, sj, flow, shed, keep_fn, codes):
+        super().__init__(daemon=True)
+        self.api, self.sj, self.flow, self.shed, self.keep_fn, self.codes = api, sj, flow, shed, keep_fn, list(codes)
+        self.rounds, self.got = 0, []
+
+    def _sub(self, c, on: bool):
+        k = self.api.Contracts.Stocks[c]
+        (self.api.subscribe if on else self.api.unsubscribe)(k, quote_type=self.sj.QuoteType.Tick, version=self.sj.QuoteVersion.v1)
+
+    def run(self):
+        try:
+            self._run()
+        except Exception as e:  # noqa: BLE001
+            log(f"資金流向取樣停了：{e}")
+
+    def _run(self):
+        start = datetime.now(TPE).replace(hour=SAMPLE["from"][0], minute=SAMPLE["from"][1], second=0, microsecond=0)
+        while datetime.now(TPE) < start:
+            time.sleep(5)
+        now = datetime.now(TPE)
+        keep = set(self.keep_fn(now, 1e9))
+        drop = sorted(self.shed.on - keep)
+        for c in drop:   # 只給資金流向用的：改成取樣
+            try:
+                self._sub(c, False)
+            except Exception:  # noqa: BLE001
+                pass
+            self.shed.on.discard(c)
+        log(f"資金流向改成每 {SAMPLE['every']} 分鐘取樣：{len(drop)} 檔停連續訂閱，留 {len(self.shed.on)} 檔給推播")
+        last = now.replace(hour=SAMPLE["last"][0], minute=SAMPLE["last"][1])
+        while True:
+            now = datetime.now(TPE)
+            if now > last:
+                return
+            todo = [c for c in self.codes if c not in self.shed.on]
+            with self.flow.lock:
+                self.flow.sampled |= set(todo)
+                self.flow.fresh = set()
+            for c in todo:
+                try:
+                    self._sub(c, True)
+                except Exception:  # noqa: BLE001
+                    pass
+            time.sleep(SAMPLE["secs"])
+            for c in todo:
+                if c not in self.shed.on:
+                    try:
+                        self._sub(c, False)
+                    except Exception:  # noqa: BLE001
+                        pass
+            self.rounds += 1
+            self.got.append((now.strftime("%H:%M"), len(self.flow.fresh & set(todo)), len(todo)))
+            if self.rounds % 6 == 1:
+                log(f"資金流向取樣 {now:%H:%M}：{len(self.flow.fresh & set(todo))}／{len(todo)} 檔有成交")
+            nxt = (now + timedelta(minutes=SAMPLE["every"])).replace(second=0, microsecond=0)
+            nxt = nxt.replace(minute=nxt.minute - nxt.minute % SAMPLE["every"])
+            while datetime.now(TPE) < nxt:
+                time.sleep(1)
 
 
 class Shed:
@@ -612,6 +689,10 @@ def main():
         except Exception as e:  # noqa: BLE001
             log(f"{c} 訂閱失敗：{e}")
     log(f"已訂閱 {ok} 檔")
+    sampler = None
+    if SAMPLE["on"] and not LEAN_DAYS.get(today.isoformat()):
+        sampler = Sampler(api, sj, flow, shed, keep_codes, codes)
+        sampler.start()
     other = [x for x in BOOT_FAILS if not x.startswith("融券最後回補日")]   # 融券那個自己會推
     if other and send:
         try:
@@ -697,6 +778,9 @@ def main():
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
         if LEAN_DAYS.get(today.isoformat()) and now >= open_t:
             doc["paused"] = LEAN_DAYS[today.isoformat()] + f"（{shed.at or '09:00'} 起只剩推播要盯的股票）"
+        if sampler is not None and now >= open_t.replace(hour=SAMPLE["from"][0], minute=SAMPLE["from"][1]):
+            doc["sampleEvery"] = SAMPLE["every"]   # 網站標「每 5 分鐘更新」
+            doc["sampleFrom"] = "%02d:%02d" % SAMPLE["from"]
         if shed.at:
             doc["shedAt"] = shed.at   # 這個時間以後只有留下的股票有逐筆
         publish(doc, not a.no_push)
