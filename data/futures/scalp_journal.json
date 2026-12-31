@@ -1112,5 +1112,26 @@
 "events": [],
 "pts": 0
 }
+},
+"2026-12-31": {
+"plan": "MR",
+"sl": 470,
+"events": [],
+"pts": 0,
+"momo": {
+"events": [],
+"pts": 0
+},
+"trial": {
+"pos915": 0.87,
+"mid": false,
+"momo915": 0,
+"pts": 0,
+"rule": "pos915 中間做 2:1、兩側做順勢（09:15 起）"
+},
+"rebound": {
+"events": [],
+"pts": 0
+}
 }
 }
