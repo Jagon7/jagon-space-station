@@ -9,7 +9,7 @@ export type Sector = { name: string; net: number; out: number; in: number; amt: 
 export type Stock = { code: string; name: string; sector: string; close: number | null; chg: number; amt: number; out: number; in: number; net: number };
 export type Flow = { updatedAt: string; date: string; status: "pre" | "live" | "closed"; n: number; cover: number | null; sliceMin: number; slices: string[];
   total: { net: number; out: number; in: number }; sectors: Sector[]; stocks: Stock[];
-  paused?: string | null };  // 省永豐行情流量的日子（營運 flow_live 寫）：只剩推播要盯的股票，淨額不完整
+  paused?: string | null; sampleEvery?: number | null; sampleFrom?: string | null };  // 2027-01-04 起 09:16 後每 5 分鐘取一次（營運 PR 809、810）  // 省永豐行情流量的日子（營運 flow_live 寫）：只剩推播要盯的股票，淨額不完整
 type View = "sector" | "slice" | "stock";
 
 // 盤中資料放在 repo 的 live 分支（每分鐘覆蓋）。raw.githubusercontent 會快取 5 分鐘，改讀 GitHub API（快取 60 秒）；
@@ -88,9 +88,10 @@ export default function FlowDashboard() {
 
   return (
     <div>
+      {data.sampleEvery && !data.paused ? <p className="mb-2 text-xs text-[#8b97ab]">開盤到 {data.sampleFrom ?? "—"} 每分鐘更新，{data.sampleFrom ?? "—"} 起每 {data.sampleEvery} 分鐘更新一次（省永豐行情流量；推播和停損要盯的股票照舊即時）。</p> : null}
       {data.paused && <div className="mb-3 rounded-lg border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-4 py-2.5 text-sm font-semibold text-[#fbbf24]">⚠ {data.paused}。今天下面的淨額、族群和個股數字都不完整，不要拿來判斷資金方向。</div>}
       <KpiRow>
-        <Kpi label={`${data.date.slice(5).replace("-", "/")}・${hm} 更新`} value={<span className="text-base">{status}</span>} sub={`${data.n} 檔・涵蓋市場成交約 ${data.cover ?? "—"}%`} />
+        <Kpi label={`${data.date.slice(5).replace("-", "/")}・${hm} 更新`} value={<span className="text-base">{status}</span>} sub={`${data.n} 檔・涵蓋市場成交約 ${data.cover ?? "—"}%${data.sampleEvery ? `・${data.sampleFrom ?? ""} 起每 ${data.sampleEvery} 分鐘更新` : ""}`} />
         <Kpi label={data.paused ? "全部主動買賣淨額（不完整）" : "全部主動買賣淨額"} value={yi(data.total.net)} color={tone(data.total.net)} sub={`外盤 ${data.total.out.toFixed(0)}・內盤 ${data.total.in.toFixed(0)} 億`} />
         <Kpi label="資金流入最多" value={top ? yi(top.net) : "—"} color={tone(top?.net ?? 0)} sub={top?.name} />
         <Kpi label="資金流出最多" value={bottom ? yi(bottom.net) : "—"} color={tone(bottom?.net ?? 0)} sub={bottom?.name} />
