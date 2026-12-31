@@ -3,7 +3,7 @@
 // 只回解析後的 JSON；結果放在 Cloudflare 快取（今天以前的區間 7 天、含今天 1 小時），同樣的查詢不會重複打對方網站。
 // 網站其他部分是靜態檔；這支只有部署在 Cloudflare Pages 時才有，GitHub Pages 備援沒有（頁面會顯示不知道）。
 
-const SITE = "https://fubon-ebrokerdj.fbs.com.tw";
+const SITE = "https://ebroker-dj.fbs.com.tw";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36";
 const DAY = 86400000;
 
