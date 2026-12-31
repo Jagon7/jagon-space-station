@@ -2594,7 +2594,7 @@
    "oosSharpe": 1.1023615234987834,
    "script": "scripts/research_launch.py",
    "doc": "docs/research/sw_launch.md",
-   "live": "未上線（等使用者決定）",
+   "live": "每晚紙上記錄（使用者 2026-12-31 決定；不推播、不下單），規格 docs/research/sw_launch_live.md",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
