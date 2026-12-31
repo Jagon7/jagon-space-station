@@ -154,6 +154,13 @@ def us_ret(ser: dict, today: str, prev_tw: str):
     return 0.0 if ks[k] < prev_tw else (ser[ks[k]] / ser[ks[k - 1]] - 1) * 100
 
 
+def us_last(ser: dict, today: str):
+    """台股 today 開盤前最近一次美股收盤的收盤價（水準，不是漲跌幅）"""
+    ks = sorted(ser)
+    k = bisect_left(ks, today) - 1
+    return ser[ks[k]] if k >= 0 else None
+
+
 def live_features(today: str, agg: dict | None = None, ys: dict | None = None):
     agg = agg if agg is not None else daily_agg(today)
     ys = ys if ys is not None else {k: yahoo(s) for k, s in YSYM.items()}
@@ -175,6 +182,7 @@ def live_features(today: str, agg: dict | None = None, ys: dict | None = None):
          "vol20": st.pstdev(agg[x]["s"] for x in days[-20:]),
          "twd1": (tw0 / tw1 - 1) * 100 if tw0 and tw1 else None, "twd5": (tw0 / tw5 - 1) * 100 if tw0 and tw5 else None}
     pre = {k: us_ret(ys[k], today, d) for k in ("sox", "ixic", "vix", "tsm")}
+    pre["vixLv"] = us_last(ys["vix"], today)   # strat_score 的 VIX 門檻是水準（2026-12-31 修：原本讀到 vix 漲跌幅 %）
     return d, {**f, **pre}
 
 
