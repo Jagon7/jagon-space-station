@@ -2629,6 +2629,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "dt_panic_stop": {
+   "name": "恐慌開盤搶反彈・加昨收 −9% 停損",
+   "kind": "daytrade",
+   "verdict": "可用",
+   "date": "2026-12-31",
+   "sharpe": 1.4727098043261042,
+   "ann": 14.846139052005894,
+   "mdd": -6.046416386186024,
+   "n": 581,
+   "oosSharpe": 1.5213678894684544,
+   "script": "scripts/research_panic_stop_report.py",
+   "doc": "docs/research/dt_panic_stop.md",
+   "live": "未上線：等使用者選停損點，推播還沒改",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  },
  "trio789": {
