@@ -40,7 +40,7 @@ SPEC = Spec(
     start=S.START, is_end=S.IS_END, params={"stop": .09, "share": .3, "top": 5},
     grid={"stop": [.08, .085, .09, .095], "share": [.2, .3, .4], "top": [3, 5, 10]}, cost="stock_daytrade",
     capital_note="每筆 1 單位（建議 5～10 萬），一天最多 5 檔；單子金額不要超過付得出的現金（賣不掉要全額交割）；一年約 10 天有訊號",
-    script="scripts/research_panic_stop_report.py", live="未上線：等使用者選停損點，推播還沒改", oos_clean=False,
+    script="scripts/research_panic_stop_report.py", live="試行推播：2027-01-04 起加昨收 −9% 停損（2026-12-31 使用者選；scripts/preopen_live.py，只推播不下單）", oos_clean=False,
     factors=[("全市場：前 200 大有 30% 以上開低 2% 以上", "大家一起掛市價賣，開盤價才會殺過頭；只有一檔跌多半是它自己出事", f"門檻 20%／30%／40%，加停損後夏普 {n2(A['qa']['門檻']['0.2'][1]['sharpe'])}／{n2(A['qa']['門檻']['0.3'][1]['sharpe'])}／{n2(A['qa']['門檻']['0.4'][1]['sharpe'])}（不含 09:15 規則）"),
              ("個股：開低 4% 以上，跌最多的優先", "被迫賣的最嚴重，反彈空間大", "不停損時開低 4～6%／6～8%／8～9% 每筆 " + "／".join(p(v[1]) for v in A["qa"]["開低幅度"].values())),
              ("個股：開低超過 9% 不買（新）", "離跌停不到 1%，一買就可能賣不掉", f"單獨加這條：夏普 {n2(g9['不停損']['sharpe'])} → {n2(g9['開低超過9%不買']['sharpe'])}，沒什麼差；要和停損一起用"),

@@ -119,7 +119,7 @@ def build_panic(data_dir: Path, out: Path, days: int = 30):
            "pre": {"asof": mc.get("asof"), "next": mc.get("next"), "ready": mc.get("ready"), "params": mc.get("params"),
                    "cand": [c for c in mc.get("cand") or [] if c["code"] not in pre_low], "nLow": len(pre_low), "skipped": mc.get("skipped") or [], "backtest": mc.get("backtest")},
            "days": hist,
-           "bt": {"panic": _reg(reg, "dt_panic"), "mcpre": _reg(reg, "dt_margincall_pre")},
+           "bt": {"panic": _reg(reg, "dt_panic_stop"), "mcpre": _reg(reg, "dt_margincall_pre")},
            "evNote": evd.get("note")}
     _dump(out / "panic_rebound.json", doc)
     print(f"恐慌開盤／連跌開低：明天名單 {len(doc['pre']['cand'])} 檔、試撮紀錄 {len(hist)} 天 → public/data/panic_rebound.json")
