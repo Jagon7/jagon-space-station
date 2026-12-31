@@ -2558,6 +2558,78 @@
     "min_trades": 100
    }
   },
+  "sw_takeoff": {
+   "name": "題材族群起飛點（離低點漲四成＋營收年增一成）",
+   "kind": "swing",
+   "verdict": "小量試行",
+   "date": "2026-12-31",
+   "sharpe": 0.9629006962023418,
+   "ann": 20.4367235397374,
+   "mdd": -42.75678673575144,
+   "n": 304,
+   "oosSharpe": 0.6842329957356769,
+   "script": "scripts/research_takeoff.py",
+   "doc": "docs/research/sw_takeoff.md",
+   "live": "未上線（等使用者決定）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "sw_launch": {
+   "name": "個股即將起漲（蓄勢 9 分）",
+   "kind": "swing",
+   "verdict": "小量試行",
+   "date": "2026-12-31",
+   "sharpe": 1.1500799173615166,
+   "ann": 33.30717949987163,
+   "mdd": -40.63074301806242,
+   "n": 478,
+   "oosSharpe": 1.1023615234987834,
+   "script": "scripts/research_launch.py",
+   "doc": "docs/research/sw_launch.md",
+   "live": "未上線（等使用者決定）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
+  "sw_merge": {
+   "name": "四個做多策略分開記帳",
+   "kind": "swing",
+   "verdict": "可用",
+   "date": "2026-12-31",
+   "sharpe": 1.5355024873736607,
+   "ann": 31.0935135024738,
+   "mdd": -24.810787110212495,
+   "n": 4091,
+   "oosSharpe": 1.5241844945295977,
+   "script": "scripts/research_merge.py",
+   "doc": "docs/research/sw_merge.md",
+   "live": "未上線（等使用者決定）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
+  },
   "dt_panic_stop": {
    "name": "恐慌開盤搶反彈・加昨收 −9% 停損",
    "kind": "daytrade",
