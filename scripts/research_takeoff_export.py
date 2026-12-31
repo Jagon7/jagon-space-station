@@ -3,7 +3,7 @@
 題材起飛點研究（takeoff）的資料準備，只在 Actions 跑（research.yml job=study）：
   px    把 yahoo_adj 日線壓成小檔（價格 ×1000 存整數、還原因子、成交股數）→ data/research/takeoff/px_*.npz；只放研究分支，不進 main
   news probe        看鉅亨網台股新聞清單一天幾則、有沒有標股票代號、最早到哪一年
-  news <起> <迄> <分鐘>  每天每檔被提到幾則 → data/research/takeoff/news.json.gz（只存則數，不存標題與內文）
+  news <起> <迄> <分鐘>  每天每檔被提到幾則 → data/research/takeoff/news_<起年>.json.gz（只存則數，不存標題與內文）
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def news_probe():
 
 
 def news(a, b, minutes):
-    f = OUT / "news.json.gz"
+    f = OUT / f"news_{a[:4]}.json.gz"
     doc = json.loads(gzip.decompress(f.read_bytes())) if f.exists() else {}
     t0, d = time.time(), datetime.fromisoformat(b)
     n = 0
