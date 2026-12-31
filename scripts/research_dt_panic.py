@@ -40,7 +40,7 @@ SPEC = Spec(
     cost="stock_daytrade",
     capital_note="每筆 1 單位（建議 5～10 萬），一天最多 10 檔；一年約 8 個交易日有訊號",
     script="scripts/research_dt_panic.py",
-    live="試行推播（2026-12-14 起）：flow_live 08:58:40 試撮判斷、09:00:45 成交確認、09:15 盤中檢查（Telegram，只推播不下單）",
+    live="已改用加停損版（dt_panic_stop，2027-01-04 起）",
     oos_clean=False,
 )
 

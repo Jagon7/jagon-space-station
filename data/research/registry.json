@@ -518,7 +518,7 @@
    "oosSharpe": 1.6723544859015973,
    "script": "scripts/research_dt_panic.py",
    "doc": "docs/research/dt_panic.md",
-   "live": "試行推播（2026-12-14 起）：flow_live 08:58:40 試撮判斷、09:00:45 成交確認、09:15 盤中檢查（Telegram，只推播不下單）",
+   "live": "已改用加停損版（dt_panic_stop，2027-01-04 起）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
@@ -2642,7 +2642,7 @@
    "oosSharpe": 1.5213678894684544,
    "script": "scripts/research_panic_stop_report.py",
    "doc": "docs/research/dt_panic_stop.md",
-   "live": "未上線：等使用者選停損點，推播還沒改",
+   "live": "試行推播：2027-01-04 起加昨收 −9% 停損（2026-12-31 使用者選；scripts/preopen_live.py，只推播不下單）",
    "gate": {
     "sharpe_full": 0.8,
     "sharpe_oos": 0.5,
