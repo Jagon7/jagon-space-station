@@ -112,7 +112,7 @@ class Ctx:
         sz = _load(SIZE_SIGNAL, {}) or {}
         ft = sz.get("features") or {} if sz.get("date") == trade else {}
         self.sox = ft["sox"] / 100 if ft.get("sox") is not None else None     # size_signal 存的是 %
-        self.vix = ft.get("vix")
+        self.vix = ft.get("vixLv")   # VIX 水準（門檻 13.5／18 等是水準）；features.vix 是漲跌幅 %，2026-12-15～12-31 誤讀它（2026-12-31 使用者同意修正）
 
     def market(self) -> dict:
         if self._mk is None:

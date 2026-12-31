@@ -221,7 +221,7 @@ def compose() -> Msg:
     nxt = next((d for d in tmr if any(r[0] == d for r in ev.get("exdiv", []))), None)
     if nxt:
         ex = [r for r in ev["exdiv"] if r[0] == nxt]
-        m.kv(f"{nxt[5:].replace('-', '/')} 除權息", "、".join(f"{r[2]}{f'({r[5]}元)' if r[5] else ''}" for r in ex[:8]) + (f" 等 {len(ex)} 家" if len(ex) > 8 else ""))
+        m.kv(f"{nxt[5:].replace('-', '/')} 除權息", "、".join(f"{r[2]}{f'({r[5]}元)' if r[5] else ''}" for r in ex) + (f"（共 {len(ex)} 家）" if len(ex) > 1 else ""))
     return m
 
 
@@ -1143,10 +1143,8 @@ def morning_brief(dry: bool, force: bool = False) -> int:
         evs = _week_events(today, tmr)
         if evs:
             m.section("今明重點", f"{len(evs)} 件")
-            for e in evs[:12]:
+            for e in evs:   # 2026-12-31 使用者：名單要列完整，不截斷
                 _event_line(m, e, show_date=e["d"] != today.isoformat())
-            if len(evs) > 12:
-                m.line(f"…另有 {len(evs) - 12} 件，見首頁", color=FLAT)
     except Exception as ex:  # noqa: BLE001  大事清單抓不到不影響快報
         print("今明重點失敗：", ex)
 
@@ -1889,15 +1887,15 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     if not cand:
         m.line("0 檔：昨天的熱門股篩完沒有候選，今天不做" if not low else "0 檔：候選的進場分數都不到門檻，今天不做", color=FLAT)
     if rest:
-        m.note(f"其他符合條件 {len(rest)} 檔（順位較後）：" + "、".join(f"{c['name']}" for c in rest[:15]) + ("…" if len(rest) > 15 else ""))
+        m.note(f"其他符合條件 {len(rest)} 檔（順位較後）：" + "、".join(f"{c['name']}" for c in rest))
     if skipped:
         n_lim = sum(1 for c in skipped if "漲停" in c["skip"])
         m.note(f"已排除 {len(skipped)} 檔（回測較差）：昨漲停 {n_lim} 檔（隔天開高常續強）、離月線 ≥ {(g.get('rule') or {}).get('extMax', 15):g}% {len(skipped) - n_lim} 檔："
-               + "、".join(c["name"] for c in skipped[:12]) + ("…" if len(skipped) > 12 else ""))
+               + "、".join(c["name"] for c in skipped))
     if blocked:
-        m.note("暫停先賣後買（不能現股當沖放空）：" + "、".join(f"{c['name']}" for c in blocked[:6]))
+        m.note(f"暫停先賣後買（不能現股當沖放空）{len(blocked)} 檔：" + "、".join(f"{c['name']}" for c in blocked))
     if disposed:
-        m.note("處置中（分盤撮合、可能要預收款券，不列）：" + "、".join(f"{c['name']}" for c in disposed[:6]))
+        m.note(f"處置中（分盤撮合、可能要預收款券，不列）{len(disposed)} 檔：" + "、".join(f"{c['name']}" for c in disposed))
     _cut("g85", b0)
     b0 = len(m.items)
     gw = load("group_weak.json", {}) or {}
@@ -1949,7 +1947,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
                    why=_join(f"{tag}・週轉第 {c['rank']} 名", f"最高要到 {c['hiLo']:g}～{c['hiHi']:g}", _scwhy(c)),
                    color="#0891B2" if c.get("tier") == "A" else "#64748B")
         if ex_rest:
-            m.note(f"其他 {len(ex_rest)} 檔（系統一樣會盤中偵測、有訊號才推）：" + "、".join(c["name"] for c in ex_rest[:20]) + ("…" if len(ex_rest) > 20 else ""))
+            m.note(f"其他 {len(ex_rest)} 檔（系統一樣會盤中偵測、有訊號才推）：" + "、".join(c["name"] for c in ex_rest))
         if not exc:
             m.line("候選的分數都低於門檻，今天不盯", color=FLAT)
         _low_note(m, SS, "exhaust", ex_low)
@@ -2354,7 +2352,7 @@ def trust_flow_alert(dry: bool, force: bool = False) -> int:
             m.stock(r["name"], r["code"], f"{r['trust']:+,} 張", f"{r['amt']:+.1f} 億", color="#E5484D" if r["amt"] < 0 else "#16A34A", sub=who(r))
     late = tf["lateEtfs"]
     m.note("其他基金＝投信合計 − 有公布持股的 ETF 增減，推測是一般基金、全權委託、閉鎖型基金或還沒公布的 ETF（拆不開）；ETF 增減含配股等非交易變動；張數為張、金額用收盤價估"
-           + (f"；還沒公布今天持股的 ETF {len(late)} 檔：{'、'.join(late[:12])}{'…' if len(late) > 12 else ''}" if late else ""))
+           + (f"；還沒公布今天持股的 ETF {len(late)} 檔：{'、'.join(late)}" if late else ""))
     print(m.text())
     if dry:
         return 0
@@ -2779,8 +2777,8 @@ def etf_alert(dry: bool, force: bool = False) -> int:
     if pas:
         m.section("被動 ETF 成分異動")
         for i, add, rm in sorted(pas, key=lambda x: -(etfs[x[0]].get("aum") or 0))[:6]:
-            txt = "・".join(x for x in (("納入 " + "、".join(names.get(c, c) for c in add[:5])) if add else "",
-                                         ("刪除 " + "、".join(names.get(c, c) for c in rm[:5])) if rm else "") if x)
+            txt = "・".join(x for x in ((f"納入 {len(add)} 檔：" + "、".join(names.get(c, c) for c in add)) if add else "",
+                                         (f"刪除 {len(rm)} 檔：" + "、".join(names.get(c, c) for c in rm)) if rm else "") if x)
             m.stock(etfs[i]["c"], etfs[i]["n"], "", "", color=FLAT, sub=txt)
     # 資金流入流出（申購贖回金額）
     rows = [r for r in aum.get("rows", []) if r[7]]
@@ -3173,9 +3171,9 @@ def index_alert(dry: bool, force: bool = False) -> int:
                 continue
         if r.get("add") or r.get("del"):
             if r.get("add"):
-                m.line("納入：" + "、".join(f"{'★' if c in wl else ''}{n} {c}" for c, n in r["add"][:12]) + (f" 等 {len(r['add'])} 檔" if len(r["add"]) > 12 else ""), color="#16A34A")
+                m.line("納入：" + "、".join(f"{'★' if c in wl else ''}{n} {c}" for c, n in r["add"]) + f"（共 {len(r['add'])} 檔）", color="#16A34A")
             if r.get("del"):
-                m.line("剔除：" + "、".join(f"{'★' if c in wl else ''}{n} {c}" for c, n in r["del"][:12]) + (f" 等 {len(r['del'])} 檔" if len(r["del"]) > 12 else ""), color="#DC2626")
+                m.line("剔除：" + "、".join(f"{'★' if c in wl else ''}{n} {c}" for c, n in r["del"]) + f"（共 {len(r['del'])} 檔）", color="#DC2626")
         elif pred and pred.get("ready", True) and (pred.get("add") or pred.get("del")):
             m.line(f"預估（{md(pred['asof'])} 資料，以公告為準）", color=FLAT)
             m.cols("預估張數", "量能倍數")
@@ -3654,10 +3652,8 @@ def week_events_alert(dry: bool, force: bool = False) -> int:
         m.section(f"{lab}（{a.month}/{a.day}～{b.month}/{b.day}）", f"{len(xs)} 件")
         if not xs:
             m.line("沒有排定的重點事件", color=FLAT)
-        for e in xs[:30]:
+        for e in xs:   # 2026-12-31 使用者：名單要列完整，不截斷
             _event_line(m, e)
-        if len(xs) > 30:
-            m.line(f"…另有 {len(xs) - 30} 件，見首頁", color=FLAT)
     m.note("和首頁「本週＋下週重點大事」同一份；時間都是台灣時間，美股財報「盤後」＝台灣隔天清晨。"
            "央行理監事會等沒有固定規則的可加在 config/events_manual.json。")
     print(m.text())
