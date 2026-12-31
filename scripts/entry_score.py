@@ -215,6 +215,10 @@ def build() -> int:
         print("前一晚就確定過不了門檻：" + "、".join(f"{k} {len(v)}／{len(doc['s'])} 檔" for k, v in doc["no"].items()))
     TODAY.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     n = sum("peers" in x for x in doc["s"].values())
+    if doc["s"] and n < len(doc["s"]) / 2:   # 2026-12-31：12 月 data/daily 不夠長（類股要月初前 120 天＋20 日均量暖身），整個月類股條件全缺、被當中間值
+        msg = f"進場分數：{nxt} 類股條件只有 {n}／{len(doc['s'])} 檔算得出來（類股要上個月底以前 {WIN} 天走勢），缺的當中間值"
+        print(f"::warning::{msg}")
+        (Path("/tmp") / "entry_score_warn.txt").write_text(msg + "\n", encoding="utf-8")
     print(f"進場分數：{doc['asof']} 收盤 → {nxt}；大盤 {doc['mk']}；全市場 {len(doc['liq'])} 檔、候選 {len(doc['s'])} 檔（有類股的 {n}）")
     if any(v is None for v in doc["mk"].values()):
         print("::warning::大盤條件有缺，明天照舊規則推：", [k for k, v in doc["mk"].items() if v is None])
