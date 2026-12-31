@@ -1,0 +1,63 @@
+name: Day-trade Review Backfill
+
+# 每日復盤（現行六個當沖策略，scripts/dt_review_live.py → data/strategy/dt_review.json）補某一天：
+# 當晚永豐流量不夠、1 分 K 沒抓到時手動觸發。名單讀 data/strategy/*_fills.json，所以要在下一個交易日盤中監控覆寫之前補
+# （例：12/31 的要在 1/4 08:40 前補）。只查 1 分 K（永豐報價，不下單），暫存資料夾不進 repo。
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: '要補的交易日（YYYY-MM-DD）'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dt50-paper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests numpy pandas shioaji==1.7.9
+      - name: List stock-days needing 1-minute bars
+        env:
+          DAY: ${{ inputs.day }}
+        run: |
+          mkdir -p /tmp/x
+          TZ=Asia/Taipei python3 -u scripts/dt_review_live.py need /tmp/x/need.json --day "$DAY"
+      - name: Fetch 1-minute bars (Shioaji quotes only, no orders)
+        env:
+          SHIOAJI_API_KEY: ${{ secrets.SHIOAJI_API_KEY }}
+          SHIOAJI_SECRET_KEY: ${{ secrets.SHIOAJI_SECRET_KEY }}
+        run: |
+          set -o pipefail
+          JSS_DATA_DIR=/tmp/x python3 -u scripts/fetch_intraday_1m.py --minutes 20 --need /tmp/x/need.json 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+      - name: Replay
+        env:
+          DAY: ${{ inputs.day }}
+        run: TZ=Asia/Taipei python3 -u scripts/dt_review_live.py run /tmp/x/research/intraday_1m --day "$DAY"
+      - name: Save state
+        env:
+          DAY: ${{ inputs.day }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add data/strategy/dt_review.json
+          git diff --staged --quiet && exit 0
+          git commit -m "strategy: day-trade review backfill $DAY"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            sleep $((i * 5))
+            git pull --rebase --autostash -X theirs origin main || { git rebase --abort || true; git pull --no-rebase --autostash -X ours origin main || true; }
+          done
+          exit 1
