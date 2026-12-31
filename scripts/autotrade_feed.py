@@ -243,6 +243,14 @@ def poster(site, key, query=""):
     return post
 
 
+def day_list(site, key):
+    """每日結果的日期清單 [{date, pnl, n, …}]（要密碼的那份）"""
+    import requests
+    r = requests.get(site.rstrip("/") + "/api/autotrade?days=1", headers={"x-read": token(key, "read")}, timeout=30)
+    r.raise_for_status()
+    return r.json()["days"]
+
+
 def check(site, key):
     """上線檢查：沒密碼要被擋、讀和寫的密碼要通過；不改到現有資料（寫入故意送錯格式，通過密碼才會回 400）"""
     if not site or not key:
