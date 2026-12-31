@@ -2557,6 +2557,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_takeoff": {
+   "name": "題材族群起飛點（離低點漲四成＋營收年增一成）",
+   "kind": "swing",
+   "verdict": "小量試行",
+   "date": "2026-12-31",
+   "sharpe": 0.9629006962023418,
+   "ann": 20.4367235397374,
+   "mdd": -42.75678673575144,
+   "n": 304,
+   "oosSharpe": 0.6842329957356769,
+   "script": "scripts/research_takeoff.py",
+   "doc": "docs/research/sw_takeoff.md",
+   "live": "未上線（等使用者決定）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  },
  "trio789": {
