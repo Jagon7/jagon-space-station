@@ -128,18 +128,8 @@
       "condition": "連續三次",
       "period": "116/01/04～116/01/08",
       "endDate": "2027-01-08",
-      "announceDate": "*115/12/31",
-      "market": "上市"
-    },
-    {
-      "code": "6733",
-      "name": "博晟生醫",
-      "count": 2,
-      "condition": "連續3個營業日",
-      "period": "116/01/04~116/01/08",
-      "endDate": "2027-01-08",
       "announceDate": "115/12/31",
-      "market": "上櫃"
+      "market": "上市"
     }
   ]
 }
