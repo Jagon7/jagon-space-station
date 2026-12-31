@@ -142,6 +142,7 @@ def fetch_day(hq: str, bid: str, day: str):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=BACKFILL)
+    ap.add_argument("--late", action="store_true", help="這次新補進的日期（今天以前）加 late＝今天，標明是事後補抓")
     a = ap.parse_args()
 
     ids = branch_ids()
@@ -176,6 +177,8 @@ def main():
                 holiday = True
                 break
             doc["branches"][label] = rows
+            if a.late and day < today.isoformat():
+                doc["late"] = today.isoformat()
         if holiday:
             print(f"  {day}：沒有資料，略過")
             continue
