@@ -2581,6 +2581,30 @@
     "random_edge": 1.0,
     "min_trades": 100
    }
+  },
+  "sw_launch": {
+   "name": "個股即將起漲（蓄勢 9 分）",
+   "kind": "swing",
+   "verdict": "小量試行",
+   "date": "2026-12-31",
+   "sharpe": 1.1500799173615166,
+   "ann": 33.30717949987163,
+   "mdd": -40.63074301806242,
+   "n": 478,
+   "oosSharpe": 1.1023615234987834,
+   "script": "scripts/research_launch.py",
+   "doc": "docs/research/sw_launch.md",
+   "live": "未上線（等使用者決定）",
+   "gate": {
+    "sharpe_full": 0.8,
+    "sharpe_oos": 0.5,
+    "oos_ratio": 0.5,
+    "cost2_positive": true,
+    "parts_negative_max": 0,
+    "param_drop": 0.3,
+    "random_edge": 1.0,
+    "min_trades": 100
+   }
   }
  },
  "trio789": {
