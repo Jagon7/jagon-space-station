@@ -1,0 +1,103 @@
+{
+"days": {
+"2026-12-31": {
+"asof": "2026-12-30",
+"missing": [
+"3029 1 分 K",
+"3704 1 分 K",
+"6148 1 分 K",
+"6925 1 分 K",
+"7792 1 分 K",
+"8099 1 分 K",
+"人氣王或當沖比暴增的 1 分 K"
+],
+"skip": {},
+"merged": [],
+"cut": [],
+"now": {
+"H1": [],
+"HOT": [],
+"V1X": []
+}
+}
+},
+"summary": {
+"days": 0,
+"missingDays": 1,
+"target": 60,
+"merged": {
+"n": 0,
+"avg": null,
+"win": null,
+"sumPct": 0.0,
+"mdd": 0.0,
+"sharpe": null,
+"slip": null,
+"slipN": 0
+},
+"now3": {
+"n": 0,
+"avg": null,
+"win": null,
+"sumPct": 0.0,
+"mdd": 0.0,
+"sharpe": null,
+"slip": null,
+"slipN": 0
+},
+"parts": {
+"隔夜強日內弱": {
+"n": 0,
+"avg": null,
+"win": null,
+"sumPct": 0.0,
+"mdd": 0.0,
+"sharpe": null,
+"slip": null,
+"slipN": 0
+},
+"人氣王收紅": {
+"n": 0,
+"avg": null,
+"win": null,
+"sumPct": 0.0,
+"mdd": 0.0,
+"sharpe": null,
+"slip": null,
+"slipN": 0
+},
+"當沖比暴增": {
+"n": 0,
+"avg": null,
+"win": null,
+"sumPct": 0.0,
+"mdd": 0.0,
+"sharpe": null,
+"slip": null,
+"slipN": 0
+},
+"熱門股": {
+"n": 0,
+"avg": null,
+"win": null,
+"sumPct": 0.0,
+"mdd": 0.0,
+"sharpe": null,
+"slip": null,
+"slipN": 0
+},
+"分數擋掉的（沒做）": {
+"n": 0,
+"avg": null,
+"win": null,
+"sumPct": 0.0,
+"mdd": 0.0,
+"sharpe": null,
+"slip": null,
+"slipN": 0
+}
+}
+},
+"note": "merged＝合成一個；now3＝現行三個各拿三分之一資金；ret＝每筆淨報酬 %（扣 0.23%＋滑價 0.10%）；slip＝估計進場滑價 %；缺資料的日子兩邊都不算。用收盤後資料重算，和盤中定案可能差一兩檔。只記錄、不下單、不推播。滿 60 個交易日回研究檢討（規格 docs/research/trio789_live.md）",
+"updatedAt": "2026-12-31T23:12+08:00"
+}
