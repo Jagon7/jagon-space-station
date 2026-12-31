@@ -225,7 +225,7 @@ jobs:
         if: inputs.job == 'a24_ticks'
         run: |
           set -o pipefail
-          python3 -u scripts/research_essfac_ticks.py fetch ${A24_ARGS:-5 80 200} 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+          python3 -u scripts/research_essfac_ticks.py fetch ${A24_ARGS:-T 5 80 200} 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
         continue-on-error: true
         env:
           JSS_DATA_DIR: ./data
