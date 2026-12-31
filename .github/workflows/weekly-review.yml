@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - run: pip install requests numpy shioaji==1.7.9
+      - run: pip install requests numpy pandas shioaji==1.7.9
       # 股票類策略重播要用 yahoo_adj 日線（2011 起、約 600MB，不進 git）：用 Actions 快取，每週補到最新
       - name: Restore Yahoo daily cache
         uses: actions/cache/restore@v4
@@ -74,6 +74,9 @@ jobs:
           # 當沖空單 09:05／09:20 進場的重播口徑（dt_entry.py，2026-12-19 起）：補最近 25 個交易日訊號股的 1 分 K
           python3 -u scripts/intraday_need_dt.py --recent 25 --out "$RUNNER_TEMP/need_dt_recent.json"
           python3 -u scripts/fetch_intraday_1m.py --minutes 20 --need "$RUNNER_TEMP/need_dt_recent.json" 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+          # 漏掉的更好標的（weekly_missed.py，2027-01 起）：這週各策略有做的＋同型態賺賠最多的幾檔，約 250 個股票日
+          python3 -u scripts/weekly_missed.py need "$RUNNER_TEMP/need_missed.json"
+          python3 -u scripts/fetch_intraday_1m.py --minutes 15 --need "$RUNNER_TEMP/need_missed.json" 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
         env:
           JSS_DATA_DIR: ./data
           PYTHONPATH: .
@@ -95,6 +98,18 @@ jobs:
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      # 漏掉的更好標的（2026-12-31 使用者要求每週固定做）：8 個當沖策略逐日比同型態股票；只檢討、不改規則；失敗不影響復盤
+      - name: Missed better picks and push Telegram
+        if: always() && inputs.script == '' && inputs.only == ''
+        continue-on-error: true
+        timeout-minutes: 10
+        run: TZ=Asia/Taipei python3 -u scripts/weekly_missed.py run ${{ inputs.dry_run && '--print' || '--push' }}
+        env:
+          JSS_DATA_DIR: ./data
+          PYTHONPATH: .
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       # 策略 SOP 總表（docs/STRATEGY_SOP.md）的「最新週復盤」跟著更新；失敗不影響復盤
       - name: Refresh strategy SOP
         continue-on-error: true
@@ -108,7 +123,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          for f in data/research/weekly docs/research/weekly data/research/dt_hist data/research/intraday_1m docs/STRATEGY_SOP.md; do [ -e "$f" ] && git add "$f"; done; true
+          for f in data/research/weekly data/research/weekly_missed docs/research/weekly data/research/dt_hist data/research/intraday_1m docs/STRATEGY_SOP.md; do [ -e "$f" ] && git add "$f"; done; true
           git diff --staged --quiet && exit 0
           git commit -m "research: weekly review (+ dt_hist / exhaust 1m)"
           for i in 1 2 3 4 5; do
