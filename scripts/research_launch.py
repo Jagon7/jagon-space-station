@@ -151,6 +151,19 @@ def path(R):
         R["path"]["all"][k] = {n: sh(eq, a, b) for n, a, b in PER} | {"n": round(float(H[c["D"] >= RECENT].sum(1).mean()))}
 
 
+def news_part(R):
+    """新聞則數：只影響清單的兩個欄位和訊號分組，不影響策略"""
+    F, S = feats(), sets()
+    if np.isfinite(X["news"]).any():
+        nw = F["nw"]
+        has = np.isfinite(nw)
+        R["news"] = {k: {"冷（≤1 倍）": hit(v & has & (nw <= 1)), "熱（1～3 倍）": hit(v & has & (nw > 1) & (nw < 3)), "爆（≥3 倍）": hit(v & has & (nw >= 3))} for k, v in S.items()}
+        t_ = {(nm, G["codes"][j]): (int(np.searchsorted(G["days"], d)), j) for nm, d, _, js in dates() for j in js}
+        for u in R["users"]:
+            t, j = t_[(u["g"], u["c"])]
+            u["nw"], u["nw0"] = (None if not np.isfinite(nw[k, j]) else round(float(nw[k, j]), 3) for k in (t - 1, t))
+
+
 def _job(q):
     nm, S, k = q
     return nm, two(S, **k)
@@ -184,10 +197,7 @@ def calc():
     R["mkt"] = {n: {k: {"yes": hit(v & m[:, None]), "no": hit(v & ~m[:, None])} for k, v in S.items()} for n, m in mk.items()}
     ev = {n: x for n, x in (("融資 20 天增 ≥10%", F["mg20"] >= 0.1), ("量 ≥ 20 日均量 2 倍", F["vr"] >= 2), ("離一年高 3% 內或創新高", F["d250"] >= -0.03), ("波動收縮（20 日 < 120 日的 0.9）", F["volc"] < 0.9), ("外資 5 天買超 ≥5%", F["f5"] >= 0.05))}
     R["extra"] = {n: {k: {"yes": hit(v & m), "no": hit(v & ~m)} for k, v in S.items()} for n, m in ev.items()}
-    if np.isfinite(X["news"]).any():
-        nw = F["nw"]
-        has = np.isfinite(nw)
-        R["news"] = {k: {"冷（≤1 倍）": hit(v & has & (nw <= 1)), "熱（1～3 倍）": hit(v & has & (nw > 1) & (nw < 3)), "爆（≥3 倍）": hit(v & has & (nw >= 3))} for k, v in S.items()}
+    news_part(R)
     # 同一天其他股票
     R["sameday"] = []
     for d in sorted({x["d"] for x in R["users"]}):
@@ -317,9 +327,10 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["report"]:
         import research_launch_texts as TX
         TX.report_main(run, BASE)
-    elif sys.argv[1:] == ["path"]:
+    elif sys.argv[1:] == ["patch"]:
         R_ = json.loads((OUT / "result.json").read_text(encoding="utf-8"))
         path(R_)
+        news_part(R_)
         (OUT / "result.json").write_text(json.dumps(R_, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
     else:
         calc()
