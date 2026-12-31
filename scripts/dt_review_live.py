@@ -173,11 +173,11 @@ def replay(M: dict, t: int, j: int, v, entry: int, pre_skip: bool = True, stop: 
             "stopped": why == "停損", "why": why, "ret": round((g - R.COST - R.SLIP) * 100, 2)}
 
 
-def need(p: Path):
+def need(p: Path, day: str | None = None):
     M = R.load()
     old = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
     have = {(x[0], x[1]) for x in old}
-    d = datetime.now(TPE).date().isoformat()
+    d = day or datetime.now(TPE).date().isoformat()   # day：補抓那天（名單檔還是那天的才準，見 dt-review-backfill.yml）
     if d not in M["days"]:
         print(f"每日復盤：收盤行情沒有 {d}")
         return
@@ -243,6 +243,6 @@ def run(bd: Path, day: str | None = None):
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "need":
-        need(Path(a[1]))
+        need(Path(a[1]), a[a.index("--day") + 1] if "--day" in a else None)
     else:
         run(Path(a[1]), a[a.index("--day") + 1] if "--day" in a else None)
