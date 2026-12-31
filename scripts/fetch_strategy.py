@@ -192,7 +192,7 @@ def broker_kind(name: str) -> str:
 
 def zco(code: str, d0: date, d1: date) -> list | None:
     """個股區間主力進出：[[買超分點, 買, 賣, 淨, 占比%, 賣超分點, 買, 賣, 淨, 占比%], ...]"""
-    url = "https://fubon-ebrokerdj.fbs.com.tw/z/zc/zco/zco.djhtm"
+    url = "https://ebroker-dj.fbs.com.tw/z/zc/zco/zco.djhtm"
     for i in range(3):
         try:
             r = S.get(url, params={"a": code, "e": f"{d0.year}-{d0.month}-{d0.day}", "f": f"{d1.year}-{d1.month}-{d1.day}"}, timeout=30)
