@@ -16,7 +16,7 @@ import research_exflow_lib as L  # noqa: E402
 from bt import Result, Spec, costs, report, run_pipeline  # noqa: E402
 from research_exflow_texts import APPLY, CASES, CHECK, CONC, EXTRA, FACTORS, OPT, SURV  # noqa: E402
 
-CAP = 2
+CAP = 3
 SPEC = Spec(
     id="dt_exflow", name="早盤力竭（排除法人拉抬）", kind="daytrade",
     idea="早盤力竭賺的是散戶追高之後沒人接的錢。所以放空之前先看大單：如果到進場前大單還是淨買進，代表可能有法人在買，這檔就不空。",

@@ -70,6 +70,8 @@ def flow(v, end, val_y):
         f[f"退大淨{q}"] = r(amt[~up & B & L].sum() - amt[~up & S & L].sum(), amt[~up].sum())
         f[f"大占{q}"] = r(amt[L].sum(), amt.sum())
         f[f"小淨{q}"] = r(amt[B & ~L].sum() - amt[S & ~L].sum(), amt.sum())
+    w = o[:, 0] >= (end - 10) * 6e4                  # 進場前 10 分鐘
+    f["末10大淨"] = r(amt[w & B & (amt >= 100)].sum() - amt[w & S & (amt >= 100)].sum(), amt[w].sum())
     f["拉外盤比"] = r(amt[up & B].sum(), amt[up & (B | S)].sum())
     f["退外盤比"] = r(amt[~up & B].sum(), amt[~up & (B | S)].sum())
     f["全外盤比"] = r(amt[B].sum(), amt[B | S].sum())
