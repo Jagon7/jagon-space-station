@@ -1,56 +1,6 @@
 {
-  "date": "2026-12-28",
+  "date": "2026-12-30",
   "data": [
-    {
-      "code": "6590",
-      "name": "普鴻",
-      "count": 1,
-      "condition": "連續5個營業日",
-      "period": "115/12/22~115/12/29",
-      "endDate": "2026-12-29",
-      "announceDate": "115/12/21",
-      "market": "上櫃"
-    },
-    {
-      "code": "7717",
-      "name": "萊德光電-KY",
-      "count": 1,
-      "condition": "連續5個營業日及沖銷標準",
-      "period": "115/12/18~115/12/29",
-      "endDate": "2026-12-29",
-      "announceDate": "115/12/17",
-      "market": "上櫃"
-    },
-    {
-      "code": "6614",
-      "name": "資拓宏宇",
-      "count": 1,
-      "condition": "連續三次及當日沖銷標準",
-      "period": "115/12/21～115/12/30",
-      "endDate": "2026-12-30",
-      "announceDate": "115/12/18",
-      "market": "上市"
-    },
-    {
-      "code": "6241",
-      "name": "鑫永洋",
-      "count": 3,
-      "condition": "連續3個營業日",
-      "period": "115/12/23~115/12/30",
-      "endDate": "2026-12-30",
-      "announceDate": "115/12/22",
-      "market": "上櫃"
-    },
-    {
-      "code": "3259",
-      "name": "鑫創",
-      "count": 2,
-      "condition": "連續3個營業日",
-      "period": "115/12/24~115/12/31",
-      "endDate": "2026-12-31",
-      "announceDate": "115/12/23",
-      "market": "上櫃"
-    },
     {
       "code": "7819",
       "name": "精誠金融",
@@ -80,6 +30,96 @@
       "endDate": "2027-01-05",
       "announceDate": "115/12/28",
       "market": "上櫃"
+    },
+    {
+      "code": "7765",
+      "name": "中華資安",
+      "count": 1,
+      "condition": "最近十個營業日已有六次",
+      "period": "115/12/30～116/01/06",
+      "endDate": "2027-01-06",
+      "announceDate": "115/12/29",
+      "market": "上市"
+    },
+    {
+      "code": "7823",
+      "name": "奧義賽博-KY創",
+      "count": 1,
+      "condition": "連續三次",
+      "period": "115/12/30～116/01/06",
+      "endDate": "2027-01-06",
+      "announceDate": "115/12/29",
+      "market": "上市"
+    },
+    {
+      "code": "9103",
+      "name": "美德醫療-DR",
+      "count": 1,
+      "condition": "最近十個營業日已有六次",
+      "period": "115/12/30～116/01/06",
+      "endDate": "2027-01-06",
+      "announceDate": "115/12/29",
+      "market": "上市"
+    },
+    {
+      "code": "3259",
+      "name": "鑫創",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/30~116/01/06",
+      "endDate": "2027-01-06",
+      "announceDate": "115/12/29",
+      "market": "上櫃"
+    },
+    {
+      "code": "3664",
+      "name": "安瑞-KY",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/30~116/01/06",
+      "endDate": "2027-01-06",
+      "announceDate": "115/12/29",
+      "market": "上櫃"
+    },
+    {
+      "code": "4174",
+      "name": "浩鼎",
+      "count": 4,
+      "condition": "連續3個營業日",
+      "period": "115/12/30~116/01/06",
+      "endDate": "2027-01-06",
+      "announceDate": "115/12/29",
+      "market": "上櫃"
+    },
+    {
+      "code": "5353",
+      "name": "台林",
+      "count": 2,
+      "condition": "連續3個營業日",
+      "period": "115/12/31~116/01/07",
+      "endDate": "2027-01-07",
+      "announceDate": "115/12/30",
+      "market": "上櫃"
+    },
+    {
+      "code": "8272",
+      "name": "全景軟體",
+      "count": 2,
+      "condition": "最近10個營業日內有6個營業日",
+      "period": "115/12/31~116/01/07",
+      "endDate": "2027-01-07",
+      "announceDate": "115/12/30",
+      "market": "上櫃"
+    },
+    {
+      "code": "5388",
+      "name": "中磊",
+      "count": 1,
+      "condition": "連續三次及當日沖銷標準",
+      "period": "115/12/30～116/01/08",
+      "endDate": "2027-01-08",
+      "announceDate": "115/12/29",
+      "market": "上市"
     }
   ]
 }

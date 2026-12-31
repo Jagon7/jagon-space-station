@@ -36,7 +36,7 @@ export default function FlowCard() {
           </span>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-[11px] text-[#8b97ab]">全市場主動買賣 <span className={`font-mono ${tone(data.total.net)}`}>{yi(data.total.net)}</span></span>
+          <span className="text-[11px] text-[#8b97ab]">全市場主動買賣 <span className={`font-mono ${tone(data.total.net)}`}>{yi(data.total.net)}</span>{data.paused ? <span className="ml-1 text-[#fbbf24]">（不完整：今天省行情流量）</span> : null}</span>
           <Link href="/flow" className="flex items-center gap-1 text-xs text-[#8b97ab] hover:text-[#4f8cff] font-mono">詳情 <ArrowRight className="w-3 h-3" /></Link>
         </div>
       </div>

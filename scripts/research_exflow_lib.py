@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RS = ROOT / "data" / "research"
 OUTD = RS / "exflow"
 FOREIGN = ("美林", "摩根", "高盛", "瑞銀", "花旗環球", "麥格理", "野村", "法銀", "巴克萊", "匯豐", "瑞士信貸", "德意志", "里昂", "大和", "東方匯理", "法興", "美商", "港商", "新加坡商", "星展")
-TH = (30, 50, 100, 300, 500)          # 大單門檻（萬元）
+TH = (30, 50, 100, 300, 500, 1000)          # 大單門檻（萬元）
 
 
 def rd(p):
@@ -30,7 +30,9 @@ def rd(p):
 
 def load_ticks():
     out = {}
-    for f in sorted(glob.glob(str(OUTD / "ticks" / "*.json.gz"))):
+    d = OUTD / "ticks"                               # 原始逐筆 14 MB 不進 repo，備份在專案檔案區
+    d = d if d.exists() else Path("/mnt/project-files/research/exflow")
+    for f in sorted(glob.glob(str(d / "*.json.gz"))):
         out.update(rd(f))
     return out
 

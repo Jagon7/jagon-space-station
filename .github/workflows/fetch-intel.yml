@@ -62,8 +62,14 @@ jobs:
         continue-on-error: true
         env:
           JSS_DATA_DIR: ./data
+      # 網站資料建置出錯時：後面的推播照發（12/26、12/29 曾因一頁網站資料出錯，整批推播都沒發），
+      # 但最後一步會發 Telegram 並讓這次執行顯示失敗，不會把錯藏起來
       - name: Build data views
-        run: TZ=Asia/Taipei python3 scripts/build_views.py
+        id: views
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          TZ=Asia/Taipei python3 scripts/build_views.py 2>&1 | tee /tmp/views.log
       - name: Daily brief alert (每日重要資訊快報 → Telegram，每天一次)
         continue-on-error: true
         run: TZ=Asia/Taipei python3 scripts/notify.py --brief-alert
@@ -139,7 +145,17 @@ jobs:
           git commit -m "data: intel $(TZ=Asia/Taipei date +%Y-%m-%dT%H:%M)"
           for i in 1 2 3 4 5; do
             git push && exit 0
+            sleep $((i * 5))   # main 很忙時等一下再重試（12/25 台指期訊號連 5 次推不上去）
             git pull --rebase --autostash -X theirs origin main || { git rebase --abort || true; git pull --no-rebase --autostash -X ours origin main || true; }
           done
           echo "::error::Gave up pushing data after 5 attempts"
           exit 1
+      - name: Report build failure
+        if: always() && steps.views.outcome == 'failure'
+        run: |
+          python3 scripts/ops_alert.py "美股資訊抓取" "建網站資料（build_views）" /tmp/views.log || true
+          echo "::error::建網站資料有段沒建好（其他段和推播照跑），見上面 Build data views 的 log"
+          exit 1
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

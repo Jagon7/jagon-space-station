@@ -1,5 +1,5 @@
 {
- "updatedAt": "2026-12-28T22:02+08:00",
+ "updatedAt": "2026-12-30T22:09+08:00",
  "note": "疑似投信連續賣（盤中參考名單，scripts/wap_live.py）：11:30 用 09:00～11:30 的 5 分鐘主動買賣失衡 t 值 ≤ −4.76、最多 5 檔。list[].trust＝投信當天買賣超（張）、trustPct＝÷ 當天成交張數 %、trustNext／trustNextPct＝下一個交易日；收盤後補（data/insti）。只當參考，不是交易訊號；順勢放空到收盤回測每筆 −0.4%（扣成本），不要追",
  "th": -4.76,
  "days": [
@@ -418,7 +418,10 @@
      "px": 790.0,
      "chg": -1.61,
      "trust": -1253,
-     "trustPct": -62.3
+     "trustPct": -62.3,
+     "trustNext": 264,
+     "trustNextPct": 32.1,
+     "nextDate": "2026-12-29"
     },
     {
      "code": "2891",
@@ -431,7 +434,10 @@
      "px": 55.6,
      "chg": -1.41,
      "trust": -97135,
-     "trustPct": -69.1
+     "trustPct": -69.1,
+     "trustNext": -9255,
+     "trustNextPct": -15.9,
+     "nextDate": "2026-12-29"
     },
     {
      "code": "3231",
@@ -444,7 +450,10 @@
      "px": 146.0,
      "chg": -0.68,
      "trust": -2253,
-     "trustPct": -12.6
+     "trustPct": -12.6,
+     "trustNext": -2291,
+     "trustNextPct": -11.9,
+     "nextDate": "2026-12-29"
     },
     {
      "code": "2881",
@@ -457,7 +466,10 @@
      "px": 122.0,
      "chg": -2.0,
      "trust": -12450,
-     "trustPct": -52.0
+     "trustPct": -52.0,
+     "trustNext": 77,
+     "trustNextPct": 1.0,
+     "nextDate": "2026-12-29"
     },
     {
      "code": "2886",
@@ -470,7 +482,83 @@
      "px": 41.9,
      "chg": -1.87,
      "trust": -18201,
-     "trustPct": -41.1
+     "trustPct": -41.1,
+     "trustNext": -18463,
+     "trustNextPct": -43.0,
+     "nextDate": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-29",
+   "at": "11:30",
+   "pool": 100,
+   "valid": 99,
+   "th": -4.76,
+   "list": [
+    {
+     "code": "4904",
+     "name": "遠傳",
+     "imb": -0.4398,
+     "tstat": -8.82,
+     "bars": 30,
+     "buy": 1.64,
+     "sell": 4.22,
+     "px": 100.0,
+     "chg": -0.99,
+     "trust": -6519,
+     "trustPct": -51.1,
+     "trustNext": -5722,
+     "trustNextPct": -43.2,
+     "nextDate": "2026-12-30"
+    },
+    {
+     "code": "3260",
+     "name": "威剛",
+     "imb": -0.2575,
+     "tstat": -5.16,
+     "bars": 30,
+     "buy": 4.77,
+     "sell": 8.08,
+     "px": 323.0,
+     "chg": -1.52,
+     "trust": -1616,
+     "trustPct": -21.3,
+     "trustNext": -1664,
+     "trustNextPct": -26.2,
+     "nextDate": "2026-12-30"
+    },
+    {
+     "code": "3044",
+     "name": "健鼎",
+     "imb": -0.1294,
+     "tstat": -5.04,
+     "bars": 30,
+     "buy": 3.8,
+     "sell": 4.93,
+     "px": 498.5,
+     "chg": 3.74,
+     "trust": -709,
+     "trustPct": -24.1,
+     "trustNext": -755,
+     "trustNextPct": -32.1,
+     "nextDate": "2026-12-30"
+    },
+    {
+     "code": "2382",
+     "name": "廣達",
+     "imb": -0.2671,
+     "tstat": -5.0,
+     "bars": 30,
+     "buy": 4.29,
+     "sell": 7.43,
+     "px": 289.0,
+     "chg": -2.19,
+     "trust": 280,
+     "trustPct": 3.2,
+     "trustNext": 345,
+     "trustNextPct": 3.8,
+     "nextDate": "2026-12-30"
     }
    ]
   }

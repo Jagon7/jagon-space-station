@@ -58,6 +58,7 @@ jobs:
 
       - name: Fetch broker branch trades
         run: python3 scripts/fetch_broker.py
+        continue-on-error: true   # 富邦分點網站偶爾連不上（12/30 14:21）；分點是附帶資料，不能拖垮 ETF 持股的提交
         env:
           JSS_DATA_DIR: ./data
 

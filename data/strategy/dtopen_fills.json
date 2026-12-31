@@ -1,0 +1,133 @@
+{
+"date": "2026-12-31",
+"strats": {
+"g85": {
+"3653": {
+"name": "健策",
+"z": null,
+"rank": null,
+"close": 5570.0,
+"stop": 5985,
+"gap": -3.05,
+"open": 5400.0,
+"picked": false,
+"skip": "開太低（< 5570）"
+}
+},
+"gWeak": {
+"3029": {
+"name": "零壹",
+"z": null,
+"rank": null,
+"close": 184.5,
+"stop": 198.0,
+"open": 184.5,
+"gap": 0.0,
+"picked": true,
+"pushAt": "09:19:59",
+"stopAt": "12:08",
+"stopPx": 199.0
+},
+"3704": {
+"name": "合勤控",
+"z": null,
+"rank": null,
+"close": 58.8,
+"stop": 63.2,
+"open": 58.9,
+"gap": 0.17,
+"picked": true,
+"pushAt": "09:19:59"
+},
+"2453": {
+"name": "凌群",
+"z": null,
+"rank": null,
+"close": 66.8,
+"stop": 71.8,
+"open": 67.9,
+"gap": 1.65,
+"picked": true,
+"pushAt": "09:19:59"
+},
+"6140": {
+"name": "訊達",
+"z": null,
+"rank": null,
+"close": 34.8,
+"stop": 37.4,
+"open": 34.8,
+"gap": 0.0,
+"picked": true,
+"pushAt": "09:19:59"
+},
+"5258": {
+"name": "虹堡",
+"z": null,
+"rank": null,
+"close": 58.5,
+"stop": 62.8,
+"open": 59.2,
+"gap": 1.2,
+"picked": true,
+"pushAt": "09:19:59"
+},
+"6443": {
+"name": "元晶",
+"z": null,
+"rank": null,
+"close": 26.2,
+"stop": 28.15,
+"open": 26.2,
+"gap": 0.0,
+"picked": true,
+"pushAt": "09:19:59"
+},
+"4979": {
+"name": "華星光",
+"z": null,
+"rank": null,
+"close": 315.0,
+"stop": 338.5,
+"gap": -1.75,
+"open": 309.5,
+"picked": false,
+"skip": "開太低（< +0%）"
+},
+"6472": {
+"name": "保瑞",
+"z": null,
+"rank": null,
+"close": 377.0,
+"stop": 405.0,
+"gap": -0.93,
+"open": 373.5,
+"picked": false,
+"skip": "開太低（< +0%）"
+},
+"4908": {
+"name": "前鼎",
+"z": null,
+"rank": null,
+"close": 134.5,
+"stop": 144.5,
+"gap": -1.86,
+"open": 132.0,
+"picked": false,
+"skip": "開太低（< +0%）"
+},
+"6112": {
+"name": "邁達特",
+"z": null,
+"rank": null,
+"close": 48.9,
+"stop": 52.5,
+"gap": 3.27,
+"open": 50.5,
+"picked": false,
+"skip": "開太高（≥ +3%）"
+}
+}
+},
+"asof": null
+}

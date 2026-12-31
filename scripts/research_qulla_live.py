@@ -24,7 +24,7 @@ from research_px import limits  # noqa: E402
 Q, L, G = M.Q, M.Q.L, M.Q.G
 DATA = Path(os.environ.get("JSS_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 OUT = DATA / "strategy" / "qm_ep_paper.json"
-START, TARGET, DAYS, RETRY = "2026-12-28", 100, 60, 5           # 滿 100 筆而且滿 60 個交易日才檢討（訊號常擠在大漲那幾天）
+START, TARGET, DAYS, RETRY = "2026-12-28", 100, 60, 10           # 滿 100 筆而且滿 60 個交易日才檢討（訊號常擠在大漲那幾天）
 P, STOP = M.LEAD["ep"]
 DELAYS = {"晚 3 分鐘": 3, "晚 10 分鐘": 10}                          # 對照：1＝規則版（看到突破的下一分鐘）
 BT = {"sharpe": 1.27, "avg": 2.09, "win": 35, "mdd": -33.6, "hold": 10, "late3": 1.93, "late10": 0.73, "close": 2.64}
@@ -260,7 +260,7 @@ def run(bd: Path):
         st["trades"] += rows
         x = old or {"recordedAt": now, "light": int(Q._F["light"][t]), "cands": len(js), "n": 0, "thin": [], "b50": round(float(np.nan_to_num(G["r1"][t, 0])), 6)}
         x.update(missing=[G["codes"][j] for _, j in miss], thin=x["thin"] + [G["codes"][j] for _, j in thin], n=x["n"] + len(rows))
-        x["why"] = f"缺 {len(miss)} 檔 1 分 K，下次補" if miss else "" if x["n"] else "沒有股票跳空 5% 以上又有好營收" if not x["cands"] else "有候選，但沒有過開盤 5 分鐘高點（或 1 分 K 不能用）"
+        x["why"] = f"缺 {len(miss)} 檔 1 分 K（沒抓到，或流量要留給隔天盤中），之後補" if miss else "" if x["n"] else "沒有股票跳空 5% 以上又有好營收" if not x["cands"] else "有候選，但沒有過開盤 5 分鐘高點（或 1 分 K 不能用）"
         st["days"][d] = x
     st["trades"].sort(key=lambda r: (r["in"], r["min"], -r["rank"]))
     for r in st["trades"]:

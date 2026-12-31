@@ -34,8 +34,19 @@ SLICE_MIN = 15
 LIVE_DIR = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "flow-live"
 
 
+BOOT_FAILS: list[str] = []   # 啟動時「沒啟動」的模組（12/30 融券回補放空缺 numpy 沒啟動，只留一行 log）
+BOOT_FAIL_FILE = Path("/tmp/flow_boot_fail.txt")   # workflow 最後一步讀它，有內容就把工作標成失敗
+
+
 def log(*a):
-    print(f"[{datetime.now(TPE):%H:%M:%S}]", *a, flush=True)
+    msg = " ".join(str(x) for x in a)
+    print(f"[{datetime.now(TPE):%H:%M:%S}]", msg, flush=True)
+    if "沒啟動" in msg and not msg.startswith("快照計數"):   # 快照計數只是記錄用
+        BOOT_FAILS.append(msg)
+        try:
+            BOOT_FAIL_FILE.write_text("\n".join(BOOT_FAILS), encoding="utf-8")
+        except OSError:
+            pass
 
 
 def universe(extra=()):
@@ -71,6 +82,8 @@ class Flow:
         self.nh = None   # 大型低當沖比新高（試行）盤中停損（nh_lowdt_live.StopWatch）
         self.v1x = None  # 當沖比暴增等力竭（dt50_intraday.V1XWatch）
         self.wap = None  # 疑似投信連續賣（wap_live.WapWatch）：每 5 分鐘主動買賣金額，11:30 推參考名單
+        self.sampled: set = set()   # 改成取樣的股票：用累計外盤／內盤張數×均價，不逐筆累加（SAMPLE）
+        self.fresh: set = set()     # 這一輪取樣有收到的
 
     def on_tick(self, _exchange, t):
         if getattr(t, "intraday_odd", False):
@@ -121,6 +134,14 @@ class Flow:
                 pass
         v = float(t.volume or 0)
         ask, bid = float(getattr(t, "trade_ask_vol_sum", 0) or 0), float(getattr(t, "trade_bid_vol_sum", 0) or 0)
+        if code in self.sampled:   # 取樣：整天累計張數 × 均價（第一筆就是累計，不扣）
+            if t.datetime.hour * 60 + t.datetime.minute >= 13 * 60 + 30:
+                return
+            with self.lock:
+                self.s[code] = {"out": 0.0, "in": 0.0, "a0": ask, "b0": bid, "avg": float(t.avg_price or t.close or 0),
+                                "close": float(t.close), "chg": float(t.pct_chg or 0), "amt": float(t.total_amount or 0), "ts": t.datetime.strftime("%H:%M:%S")}
+                self.fresh.add(code)
+            return
         with self.lock:
             st = self.s.get(code)
             if st is None:
@@ -233,6 +254,173 @@ def publish(doc, push: bool):
     subprocess.run(g + ["branch", "-m", "live"], capture_output=True)
 
 
+class SnapMeter:
+    """永豐行情流量：記本程式各檔案叫了幾次快照／K 線／ticks、共幾檔，每 5 分鐘連同總用量寫進 log。
+    流量每天下午約 14 點重置，上限約 524 MB，盤中曾用爆；12/30 收盤後還找不到每 5 分鐘 21 MB 的來源，所以每 5 分鐘都記。
+    12/30 包 api.snapshots 失敗（實例屬性唯讀，AttributeError）→ 改包類別方法"""
+
+    def __init__(self, api):
+        self.api, self.n, self.last, self.left = api, {}, None, None
+        cls = type(api)
+        for name in ("snapshots", "kbars", "ticks"):
+            try:
+                raw = getattr(cls, name)
+
+                def wrap(self_api, *a, _raw=raw, _name=name, **kw):
+                    f = sys._getframe(1).f_code.co_filename.rsplit("/", 1)[-1].removesuffix(".py")
+                    c = self.n.setdefault((_name, f), [0, 0])
+                    c[0] += 1
+                    arg = a[0] if a else kw.get("contracts", kw.get("contract"))
+                    c[1] += len(arg) if isinstance(arg, (list, tuple)) else 1
+                    return _raw(self_api, *a, **kw)
+
+                setattr(cls, name, wrap)
+            except Exception as e:  # noqa: BLE001  包不起來就只記總用量
+                print(f"[{datetime.now(TPE):%H:%M:%S}] 流量計數（{name}）包不起來：{type(e).__name__}", flush=True)
+
+    def report(self, now, force=False):
+        if not force and self.last and (now - self.last).total_seconds() < 5 * 60:
+            return
+        self.last = now
+        try:
+            u = self.api.usage()
+            self.left = u.remaining_bytes / 1e6
+            mb = f"已用 {u.bytes / 1e6:.1f} MB，剩 {u.remaining_bytes / 1e6:.0f} MB，連線 {getattr(u, 'connections', '?')}"
+        except Exception as e:  # noqa: BLE001
+            mb = f"讀不到（{type(e).__name__}）"
+        per = "、".join(f"{k[1]} {k[0]} {v[0]} 次 {v[1]} 檔" for k, v in sorted(self.n.items(), key=lambda t: -t[1][1]))
+        log(f"永豐流量：{mb}；本程式累計 {per or '0 次'}")
+
+
+# 省流量日（2026-12-30 coordinator 依推薦選定，只停 12/31 一天；使用者回來可改）：09:00 起只訂推播、停損、進場要用的股票，
+# 資金流向頁和疑似投信 11:30 名單當天停。12/30 盤中光逐筆就用了約 617 MB，上限 524 MB。
+LEAN_DAYS = {"2026-12-31": "今天省永豐行情流量，只訂推播和停損要用的股票，資金流向不更新"}
+SHED_MB, WAP_DROP_MB = 420, 120   # 剩不到 420 MB 開始停訂（12/29 盤中用了約 745 MB，上限只有 524 MB）；剩不到 120 MB 連疑似投信股池也停（快照要留給模擬單進場、量價齊揚、13:15／13:20 判斷）
+WAP_END, ENTRY_END = (11, 30), (9, 47)   # 09:47 以後當沖都進場完了：只留有部位（還沒停損）的逐筆
+
+
+def active_codes(w) -> set:
+    """監控程式裡還需要逐筆的股票：有部位、還沒停損的；看不出來就全部"""
+    go, fired = getattr(w, "go", None), getattr(w, "fired", None)
+    if isinstance(go, dict):
+        st = getattr(w, "stopped", set())
+        return {k[1] if isinstance(k, tuple) else k for k in go if k not in st}
+    if isinstance(fired, dict):
+        st = getattr(w, "stopped", set())
+        return {c for c in fired if c not in st}
+    return set(w.codes())
+
+
+# 資金流向「每 5 分鐘短暫訂閱」（使用者 12/29：改成 5 分鐘更新一次；12/31 實測短暫訂閱第一筆就帶當天累計外盤＋內盤）
+#   on＝True：from 之後，只給資金流向用的股票（推播、停損、疑似投信股池以外）改成每 every 分鐘訂閱 secs 秒、拿到累計就退訂；
+#   推播和停損要盯的照舊連續訂閱。13:25 後不再取樣（13:30 收盤集合競價不算主動買賣）。2026-12-31 使用者在決定卡選「改成每 5 分鐘（加開關）」，1/4 起開。
+SAMPLE = {"on": True, "from": (9, 16), "every": 5, "secs": 15, "last": (13, 25)}
+
+
+class Sampler(threading.Thread):
+    def __init__(self, api, sj, flow, shed, keep_fn, codes):
+        super().__init__(daemon=True)
+        self.api, self.sj, self.flow, self.shed, self.keep_fn, self.codes = api, sj, flow, shed, keep_fn, list(codes)
+        self.rounds, self.got = 0, []
+
+    def _sub(self, c, on: bool):
+        k = self.api.Contracts.Stocks[c]
+        (self.api.subscribe if on else self.api.unsubscribe)(k, quote_type=self.sj.QuoteType.Tick, version=self.sj.QuoteVersion.v1)
+
+    def run(self):
+        try:
+            self._run()
+        except Exception as e:  # noqa: BLE001
+            log(f"資金流向取樣停了：{e}")
+
+    def _run(self):
+        start = datetime.now(TPE).replace(hour=SAMPLE["from"][0], minute=SAMPLE["from"][1], second=0, microsecond=0)
+        while datetime.now(TPE) < start:
+            time.sleep(5)
+        now = datetime.now(TPE)
+        keep = set(self.keep_fn(now, 1e9))
+        drop = sorted(self.shed.on - keep)
+        for c in drop:   # 只給資金流向用的：改成取樣
+            try:
+                self._sub(c, False)
+            except Exception:  # noqa: BLE001
+                pass
+            self.shed.on.discard(c)
+        log(f"資金流向改成每 {SAMPLE['every']} 分鐘取樣：{len(drop)} 檔停連續訂閱，留 {len(self.shed.on)} 檔給推播")
+        last = now.replace(hour=SAMPLE["last"][0], minute=SAMPLE["last"][1])
+        while True:
+            now = datetime.now(TPE)
+            if now > last:
+                return
+            todo = [c for c in self.codes if c not in self.shed.on]
+            with self.flow.lock:
+                self.flow.sampled |= set(todo)
+                self.flow.fresh = set()
+            for c in todo:
+                try:
+                    self._sub(c, True)
+                except Exception:  # noqa: BLE001
+                    pass
+            time.sleep(SAMPLE["secs"])
+            for c in todo:
+                if c not in self.shed.on:
+                    try:
+                        self._sub(c, False)
+                    except Exception:  # noqa: BLE001
+                        pass
+            self.rounds += 1
+            self.got.append((now.strftime("%H:%M"), len(self.flow.fresh & set(todo)), len(todo)))
+            if self.rounds % 6 == 1:
+                log(f"資金流向取樣 {now:%H:%M}：{len(self.flow.fresh & set(todo))}／{len(todo)} 檔有成交")
+            nxt = (now + timedelta(minutes=SAMPLE["every"])).replace(second=0, microsecond=0)
+            nxt = nxt.replace(minute=nxt.minute - nxt.minute % SAMPLE["every"])
+            while datetime.now(TPE) < nxt:
+                time.sleep(1)
+
+
+class Shed:
+    """永豐流量快用完時，停掉「只給資金流向頁用」的逐筆訂閱。推播要用的（停損、力竭、開盤推播、疑似投信 11:30 前的股池）照留。
+    流量用完時快照只回空值（12/29 10:37 起快照全斷，量價齊揚 13:15、動能輪動 13:20 都沒做到）；逐筆是主要用量（推測：快照 4,000 檔次 < 0.1 MB）"""
+
+    def __init__(self, api, sj, codes, keep_fn, send=None):
+        self.api, self.sj, self.on, self.keep_fn, self.send = api, sj, set(codes), keep_fn, send
+        self.at = None
+
+    def check(self, now, left, why=None):
+        if left is None or left >= SHED_MB:
+            return
+        keep = set(self.keep_fn(now, left))
+        drop = sorted(self.on - keep)
+        if not drop:
+            return
+        first = self.at is None
+        self.at = self.at or now.strftime("%H:%M")
+        bad = 0
+        for c in drop:
+            try:
+                self.api.unsubscribe(self.api.Contracts.Stocks[c], quote_type=self.sj.QuoteType.Tick, version=self.sj.QuoteVersion.v1)
+            except Exception:  # noqa: BLE001
+                bad += 1
+            self.on.discard(c)
+        log(f"{why or f'永豐流量剩 {left:.0f} MB'}：停訂 {len(drop)} 檔逐筆（失敗 {bad}），留 {len(self.on)} 檔給推播")
+        if first and self.send:
+            try:
+                from line_flex import Msg
+                if why:
+                    m = Msg("ℹ️ 今天省永豐行情流量", f"{now:%m/%d %H:%M}", accent="#64748B")
+                    m.line(f"{why}：停訂 {len(drop)} 檔逐筆，留推播要盯的 {len(self.on)} 檔；09:47 後只留有部位的。"
+                           "停損、開盤推播、13:15 判斷照常；疑似投信 11:30 今天不出名單", color="#DC2626")
+                    self.send(m)
+                    return
+                m = Msg("⚠️ 永豐行情流量快用完", f"{now:%m/%d %H:%M}", accent="#64748B")
+                m.line(f"剩 {left:.0f} MB（上限約 524 MB，每天下午約 14 點重置）→ 資金流向頁停掉 {len(drop)} 檔逐筆，"
+                       f"只留推播要盯的 {len(self.on)} 檔；停損、盤中推播照常，資金流向 {self.at} 以後只算留下的股票"
+                       f"；09:47 後只留有部位的，剩不到 {WAP_DROP_MB} MB 時疑似投信 11:30 名單也停", color="#DC2626")
+                self.send(m)
+            except Exception as e:  # noqa: BLE001
+                log(f"流量通知推播失敗：{e}")
+
+
 def fast_wait(sec: float, watch: list, clock=lambda: datetime.now(TPE), sleep=time.sleep):
     """等 sec 秒；08:59～09:08 改成每 3 秒看一次進場（09:01 晚一分鐘每筆就少約 0.08%）。
     快到 09:01、09:05 時先不回主迴圈，免得卡在 git 推送或其他快照"""
@@ -287,7 +475,8 @@ def main():
         log(f"推播模組載入失敗：{e}")
     try:
         import exhaust_live
-        ex = exhaust_live.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today.isoformat(), send=send, log=log)
+        ex = exhaust_live.Exhaust.load(ROOT / "public" / "data" / "exhaust.json", today.isoformat(), send=send, log=log,
+                                       record=DATA / "strategy" / "exhaust_fills.json")
         log(f"早盤力竭反轉：偵測 {len(ex.codes())} 檔" if ex else "早盤力竭反轉：沒有今天的候選（public/data/exhaust.json）")
     except Exception as e:  # noqa: BLE001
         log(f"早盤力竭反轉偵測沒啟動：{e}")
@@ -295,13 +484,36 @@ def main():
     try:
         import limitup_live
         lu = limitup_live.LimitupLive.load(DATA / "strategy" / "limitup_lock.json", today.isoformat(), send=send, log=log)
+        try:
+            _lk = json.loads((DATA / "strategy" / "limitup_lock.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _lk = {}
+        if lu is None and _lk.get("next") == today.isoformat() and not _lk.get("ready"):   # 前一晚分點缺太多（ready=false）：08:25 85g 早盤會重抓 → 08:52 前每分鐘從 main 重讀（2026-12-30 富邦分點 410；模擬單 PR 796 同樣做法）
+            import subprocess
+            import tempfile
+            while lu is None and (datetime.now(TPE).hour, datetime.now(TPE).minute) < (8, 52):
+                try:
+                    subprocess.run(["git", "-C", str(ROOT), "fetch", "-q", "origin", "main"], timeout=20, check=True)
+                    raw = subprocess.run(["git", "-C", str(ROOT), "show", "origin/main:data/strategy/limitup_lock.json"],
+                                         capture_output=True, text=True, encoding="utf-8", timeout=20, check=True).stdout
+                    with tempfile.TemporaryDirectory() as tdir:
+                        tp = Path(tdir) / "limitup_lock.json"
+                        tp.write_text(raw, encoding="utf-8")
+                        lu = limitup_live.LimitupLive.load(tp, today.isoformat(), send=send, log=log)
+                    if lu is not None:
+                        log("漲停隔日黑K：從 main 讀到早上重抓好的名單")
+                        break
+                except Exception as e:  # noqa: BLE001
+                    log(f"漲停隔日黑K 重讀 main 失敗：{e}")
+                time.sleep(60)
         log(f"漲停隔日黑K：開盤判斷 {len(lu.codes())} 檔" if lu else "漲停隔日黑K：沒有今天的候選（data/strategy/limitup_lock.json）")
     except Exception as e:  # noqa: BLE001
         log(f"漲停隔日黑K 開盤通知沒啟動：{e}")
     dto = None
     try:   # 85g、高當沖比、空族群弱勢：開盤後推今日標的＋停損（2026-12-23 使用者要所有當沖策略都即時推）
         import dt_open_live
-        dto = dt_open_live.OpenWatch.load(DATA / "strategy" / "dt_morning.json", today.isoformat(), send=send, log=log)
+        dto = dt_open_live.OpenWatch.load(DATA / "strategy" / "dt_morning.json", today.isoformat(), send=send, log=log,
+                                          record=DATA / "strategy" / "dtopen_fills.json")   # 每日復盤用（2026-12-30）
         log(f"當沖開盤推播：盯 {len(dto.codes())} 檔")
     except Exception as e:  # noqa: BLE001
         log(f"當沖開盤推播沒啟動：{e}")
@@ -380,6 +592,20 @@ def main():
     flow.wap = wap
     api = sj.Shioaji()
     api.login(api_key=os.environ["SHIOAJI_API_KEY"], secret_key=os.environ["SHIOAJI_SECRET_KEY"], subscribe_trade=False)
+    meter = SnapMeter(api)
+    watchers = [w for w in (ex, lu, dto, bko, d50, v1x, nh, *new) if w is not None]
+
+    def keep_codes(now, left):
+        hm = (now.hour, now.minute)
+        k = set().union(*(active_codes(w) if hm >= ENTRY_END else set(w.codes()) for w in watchers))
+        if wap is not None and hm < WAP_END:
+            if left >= WAP_DROP_MB:
+                k |= set(wap.codes)
+            elif not getattr(wap, "cut_at", None):
+                wap.cut_at = now.strftime("%H:%M")   # 11:30 改推「今天不出名單」
+        return k
+
+    shed = Shed(api, sj, codes, keep_codes, send=send)
     api.set_on_tick_stk_v1_callback(flow.on_tick)
     if dto is not None:
         dto.api = api
@@ -430,6 +656,13 @@ def main():
         covernext_intraday.start(api, today.isoformat(), send=send, log=log)
     except Exception as e:  # noqa: BLE001
         log(f"融券最後回補日隔天放空沒啟動：{e}")
+        if send:   # 2026-12-30 沒啟動卻只寫在 log，使用者沒收到任何通知
+            try:
+                from line_flex import Msg
+                send(Msg("⚠️ 融券最後回補日隔天放空：今天盤中程式沒啟動", f"{today:%m/%d}", accent="#DC2626")
+                     .line("09:00 定案和停損不會推，請看昨晚的名單；報價收盤後會補記"))
+            except Exception as e2:  # noqa: BLE001
+                log(f"沒啟動的通知也推播失敗：{e2}")
     try:   # 動能輪動改法驗證（docs/research/verify3.md，2026-12-28 起只記錄）：13:20 快照記觀察名單價格 → data/strategy/momo_px13.json
         import momo_px13
         momo_px13.start(api, today.isoformat(), log)
@@ -456,6 +689,21 @@ def main():
         except Exception as e:  # noqa: BLE001
             log(f"{c} 訂閱失敗：{e}")
     log(f"已訂閱 {ok} 檔")
+    sampler = None
+    if SAMPLE["on"] and not LEAN_DAYS.get(today.isoformat()):
+        sampler = Sampler(api, sj, flow, shed, keep_codes, codes)
+        sampler.start()
+    other = [x for x in BOOT_FAILS if not x.startswith("融券最後回補日")]   # 融券那個自己會推
+    if other and send:
+        try:
+            from line_flex import Msg
+            m = Msg("🛠 盤中監控有程式沒啟動", f"{today:%m/%d} 開盤前", accent="#DC2626")
+            for x in other:
+                m.line(x[:200])
+            m.line("這些今天盤中不會推播；營運會修。其他照常")
+            send(m)
+        except Exception as e:  # noqa: BLE001
+            print(f"沒啟動的通知推播失敗：{e}", flush=True)
 
     end = datetime.now(TPE).replace(hour=hh, minute=mm, second=0, microsecond=0)
     open_t = datetime.now(TPE).replace(hour=9, minute=0, second=0, microsecond=0)
@@ -519,7 +767,22 @@ def main():
                 ovn.check(now)
             except Exception as e:  # noqa: BLE001
                 log(f"鎖漲停打開低接檢查失敗：{e}")
+        meter.report(now, done)
+        try:
+            lean = LEAN_DAYS.get(today.isoformat()) if now >= open_t else None
+            if lean and wap is not None and not getattr(wap, "cut_why", None):
+                wap.cut_why = "今天省永豐行情流量，股池沒有訂閱逐筆"
+            shed.check(now, 0 if lean else meter.left, why=lean)
+        except Exception as e:  # noqa: BLE001
+            log(f"停訂檢查失敗：{e}")
         doc = flow.snapshot(cover, "closed" if done else ("live" if now >= open_t else "pre"))
+        if LEAN_DAYS.get(today.isoformat()) and now >= open_t:
+            doc["paused"] = LEAN_DAYS[today.isoformat()] + f"（{shed.at or '09:00'} 起只剩推播要盯的股票）"
+        if sampler is not None and now >= open_t.replace(hour=SAMPLE["from"][0], minute=SAMPLE["from"][1]):
+            doc["sampleEvery"] = SAMPLE["every"]   # 網站標「每 5 分鐘更新」
+            doc["sampleFrom"] = "%02d:%02d" % SAMPLE["from"]
+        if shed.at:
+            doc["shedAt"] = shed.at   # 這個時間以後只有留下的股票有逐筆
         publish(doc, not a.no_push)
         log(f"{len(flow.s)} 檔有成交，總淨額 {doc['total']['net']:+.1f} 億，內外盤校正 {flow.votes}")
         if done:

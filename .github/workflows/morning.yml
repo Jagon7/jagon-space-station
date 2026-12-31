@@ -46,8 +46,14 @@ jobs:
       - name: Refresh investor conferences (MOPS; announcements after last night's fetch)
         run: python3 scripts/fetch_fundamentals.py events --minutes 5
         continue-on-error: true
+      # 建網站資料：build_views 一段出錯其他段照建（網站 #784），後面的名單／推播照跑；推播最後標「有幾段沒建好」，
+      # 這次執行最後發 Telegram 並標失敗（2026-12-30：12/29 一頁讀錯格式就讓整批停掉）
       - name: Build data views
-        run: TZ=Asia/Taipei python3 scripts/build_views.py > /dev/null
+        id: views
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          TZ=Asia/Taipei python3 scripts/build_views.py > /tmp/views.log 2>&1 || { tail -40 /tmp/views.log; exit 1; }
       - name: Market risk alert (held overnight)
         continue-on-error: true
         run: TZ=Asia/Taipei python3 scripts/notify.py --risk-alert
@@ -94,6 +100,16 @@ jobs:
           git commit -m "notify: morning brief sent"
           for i in 1 2 3 4 5; do
             git push && exit 0
+            sleep $((i * 5))   # main 很忙時等一下再重試（12/25 台指期訊號連 5 次推不上去）
             git pull --rebase --autostash -X theirs origin main || { git rebase --abort || true; git pull --no-rebase --autostash -X ours origin main || true; }
           done
           exit 1
+      - name: Report build failure
+        if: always() && steps.views.outcome == 'failure'
+        run: |
+          python3 scripts/ops_alert.py "盤前快報" "建網站資料（build_views）" /tmp/views.log || true
+          echo "::error::建網站資料有段沒建好（其他段和推播照跑），見上面 Build data views 的 log"
+          exit 1
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

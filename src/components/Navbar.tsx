@@ -46,6 +46,7 @@ const navItems: NavItem[] = [
     label: "當沖",
     children: [
       { label: "明日當沖名單（推播順序）", href: "/dt-preview" },
+      { label: "自動下單部位與每日結果", href: "/autotrade" },
       { label: "散戶擁擠力竭", href: "/turnover" },
       { label: "85g 當沖策略", href: "/85g" },
       { label: "空族群弱勢", href: "/group-weak" },

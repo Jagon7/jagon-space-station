@@ -1,7 +1,7 @@
 "use client";
 
 import { useStaticJson } from "@/lib/static-json";
-import { byPreview, ScoreCell, scoreNote, usePreviewRank } from "./previewRank";
+import { byPreview, lowCount, lowText, ScoreCell, scoreNote, usePreviewRank } from "./previewRank";
 
 type C = { code: string; name: string; close: number; ret: number; rank: number; turnover: number; dt: number | null; valYi: number; tier: "A" | "B";
   hiLo: number; hiHi: number; gapMax: number; stopCap: number };
@@ -15,6 +15,8 @@ export default function ExhaustSection() {
   const rank = usePreviewRank("exhaust", data?.next);
   if (!data) return null;
   const bt = data.backtest;
+  const cand = byPreview(data.cand, rank);
+  const nLow = lowCount(data.cand, rank);
   return (
     <section className="mb-6 rounded-xl border border-[#0891b2]/50 bg-[#0d1220] p-4">
       <div className="mb-1 text-sm font-semibold text-white">散戶擁擠＋早盤力竭反轉：{md(data.next)} 候選（{md(data.asof)} 收盤）</div>
@@ -25,7 +27,8 @@ export default function ExhaustSection() {
         不要開盤就空（2025/6 起開盤空已不賺）；開高 ≥ 3% 整天不做。09:45 前開盤後拉高 ≥ 2%、最高在下面的區間（+3%～+9%），之後第一根 5 分 K 收盤跌破前一根 5 分 K 最低 → 放空（盤中即時推 Telegram）；
         停損＝昨收 +7.5%、13:25 前回補。1 分 K 回測 {bt.period}{data.rule?.onlyA ? "（只做散戶擁擠）" : ""}：每筆 +{bt.all.avg}%、勝率 {bt.all.win}%、{bt.all.n.toLocaleString()} 筆{data.rule?.onlyA ? `（拿掉的高週轉 +${bt.B.avg}%、勝率 ${bt.B.win}%）` : `（散戶擁擠 +${bt.A.avg}%、高週轉 +${bt.B.avg}%）`}。
       </p>
-      {data.cand.length ? (
+      {nLow > 0 && <p className="mb-1 text-[11px] text-[#7c8aa0]">{lowText(nLow)}</p>}
+      {cand.length ? (
         <div className="overflow-x-auto">
             <p className="mb-1 text-[11px] text-[#7c8aa0]">{scoreNote(rank)}</p>
           <table className="w-full text-xs whitespace-nowrap">
@@ -37,7 +40,7 @@ export default function ExhaustSection() {
               </tr>
             </thead>
             <tbody className="font-mono">
-              {byPreview(data.cand, rank).map((c) => (
+              {cand.map((c) => (
                 <tr key={c.code} className="border-b border-[#1a2336]">
                   <td className="py-1.5 font-sans whitespace-nowrap"><span className="text-slate-200">{c.name}</span><span className="ml-1.5 text-[#8b97ab]">{c.code}</span></td>
                     <ScoreCell code={c.code} rank={rank} />

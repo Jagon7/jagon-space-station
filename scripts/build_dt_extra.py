@@ -77,6 +77,13 @@ def build_panic(data_dir: Path, out: Path, days: int = 30):
     reg = _load(data_dir / "research" / "registry.json", {}) or {}
     mc = _load(data_dir / "strategy" / "margincall_pre.json", {}) or {}
     files = sorted((data_dir / "flow").glob("20*.json"))
+    try:   # 明天名單：連最好情況都低於門檻的不列（推播也不列）；名單檔照留
+        import strat_score as SS
+        ctx = SS.Ctx(mc["next"])
+        pre_low = {c["code"] for c in mc.get("cand") or [] if (SS.score("mcpre", c["code"], ctx) or {}).get("status") == "no"}
+    except Exception as e:  # noqa: BLE001
+        print(f"連跌開低評分失敗，不排除：{e}")
+        pre_low = set()
     hist = []
     for f in reversed(files):
         d = _load(f, {}) or {}
@@ -101,14 +108,16 @@ def build_panic(data_dir: Path, out: Path, days: int = 30):
             # 跟推播同一套：因子分數高 → 低，同分再看預期報酬
             return sorted(rows, key=lambda r: (-(r["score"] if r["score"] is not None else -99), -(r["ev"] if r["ev"] is not None else -99)))
 
+        mrows = ranked([row(x, "mcpre") for x in p.get("mc") or []])
+        mlow = [r for r in mrows if r["scoreStatus"] == "no"]
         hist.append({"date": d.get("date") or f.stem, "shareSim": p.get("shareSim"), "nSim": p.get("nSim"), "shareOpen": p.get("shareOpen"),
                      "tw0915": chk.get("twApprox"), "panic": ranked([row(x, "panic") for x in p.get("panic") or []]),
-                     "mc": ranked([row(x, "mcpre") for x in p.get("mc") or []])})
+                     "mc": [r for r in mrows if r["scoreStatus"] != "no"], "mcLow": len(mlow)})
         if len(hist) >= days:
             break
     doc = {"updatedAt": mc.get("updatedAt"),
            "pre": {"asof": mc.get("asof"), "next": mc.get("next"), "ready": mc.get("ready"), "params": mc.get("params"),
-                   "cand": mc.get("cand") or [], "skipped": mc.get("skipped") or [], "backtest": mc.get("backtest")},
+                   "cand": [c for c in mc.get("cand") or [] if c["code"] not in pre_low], "nLow": len(pre_low), "skipped": mc.get("skipped") or [], "backtest": mc.get("backtest")},
            "days": hist,
            "bt": {"panic": _reg(reg, "dt_panic"), "mcpre": _reg(reg, "dt_margincall_pre")},
            "evNote": evd.get("note")}
@@ -248,6 +257,18 @@ def build_climb(data_dir: Path, out: Path):
 TRIAL_NAMES = {"blackbody": "股性黑K", "weakpop": "弱勢股急漲（已取消）", "covernext": "融券最後回補日隔天放空"}
 
 
+def _entry_low(key: str, day: str | None, data_dir: Path) -> set:
+    """進場分數不到門檻的（前一晚就確定的＋09:00 開盤後判斷的），網頁名單不列"""
+    if not day:
+        return set()
+    try:
+        import entry_score
+        return entry_score.excluded(key, day, data_dir)
+    except Exception as e:  # noqa: BLE001
+        print(f"進場分數讀不到，不排除：{e}")
+        return set()
+
+
 def build_preview(data_dir: Path, out: Path):
     """當沖明日預覽：照推播順序。策略中文名和整體預期報酬取 strat_ev.json"""
     pv = _load(data_dir / "strategy" / "dt_preview.json", None)
@@ -258,8 +279,12 @@ def build_preview(data_dir: Path, out: Path):
         keys = sorted((pv.get("strats") or {}), key=lambda k: order.index(k) if k in order else len(order))
         for k in keys:
             e = evd.get(k) or {}
-            strats.append({"key": k, "name": e.get("name") or TRIAL_NAMES.get(k) or k, "th": e.get("th"), "evAll": _r((e.get("all") or {}).get("avg"), 2), "winAll": (e.get("all") or {}).get("win"),
-                           "rows": pv["strats"][k] or []})
+            rows = pv["strats"][k] or []   # 低於門檻的不給網頁列名單，只留代號（各頁候選表用來濾掉）；dt_preview.json 原檔照留
+            low = {r["code"] for r in rows if r.get("belowThreshold")}
+            if k == "g85":
+                low |= _entry_low("g85", pv.get("next"), data_dir) & {r["code"] for r in rows}
+            strats.append({"key": k, "low": sorted(low), "name": e.get("name") or TRIAL_NAMES.get(k) or k, "th": e.get("th"), "evAll": _r((e.get("all") or {}).get("avg"), 2), "winAll": (e.get("all") or {}).get("win"),
+                           **({"sharpe": pv["sharpe"].get(k)} if isinstance(pv.get("sharpe"), dict) else {}), "rows": [r for r in rows if r["code"] not in low]})
     doc = {"ready": pv is not None, "asof": (pv or {}).get("asof"), "next": (pv or {}).get("next"), "updatedAt": (pv or {}).get("updatedAt"),
            "stage": (pv or {}).get("stage"), "note": (pv or {}).get("note"), "strats": strats}
     _dump(out / "dt_preview.json", doc)
@@ -323,7 +348,7 @@ def _plain(s: str) -> str:
 
 
 def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
-    """股性黑K（dt_blackbody）、弱勢股急漲（dt_weakpop）試行頁：研究報告的 09:05 版數字（照抄表格，不重算）、registry、
+    """股性黑K（dt_blackk3，2026-12-30 起用偏黑分數）、弱勢股急漲（dt_weakpop）試行頁：研究報告的 09:05 版數字（照抄表格，不重算）、registry、
     營運紙上紀錄 data/strategy/dt_trial.json（還沒產生就空）、回測最近幾筆。候選讀 dt_preview.json（網站端）。"""
     import csv, shutil
     reg = (_load(data_dir / "research" / "registry.json", {}) or {}).get("items") or {}
@@ -333,14 +358,14 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
     bk = _load(data_dir / "strategy" / "blackk2_live.json", None) or {}
     doc = {"asof": live.get("asof"), "updatedAt": live.get("updatedAt"), "ready": bool(live), "strats": {},
            "list": {"ready": bool(bk), "asof": bk.get("asof"), "next": bk.get("next"), "updatedAt": bk.get("updatedAt"), "dtReady": bk.get("dtReady"),
-                    "top": bk.get("top"), "note": bk.get("note")}}
-    for key, rid in (("blackbody", "dt_blackbody"), ("weakpop", "dt_weakpop")):
+                    "top": bk.get("top"), "note": bk.get("note"), "mode": bk.get("mode"), "missing": bk.get("missing") or []}}
+    for key, rid in (("blackbody", "dt_blackk3"), ("weakpop", "dt_weakpop")):
         r = reg.get(rid) or {}
         md = root / "docs" / "research" / f"{rid}.md"
         sec = _md_sections(md.read_text(encoding="utf-8")) if md.exists() else {}
         def pick(prefix):
             return next((v for k, v in sec.items() if k.startswith(prefix)), [])
-        concl = [_plain(x) for x in pick("1. 結論") if x.strip()]
+        concl = [re.sub(r"^- ", "", _plain(x)) for x in pick("1. 結論") if x.strip() and not x.startswith("![")]
         t0905, period = [], None
         for x in pick("09:05 放空版"):
             c = [y.strip() for y in x.strip().strip("|").split("|")]
@@ -349,6 +374,9 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
                     period = c[0].replace("項目", "").strip("（）() ")
                 else:
                     t0905.append([c[0], c[1]])
+        if rid == "dt_blackk3":   # 這份報告全部就是 09:05 版：數字在第 2 節、期間在第 4 節
+            t0905 = [[_plain(y) for y in x.strip().strip("|").split("|")] for x in pick("2. 關鍵數值") if x.startswith("|")][2:]
+            period = next((_plain(x.lstrip("- ")).replace("資料時長：", "") for x in pick("4. 交易策略框架") if x.startswith("- 資料時長")), None)
         idea = [_plain(x.lstrip("- ")) for x in pick("3. 交易想法") if x.strip().startswith("-")]
         # 報告寫於上線前（「現在不上線。使用者同意才做紙上試行。」），2026-12-25 使用者已決定試行 → 拿掉這兩句免得誤會
         apply_ = [re.sub(r"現在不上線。\s*|使用者同意才做紙上試行。\s*", "", _plain(x)).strip() for x in pick("7. 怎麼應用")
@@ -356,7 +384,7 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
         apply_ = [x for x in apply_ if x]
         cases = [_plain(x.lstrip("- ")) for x in pick("7. 怎麼應用") if x.strip().startswith("-")]
         imgs = []
-        for x in pick("09:05 放空版") + pick("視覺化與持股明細"):
+        for x in pick("09:05 放空版") + pick("視覺化與持股明細") + (pick("1. 結論") if rid == "dt_blackk3" else []):
             m = re.search(r"!\[([^\]]*)\]\((img/[^)]+)\)", x)
             if m and (root / "docs" / "research" / m.group(2)).exists():
                 img_out.mkdir(parents=True, exist_ok=True)
@@ -370,6 +398,10 @@ def build_dt_trial(data_dir: Path, out: Path, recent: int = 30):
             for row in rows[1:][-recent:][::-1]:
                 if len(row) >= 7:
                     bt_recent.append({"date": row[0], "code": row[1], "name": row[2], "ret": _r(float(row[5]) if row[5] else None), "exit": row[6]})
+        f = data_dir / "research" / "reports" / "dt_blackk3_trades.csv"
+        if rid == "dt_blackk3" and f.exists():
+            with f.open(encoding="utf-8-sig") as fh:
+                bt_recent = [{"date": r["進場日"], "code": r["代號"], "name": r["名稱"], "ret": _r(float(r["報酬%（扣成本）"])), "exit": r["出場原因"]} for r in list(csv.DictReader(fh))[-recent:][::-1]]
         st = (live.get("strats") or {}).get(key) or {}
         doc["strats"][key] = {"id": rid, "name": r.get("name"), "verdict": r.get("verdict"), "live": r.get("live"), "date": r.get("date"),
                               "full": {"sharpe": _r(r.get("sharpe")), "ann": _r(r.get("ann"), 1), "mdd": _r(r.get("mdd"), 1), "n": r.get("n"), "oosSharpe": _r(r.get("oosSharpe"))},
@@ -432,7 +464,7 @@ _PW_PREF = ["d", "date", "k", "code", "name", "rank", "score", "start", "end", "
 
 def _pw_table(rows, cols=None, labels=None):
     """list[dict] 或 list[list] → {"cols": [中文欄名], "rows": [[值]]}；dict 只留常見欄位（照 _PW_PREF 排）"""
-    rows = rows or []
+    rows = rows if isinstance(rows, list) else []   # 有的紙上紀錄把筆數（int）放在同名欄位（qm_ep_paper 的 cands），不是表格
     if not rows:
         return {"cols": [], "rows": []}
     if isinstance(rows[0], dict):
@@ -471,10 +503,14 @@ def build_paper_watch(data_dir: Path, out: Path):
         lst = (w or {}).get(k)
         td = _load(st / "dt50_today.json", None) or {}   # 營運每晚 dt-evening 寫的明天名單（推播同一份），比紙上紀錄的 watch 新就用它
         if isinstance(td.get(k), list) and (td.get("asof") or "") >= (wd or ""):
+            no = _entry_low("H1", td.get("date"), data_dir) if k == "H1" else set()
+            rows = [r for r in td[k] if r.get("code") not in no]
+            nlow = len(td[k]) - len(rows)
             ex = {"HOT": ["turn", "chg"], "V1X": ["dtrJump"]}.get(k, [])
-            tl = _pw_table(td[k], ["rank", "code", "name", "close", "stop"] + ex + ["block"],
+            tl = _pw_table(rows, ["rank", "code", "name", "close", "stop"] + ex + ["block"],
                            {"close": "收盤", "stop": "停損", "turn": "週轉率%", "chg": "漲幅%", "dtrJump": "當沖比增加（百分點）", "block": "不能做的原因"})
-            latest_td = {"date": td.get("date"), "label": f"{td.get('date')} 名單（{td.get('asof')} 收盤後算，推播同一份）", "why": "" if td[k] else "沒有股票符合", **tl}
+            latest_td = {"date": td.get("date"), "label": f"{td.get('date')} 名單（{td.get('asof')} 收盤後算，推播同一份）" + (f"・已排除 {nlow} 檔進場分數不到門檻" if nlow else ""),
+                         "why": "" if rows else "候選的進場分數都不到門檻" if nlow else "沒有股票符合", **tl}
         else:
             latest_td = None
         dd, day = _pw_latest(dt.get("days") or {})
@@ -523,12 +559,23 @@ def build_paper_watch(data_dir: Path, out: Path):
     # 4. 改良版 EP 跳空（research_qulla_live.py → qm_ep_paper.json，23:30 記）
     qm = _load(st / "qm_ep_paper.json", None)
     dd, day = _pw_latest((qm or {}).get("days") or {})
+    qtr = (qm or {}).get("trades") or []
+    qbt = (qm or {}).get("backtest")
+    if isinstance(qbt, dict):   # 研究回測摘要 → 一句話
+        qbt = (f"回測夏普 {qbt.get('sharpe')}、每筆 {qbt.get('avg')}%、勝率 {qbt.get('win')}%、DD {qbt.get('mdd')}%、平均持有 {qbt.get('hold')} 天；"
+               f"晚 3 分鐘進場每筆 {qbt.get('late3')}%、晚 10 分鐘 {qbt.get('late10')}%、收盤買 {qbt.get('close')}%")
+    if day and not day.get("why"):   # 當天有候選：cands／n 是筆數，名單在 trades（in＝當天）
+        thin = "、".join(day.get("thin") or [])
+        day = {**day, "why": f"候選 {day.get('cands', '不知道')} 檔、進場 {day.get('n', '不知道')} 檔" + (f"；成交太薄沒做：{thin}" if thin else "")}
+    qday = [t for t in qtr if t.get("in") == dd]
+    QK = ["code", "name", "time", "px", "stop", "gap", "yoy", "ret", "hold"]
+    QL = {"gap": "跳空%", "yoy": "營收年增%", "ret": "目前報酬%（扣成本）"}
     add(key="qm_ep", group="波段", name="改良版 EP 跳空（Qullamaggie）", start=(qm or {}).get("start", "2026-12-28"), src="data/strategy/qm_ep_paper.json",
-        backtest=((qm or {}).get("backtest") if isinstance((qm or {}).get("backtest"), str) else None),
+        backtest=qbt if isinstance(qbt, str) else None,
         note=(qm or {}).get("note", "還沒有紀錄檔，12-28 起每天 23:30 記"),
-        latest=None if not day else {"date": dd, "label": f"{dd}", "why": day.get("why", ""), **_pw_table(day.get("rows") or day.get("cands"))},
-        open=_pw_table((qm or {}).get("open") if isinstance((qm or {}).get("open"), list) else None),
-        trades=_pw_table(((qm or {}).get("trades") or [])[::-1][:60]),
+        latest=None if not day else {"date": dd, "label": f"{dd} 盤中進場（收盤後用 1 分 K 重播）", "why": day.get("why", ""), **_pw_table(qday, QK, QL)},
+        open=_pw_table([t for t in qtr if not t.get("done")], QK, QL),
+        trades=_pw_table([t for t in qtr if t.get("done")][::-1][:60], QK, {**QL, "ret": "報酬%（扣成本）"}),
         summary=[[k2, v2] for k2, v2 in ((qm or {}).get("summary") or {}).items() if not isinstance(v2, (dict, list))])
 
     # 5. 處置股下跌・出關前 3 天做多（disprule_paper.py，20:50 記，12-23 起）
@@ -564,24 +611,22 @@ def build_paper_watch(data_dir: Path, out: Path):
             r = reg.get(rid or "") or {}
             x.update({"name": nm, "href": href, "group": grp, "cond": cond, "live": True,
                       "research": {"verdict": r.get("verdict"), "doc": r.get("doc"), "weak": weak}})
-    links = [{"name": "股性黑K", "href": "/blackbody", "note": "2026-12-27 上線，網頁＋推播，12-28 起記"}]
+    links = [{"name": "股性黑K", "href": "/blackbody", "note": "2026-12-27 上線，12-30 起改用偏黑分數；網頁＋推播"}]
     cancelled = [{"name": "弱勢股急漲", "href": "/weakpop", "note": "2026-12-27 使用者取消，不推播；頁面只留研究數字和已有的紀錄"},
                  {"name": "高當沖比反轉（高當沖比＋開高走低）", "href": "/daytrade-review", "note": "2026-12-27 使用者取消，不推播、不列名單；舊紀錄在當沖每日復盤"}]
     _dump(out / "paper_watch.json", {"updatedAt": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="minutes"), "strategies": S, "links": links, "cancelled": cancelled})
     print(f"測試觀察：{len(S)} 個策略 → public/data/paper_watch.json")
 
 
+SUBSTEPS = [("漲停隔日黑K", build_limitup), ("恐慌開盤", build_panic), ("動能輪動", build_momo), ("大型低當沖比新高", build_nhlowdt),
+            ("量價齊揚", build_climb), ("明日當沖名單", build_preview), ("狂歡開盤", build_euphoria), ("投信連續買賣名單", build_wap),
+            ("股性黑K／弱勢股急漲", build_dt_trial), ("融券最後回補日隔天放空", build_covernext), ("首頁交易推薦", build_trade_picks),
+            ("測試觀察與上線策略專頁", build_paper_watch)]
+
+
 def build(data_dir: Path, out: Path):
+    """每個子步驟分開：一個出錯（例如紀錄檔欄位格式變了）不影響其他頁，錯誤記在 build_guard，build_views 最後統一回報。"""
+    import build_guard as G
     out.mkdir(parents=True, exist_ok=True)
-    build_limitup(data_dir, out)
-    build_panic(data_dir, out)
-    build_momo(data_dir, out)
-    build_nhlowdt(data_dir, out)
-    build_climb(data_dir, out)
-    build_preview(data_dir, out)
-    build_euphoria(data_dir, out)
-    build_wap(data_dir, out)
-    build_dt_trial(data_dir, out)
-    build_covernext(data_dir, out)
-    build_trade_picks(data_dir, out)
-    build_paper_watch(data_dir, out)
+    for name, fn in SUBSTEPS:
+        G.run(name, fn, data_dir, out)

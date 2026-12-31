@@ -163,7 +163,7 @@ class NewHighWatch:
         if late:
             self.log(f"創新高動能：{now:%H:%M} 才判斷（13:25 以後），不推、不記買進")
             return
-        m = Msg("🚀 創新高動能・13:15 收盤前買進", f"{now:%m/%d %H:%M}・觀察 {len(self.w)} 檔・買 {len(buys)} 檔", accent="#10B981")
+        m = Msg("🚀 創新高動能・13:15 收盤前買進", f"{now:%m/%d %H:%M}・觀察 {len(self.w)} 檔・" + ("拿不到報價" if self.w and not snaps else f"買 {len(buys)} 檔"), accent="#10B981")
         m.line(f"名額：持有中 {len(hold)} 檔（上限 {SLOTS}）→ 空格 {free} 檔" + (f"；符合 {len(buys) + len(blocked)} 檔超過空格，照分數取前 {free} 檔" if blocked else ""),
                bold=bool(blocked) or free == 0)
         for r in buys:
@@ -172,7 +172,8 @@ class NewHighWatch:
                    score=(f"{r['score']:+d} 分".replace("-", "−") if "score" in r else ""),
                    why="・".join(x for x in (f"前高 {r['prior']:g}・4 日均 {r['avg4']:g}・開盤 {r['open']:g}", "、".join(r.get("scoreParts") or [])) if x))
         if not buys:
-            m.line("0 檔：" + ("前一晚沒有合格的觀察名單（要族群龍頭放量突破一年新高、突破日加權在季線上、營收沒明顯減速）" if not self.w
+            m.line("⚠️ 不知道：13:15 拿不到報價（可能永豐行情流量用完），不知道有沒有符合，不推買進；要做請自己看盤" if self.w and not snaps
+                   else "0 檔：" + ("前一晚沒有合格的觀察名單（要族群龍頭放量突破一年新高、突破日加權在季線上、營收沒明顯減速）" if not self.w
                                else f"已滿 {SLOTS} 檔，不買新的（有檔開盤賣出才會空出格子）" if blocked and free == 0
                                else "13:15 都不符合"), bold=True)
         for r in blocked:

@@ -26,13 +26,13 @@ STRATS = {
 }
 END = (13, 25)
 # 2026-12-25 使用者開始試行（紙上、不下單）：股性黑K、弱勢股急漲（規格 docs/research/blackk2_live.md；前一晚名單 data/strategy/blackk2_today.json）
-#   09:01 照 Z 往下扣掉不能先賣後買／開盤漲跌停／開盤 ≥ 停損價（弱勢股另要開盤位階 −3%～+7%）取前 10 檔推定案（不遞補）；
+#   09:01 照名單順序往下（股性黑K 2026-12-30 起照偏黑分數、之前照 Z）扣掉不能先賣後買／開盤漲跌停／開盤 ≥ 停損價（弱勢股另要開盤位階 −3%～+7%）取前 10 檔推定案（不遞補）；
 #   09:05 記進場（最晚 09:07）：09:05 前已碰停損或現價 ≥ 停損 → 不做；碰停損即時推
 TRIAL = {
     "blackbody": {"title": "⚫ 股性黑K", "side": "空（當沖）",   # 2026-12-27 使用者：上線（規則、時間不變）
                   "at": (9, 1), "entry_at": (9, 5), "late": (9, 7), "top": 10,
                   "entry": "09:05 放空・最晚 09:07", "color": "#334155",
-                  "cond": "✅ 進場條件：昨晚名單照 Z 往下，扣掉不能先賣後買、開盤漲跌停、開盤 ≥ 停損價（昨收 +7.5%）的取前 10 檔（不遞補）；"
+                  "cond": "✅ 進場條件：昨晚名單照偏黑分數往下，扣掉不能先賣後買、開盤漲跌停、開盤 ≥ 停損價（昨收 +7.5%）的取前 10 檔（不遞補）；"
                           "09:05 限價掛當下成交價放空，09:05 前已碰停損不做；沒停損收盤回補。只推播、不下單"},
     "weakpop": {"title": "🧪【不建議・只記錄】弱勢股急漲", "at": (9, 1), "entry_at": (9, 5), "late": (9, 7), "top": 10,
                 "entry": "09:05 放空・最晚 09:07", "color": "#0F766E", "gapOpen": True, "push": False,   # 2026-12-27 使用者取消：只記錄、不推
@@ -268,8 +268,12 @@ class OpenWatch:
                 src = "昨晚" if cfg.get("entry_at") else "08:30"
                 m.line(f"0 檔：{src}名單 {len(self.c[k])} 檔都不符合進場條件（原因見下）" if self.c[k] else (f"0 檔：{src}名單就是 0 檔（原因見昨晚推播）" if self.doc is not None and cfg.get("entry_at") else f"0 檔：{src}沒有名單"), color="#64748B")
             if skip:
-                shown = [z for z in skip if not z[2].startswith("已滿")][:15]
-                m.section("不做", f"{len(skip)} 檔" + ("（只列前 15 檔）" if len(shown) < len(skip) else ""))
+                low = sum(z[2].startswith("進場分數") for z in skip)   # 2026-12-29 使用者：分數不到門檻的不列名單，只寫檔數（紙上紀錄照留）
+                rest = [z for z in skip if not z[2].startswith("進場分數")]
+                shown = [z for z in rest if not z[2].startswith("已滿")][:15]
+                m.section("不做", f"{len(skip)} 檔" + ("（只列前 15 檔）" if len(shown) == 15 < len(rest) else ""))
+                if low:
+                    m.line(f"進場分數不到門檻，已排除 {low} 檔", color="#64748B")
                 for x, gap, why in shown:
                     m.stock(x["name"], x["code"], "—" if gap is None else f"開 {gap:+.1f}%", why, color="#64748B")
             m.note(cfg.get("cond") or "✅ 進場條件：08:30 推的名單裡，開盤落在進場區間、還沒碰停損（昨收 +7.5%）的才做；停損會再即時推。只查行情，不會下單")

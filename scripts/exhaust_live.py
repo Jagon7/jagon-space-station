@@ -32,13 +32,15 @@ def _limit_up(pc):
 
 
 class Exhaust:
-    def __init__(self, cands: dict, send=None, log=print):
+    def __init__(self, cands: dict, send=None, log=print, record: Path | None = None, today: str = "", low: list | None = None):
         self.c = cands            # code -> {name, close(昨收), stopCap, rank, tier, dt}
         self.send, self.log = send, log
+        self.record, self.today = record, today   # 2026-12-30：每日復盤照規則重播要用（data/strategy/exhaust_fills.json，當天覆蓋）
         self.lock = threading.Lock()
         self.bars: dict[str, dict[int, list]] = {c: {} for c in cands}
         self.fired: dict[str, dict] = {}
         self.done: set = set()
+        self._save(low or [])
 
     @classmethod
     def load(cls, path: Path, today: str, **kw):
@@ -49,6 +51,7 @@ class Exhaust:
         if doc.get("next") != today:
             return None
         cands = doc.get("cand") or []
+        low: list = []
         log = kw.get("log") or print
         try:   # 因子評分（strat_score.py，2026-12-12）：分數低於門檻的今天不盯（回測 −2 分那組樣本外每筆 −0.34%）
             import strat_score as SS
@@ -57,7 +60,7 @@ class Exhaust:
                 log("力竭反轉：分數低於門檻、今天不盯 " + "、".join(f"{x['name']}（{x['_score']['score']:+d}）" for x in low))
         except Exception as e:  # noqa: BLE001
             log(f"力竭反轉評分失敗（全部照盯）：{e}")
-        return cls({x["code"]: x for x in cands}, **kw)
+        return cls({x["code"]: x for x in cands}, today=today, low=low, **kw)
 
     def codes(self):
         return list(self.c)
@@ -132,7 +135,27 @@ class Exhaust:
             self._push(hits)
         return hits
 
+    def _save(self, low=None):
+        """候選、分數低於門檻沒盯的、已出訊號的 → record（失敗不影響推播）"""
+        if not self.record:
+            return
+        try:
+            doc = json.loads(self.record.read_text(encoding="utf-8")) if self.record.exists() else {}
+            if doc.get("date") != self.today:
+                doc = {"date": self.today, "cands": {}, "low": {}, "hits": {}}
+            for c, x in self.c.items():
+                doc["cands"][c] = {"name": x["name"], "close": x["close"], "stop": x.get("stopCap") or round(x["close"] * 1.075, 2),
+                                   "score": (x.get("_score") or {}).get("score")}
+            for x in low or []:
+                doc["low"][x["code"]] = {"name": x["name"], "close": x["close"], "score": (x.get("_score") or {}).get("score")}
+            for c, h in self.fired.items():
+                doc["hits"][c] = {k: h.get(k) for k in ("time", "bar", "px", "high", "highPct", "stop", "openPct")}
+            self.record.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        except Exception as e:  # noqa: BLE001
+            self.log(f"力竭反轉紀錄失敗：{e}")
+
     def _push(self, hits):
+        self._save()
         lines = []
         for code, s in hits:
             x = self.c[code]

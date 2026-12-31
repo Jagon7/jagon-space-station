@@ -26,7 +26,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 OUT = DATA / "research" / "limitup_brokers"
-SITE = "https://fubon-ebrokerdj.fbs.com.tw"
+SITE = "https://ebroker-dj.fbs.com.tw"
 MIN_VALUE = 1e8
 SAVE = 100
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -85,6 +85,8 @@ def main():
     ap.add_argument("--max", type=int, default=100000)
     ap.add_argument("--sleep", type=float, default=0.8)
     ap.add_argument("--write-need", action="store_true", help="只把候選清單寫到 limitup_need.json")
+    ap.add_argument("--only", default="", help="事後補抓指定日期與代號，格式 2026-12-30:3363,2471（不讀候選清單）")
+    ap.add_argument("--late", action="store_true", help="每筆加 late＝今天日期，標明是事後補抓")
     a = ap.parse_args()
     if a.write_need:
         NEED.write_text(json.dumps(candidates(a.start, a.end), separators=(",", ":")), encoding="utf-8")
@@ -94,7 +96,13 @@ def main():
     have: dict[str, dict] = {}
     for f in OUT.glob("*.json"):
         have[f.stem] = json.loads(f.read_text(encoding="utf-8"))
-    todo = [(d, c) for d, c in candidates(a.start, a.end) if f"{d}|{c}" not in have.get(d[:4], {})]
+    if a.only:
+        day, codes = a.only.split(":", 1)
+        cand = [(day, c.strip()) for c in codes.split(",") if c.strip()]
+    else:
+        cand = candidates(a.start, a.end)
+    todo = [(d, c) for d, c in cand if f"{d}|{c}" not in have.get(d[:4], {})]
+    late = time.strftime("%Y-%m-%d") if a.late else ""
     print(f"候選 {len(todo)} 筆待抓", flush=True)
     sess = requests.Session()
     sess.headers["User-Agent"] = "Mozilla/5.0"
@@ -118,6 +126,8 @@ def main():
                 break
             time.sleep(10)
             continue
+        if late:
+            rec["late"] = late   # 事後補抓（2026-12-31：富邦舊主機 410，12/30 當晚沒抓到）
         have.setdefault(d[:4], {})[f"{d}|{c}"] = rec
         dirty.add(d[:4])
         n += 1

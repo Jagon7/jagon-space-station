@@ -82,6 +82,25 @@ def test_late_and_missing():
     assert w.rec["1"]["futWhy"] == "開盤當下個股期沒有買價" and "不知道" in w.sent[0]
 
 
+def test_backfill():
+    tk = lambda t, bid, ask, px=100.0: {"t": t, "px": px, "bid": bid, "ask": ask}  # noqa: E731
+    data = {"S": [tk("09:00:03", 99, 100), tk("13:29:10", 100, 101), tk("13:29:46", 107, 108, 107.5)], "F": [tk("08:50:00", 98, 99), tk("09:00:07", 99.5, 100), tk("09:00:20", 90, 91), tk("13:29:50", 97, 97.5), tk("13:40:00", 80, 81)]}
+    get = lambda k, a, b: [r for r in data[k.code] if a <= r["t"] <= b]  # noqa: E731
+    r = I.recover(row("1"), {}, {"std": NS(code="F")}, NS(code="S"), get, lambda k: [("09:01:00", 101.0)])
+    assert (r["futIn"], r["futOut"], r["open"]) == (99.5, 97.5, 100.0) and "stopAt" not in r
+    r = I.recover(row("1"), {"open": 100.0, "kind": "std", "futIn": 99.0}, {"std": NS(code="F")}, NS(code="S"), get, lambda k: [("13:30:00", 108.0)])
+    assert r["futIn"] == 99.0 and r["stopAt"] == "13:29:51" and r["futStop"] == 97.5   # 盤中記到的不改
+    assert I.recover({**row("1"), "lu": 100.0}, {}, {"std": NS(code="F")}, NS(code="S"), get, None)["skip"] == "開盤漲停"
+
+
+def test_no_heavy_import():
+    """盤中環境只有 shioaji、requests：不可以間接用到 numpy、pandas（2026-12-30 因此整天沒啟動）"""
+    import subprocess
+    import sys
+    code = "import sys; sys.modules['numpy'] = sys.modules['pandas'] = None; import covernext_intraday"
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=I.__file__.rsplit("/", 1)[0])
+
+
 def test_contracts():
     c = lambda code, d: NS(code=code, delivery_date=d)  # noqa: E731
     api = NS(Contracts=NS(Futures=NS(DVF=[c("DVFR1", "2027-01-20"), c("DVFB7", "2027-02-17"), c("DVFA7", "2027-01-20")], PUF=[c("PUFA7", "2027-01-20")])))

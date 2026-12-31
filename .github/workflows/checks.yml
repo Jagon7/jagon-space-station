@@ -1,0 +1,73 @@
+name: PR Checks
+
+# 合併前先擋：12/26 Python 3.11 不支援的 f-string 寫法進了 main，每日推播和美股資訊抓取失敗 4 次；
+# 12/29 網站資料程式讀到格式不同的紀錄，每日推播和網站部署一起失敗。
+# 1. scripts/ 全部用 Actions 的 Python 3.11 編譯一次
+# 2. 用 main 上最新的資料實際跑一次 build_views.py（約 1 分鐘），任何一頁出錯就擋
+on:
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - 'data/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install requests pyyaml
+      - name: Compile scripts with Python 3.11
+        run: python3 -m compileall -q scripts
+      # actionlint：GitHub 自己會擋的 workflow 錯誤（12/30 active-cost.yml 同一步寫了兩次 continue-on-error，
+      # Python 的 yaml 讀得過、GitHub 卻直接判失敗並寄信）
+      - name: Lint workflow files (actionlint)
+        run: |
+          curl -sSL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz | tar xz actionlint
+          ./actionlint -shellcheck= -pyflakes= .github/workflows/*.yml
+      - name: Build data views (same as Daily Notify)
+        run: TZ=Asia/Taipei python3 scripts/build_views.py
+
+  # 3. 各排程工作只裝自己 workflow 寫的套件；在同樣的安裝下實際載入它會用到的程式，缺套件就擋
+  #    （12/30「融券最後回補日隔天放空」盤中沒啟動：共用函式多 import numpy，flow-live 沒裝）
+  job-imports-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - id: m
+        run: echo "matrix=$(python3 scripts/check_job_imports.py --matrix)" >> "$GITHUB_OUTPUT"
+  job-imports:
+    needs: job-imports-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: imports (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.job-imports-plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install ${{ matrix.pip }}
+      - name: Load each job's modules with only its own packages
+        run: |
+          rc=0
+          for w in ${{ matrix.wfs }}; do TZ=Asia/Taipei python3 scripts/check_job_imports.py "$w" || rc=1; done
+          exit $rc

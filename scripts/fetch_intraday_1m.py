@@ -55,6 +55,13 @@ def main():
     todo = [e for e in need if f"{e[0]}|{e[1]}" not in months[e[0][:7]]]
     log(f"清單 {len(need)} 個，要抓 {len(todo)} 個")
     api = sj_login()
+    from sj_quota import keep_bytes   # 隔天有盤留 420 MB 給盤中（12/29：研究 1 分 K 600 筆用了 108 MB）
+    floor = max(60e6, keep_bytes())   # 12/30 起紙上追蹤小量也守 420 MB（12/29 EP 跳空只留 60 MB，隔天盤中不夠）
+    u = api.usage()
+    log(f"永豐流量剩 {u.remaining_bytes / 1e6:.0f} MB，留 {floor / 1e6:.0f} MB")
+    if u.remaining_bytes < floor:
+        log("剩餘流量低於保留量，不抓（隔天盤中要用）")
+        todo = []
     shift, n, fails = None, 0, 0
     dirty = set()
     for d, code, pc in todo:
@@ -90,13 +97,13 @@ def main():
         months[ym][f"{d}|{code}"] = [pc, [[m - shift, bp(o), bp(h), bp(lo), bp(cl), v] for m, (o, h, lo, cl, v) in sorted(mins.items())]]
         dirty.add(ym)
         n += 1
-        if n % 300 == 0:
+        if n % 20 == 0:   # 每 20 個查一次剩餘（約 4 MB）
             for x in dirty:
                 save_month(x, months[x])
             dirty.clear()
             u = api.usage()
             log(f"{n} 個（{d}），剩 {u.remaining_bytes / 1e6:.0f} MB")
-            if u.remaining_bytes < 60e6:
+            if u.remaining_bytes < floor:
                 log("永豐流量快用完，停止")
                 break
         time.sleep(0.05)

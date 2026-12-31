@@ -40,8 +40,14 @@ jobs:
       - name: Probe day-trade volume (TWSE TWTB4U / TPEx; records publish time)
         run: TZ=Asia/Taipei python3 -u scripts/fetch_strategy.py --daytrade-only
         continue-on-error: true
+      # 建網站資料：build_views 一段出錯其他段照建（網站 #784），後面的名單／推播照跑；推播最後標「有幾段沒建好」，
+      # 這次執行最後發 Telegram 並標失敗（2026-12-30：12/29 一頁讀錯格式就讓整批停掉）
       - name: Build data views
-        run: TZ=Asia/Taipei python3 scripts/build_views.py > /dev/null
+        id: views
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          TZ=Asia/Taipei python3 scripts/build_views.py > /tmp/views.log 2>&1 || { tail -40 /tmp/views.log; exit 1; }
       - name: Limit-up lock candidates (brokers of today's locked limit-ups → tomorrow's short list)
         run: |
           TZ=Asia/Taipei python3 -u scripts/limitup_lock.py build
@@ -54,18 +60,26 @@ jobs:
         run: |
           TZ=Asia/Taipei python3 -u scripts/blackk2_live.py fill ${{ inputs.preview && '--dry-run' || '--push' }}
           TZ=Asia/Taipei python3 -u scripts/blackk2_live.py build
-          TZ=Asia/Taipei python3 -u scripts/blackk2_live.py alert ${{ inputs.preview && '--dry-run' || '' }}
         continue-on-error: true
         env:
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: 融券最後回補日隔天放空 — fill in futures quotes missed intraday (Shioaji ticks, quote only)
+        # 盤中沒記到的個股期買賣價用永豐歷史逐筆補；沒有要補的不登入。登入訊息的識別碼要遮掉
+        run: |
+          pip install -q shioaji==1.7.9
+          TZ=Asia/Taipei python3 -u scripts/covernext_intraday.py --backfill 2>&1 | sed -u -E 's/[A-Z][12][0-9]{8}/[已遮蔽]/g'
+          rm -f shioaji.log
+        continue-on-error: true
+        env:
+          SHIOAJI_API_KEY: ${{ secrets.SHIOAJI_API_KEY }}
+          SHIOAJI_SECRET_KEY: ${{ secrets.SHIOAJI_SECRET_KEY }}
       - name: Trial (融券最後回補日隔天放空，只記錄) — short-cover deadlines, settle today, build tomorrow's list, evening push once
         run: |
           TZ=Asia/Taipei python3 -u scripts/covernext_live.py fetch
           TZ=Asia/Taipei python3 -u scripts/covernext_live.py fill ${{ inputs.preview && '--dry-run' || '--push' }}
           TZ=Asia/Taipei python3 -u scripts/covernext_live.py build
-          TZ=Asia/Taipei python3 -u scripts/covernext_live.py alert ${{ inputs.preview && '--dry-run' || '' }}
         continue-on-error: true
         env:
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
@@ -75,7 +89,6 @@ jobs:
         run: |
           TZ=Asia/Taipei python3 -u scripts/dt50_live.py build
           TZ=Asia/Taipei python3 -u scripts/entry_score.py build || echo '::warning::進場分數沒算出來，明天照原名單推'
-          TZ=Asia/Taipei python3 -u scripts/dt50_live.py alert ${{ inputs.preview && '--dry-run' || '' }}
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -88,9 +101,10 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      - name: Day-trade lists for tomorrow
+      - name: Day-trade lists for tomorrow（全部當沖名單照策略總表夏普高→低一起發：85g 那則、股性黑K、融券回補隔天放空、隔夜強日內弱等；2026-12-29 起）
         run: TZ=Asia/Taipei python3 scripts/notify.py --dt-eve ${{ inputs.preview && '--preview' || '' }}
-        env:   # 當沖字卡（85g、高當沖比）直接發 Telegram；族群點火排入批次、最後一次推 LINE
+        env:   # 當沖字卡直接發 Telegram；族群點火排入批次、最後一次推 LINE
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Home page trade picks (首頁交易推薦；只算、不推播、不下單)
@@ -114,7 +128,7 @@ jobs:
           git add data/notify/ data/strategy/limitup_lock.json data/strategy/margincall_pre.json data/strategy/daytrade_journal.json data/research/limitup_brokers
           [ -e data/strategy/dt_preview.json ] && git add data/strategy/dt_preview.json
           git add data/strategy/daytrade.json
-          for f in blackk2_live.json blackk2_today.json dt_trial.json dt50_today.json entry_score_today.json covernext_live.json cover_term.json ovndip_today.json; do [ -e data/strategy/$f ] && git add data/strategy/$f || true; done
+          for f in blackk2_live.json blackk2_today.json dt_trial.json dt50_today.json entry_score_today.json covernext_live.json cover_term.json covernext_fills.json ovndip_today.json; do [ -e data/strategy/$f ] && git add data/strategy/$f || true; done
           [ -e data/strategy/daytrade_pub.json ] && git add data/strategy/daytrade_pub.json
           [ -e data/strategy/theme_ignite_pos.json ] && git add data/strategy/theme_ignite_pos.json
           [ -e data/strategy/trade_picks.json ] && git add data/strategy/trade_picks.json || true
@@ -122,6 +136,16 @@ jobs:
           git commit -m "notify: day-trade evening preview sent"
           for i in 1 2 3 4 5; do
             git push && exit 0
+            sleep $((i * 5))   # main 很忙時等一下再重試（12/25 台指期訊號連 5 次推不上去）
             git pull --rebase --autostash -X theirs origin main || { git rebase --abort || true; git pull --no-rebase --autostash -X ours origin main || true; }
           done
           exit 1
+      - name: Report build failure
+        if: always() && steps.views.outcome == 'failure'
+        run: |
+          python3 scripts/ops_alert.py "晚間當沖名單" "建網站資料（build_views）" /tmp/views.log || true
+          echo "::error::建網站資料有段沒建好（其他段和推播照跑），見上面 Build data views 的 log"
+          exit 1
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

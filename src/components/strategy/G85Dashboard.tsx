@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { useStaticJson } from "@/lib/static-json";
-import { scoreNote, usePreviewRank } from "./previewRank";
+import { byPreview, lowCount, scoreNote, usePreviewRank } from "./previewRank";
 import { useWatchlist } from "@/lib/watchlist";
 import { Empty, Kpi, KpiRow, Note, Pills, SortTable, type Column } from "@/components/data-ui";
 
 type Hot = { code: string; name: string; mk: string; close: number; chg: number | null; p5: number | null; valYi: number; rank: number; sector: string | null; noShort: boolean };
-type Cand = Hot & { lo: number; hi: number };
+type Cand = Hot & { lo: number; hi: number; skip?: string };
 type Sig = { date: string; code: string; name: string; gap: number; p5: number; prev: number; open: number; high: number; close: number; ret: number; openHigh: boolean; sector: string | null; rank: number; top3: boolean };
 /** [價格, 股數, 相對昨收 %, 在當日高低區間的位置 0～1, 可能成交的小時] */
 type Fill = [number, number, number, number, number[]];
@@ -94,6 +94,8 @@ export default function G85Dashboard() {
   if (!data) return <div className="py-16 text-center text-sm text-[#8b97ab] font-mono">{error ? "資料載入失敗" : "載入中…"}</div>;
   const bt = data.backtest, ru = data.rule, s = data.summary, ts = data.trades.stats, tr = data.trades.trades;
   const main = bt.groups?.find((g) => g.group.startsWith("A："));
+  const all = data.cand.filter((c) => !c.skip);   // skip＝昨漲停、離月線太遠，推播也不列
+  const cand = byPreview(all, prank), nLow = lowCount(all, prank);
   // 回測的 A 條件含前一日漲停股；現行規則不做前一天收漲停的 → 用「A＋前一日漲停」子集反推不含漲停的部分（約略值）
   const aLu = bt.groups?.find((g) => g.group === "A＋前一日漲停");
   const aNoLu = main && aLu && main.n > aLu.n ? { n: main.n - aLu.n, avg: (main.avg * main.n - aLu.avg * aLu.n) / (main.n - aLu.n), win: (main.win * main.n - aLu.win * aLu.n) / (main.n - aLu.n) } : null;
@@ -120,8 +122,8 @@ export default function G85Dashboard() {
     { key: "pscore", label: "分數", align: "right", sort: (r) => prank?.get(r.code)?.i ?? 1e6 + r.rank, render: (r) => {
       const x = prank?.get(r.code);
       if (!x) return num("—", "text-[#475569]");
-      return <span className={`font-mono whitespace-nowrap ${x.below ? "text-[#7c8aa0]" : x.score != null && x.score > 0 ? "text-[#f59e0b]" : "text-slate-300"}`} title={x.why}>
-        {x.score == null ? "不知道" : `${x.score > 0 ? "+" : ""}${x.score}`}{x.below ? "（低於門檻）" : ""}</span>;
+      return <span className={`font-mono whitespace-nowrap ${x.score != null && x.score > 0 ? "text-[#f59e0b]" : "text-slate-300"}`} title={x.why}>
+        {x.score == null ? "不知道" : `${x.score > 0 ? "+" : ""}${x.score}`}</span>;
     } },
     ...cHot.slice(2),
     { key: "band", label: `明天開在這區間＝開高 ${ru.gap[0]}～${ru.gap[1]}%`, align: "right", render: (r) => num(`${r.lo} ～ ${r.hi}`, "text-[#f59e0b]") },
@@ -180,7 +182,7 @@ export default function G85Dashboard() {
       </section>
 
       <KpiRow>
-        <Kpi label={`${md(data.next)} 觀察（A 打法候選）`} value={data.cand.length} unit="檔" sub={data.cand.slice(0, 4).map((c) => c.name).join("、") || "—"} color="text-[#f59e0b]" />
+        <Kpi label={`${md(data.next)} 觀察（A 打法候選）`} value={cand.length} unit="檔" sub={cand.slice(0, 4).map((c) => c.name).join("、") || "—"} color="text-[#f59e0b]" />
         <Kpi label={`近 ${s.days} 天：每天最熱 3 檔的 A 訊號`} value={pct(s.top3.avg)} color={gain(s.top3.avg)} sub={`${s.top3.n} 筆・勝率 ${s.top3.win ?? "—"}%`} />
         <Kpi label="5 年回測：A 條件（舊定義，含前一天漲停）" value={main ? pct(main.avg) : "—"} color={gain(main?.avg)} sub={main ? `${main.n.toLocaleString()} 筆・勝率 ${main.win}%・扣成本 ${pct(main.net)}` : undefined} />
         <Kpi label={`85g 公開的 ${ts.daily.n} 天當日損益`} value={wan(ts.daily.sum)} color="text-[#f05252]" sub={`勝率 ${Math.round(ts.daily.win / ts.daily.n * 100)}%`} />
@@ -188,18 +190,19 @@ export default function G85Dashboard() {
 
       <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
         <Pills<View> value={view} onChange={setView} options={[
-          { value: "cand", label: `明日觀察（${data.cand.length}）` }, { value: "recent", label: `近期訊號（${data.recent.length}）` },
+          { value: "cand", label: `明日觀察（${cand.length}）` }, { value: "recent", label: `近期訊號（${data.recent.length}）` },
           { value: "trades", label: `實單解析（${tr.length}）` }, { value: "bt", label: "回測" }]} />
         <span className="text-[11px] text-[#7c8aa0]">依 {md(data.asof)} 收盤</span>
       </div>
 
       {view === "cand" && (
         <div className="space-y-4">
-          <p className="text-xs text-[#8b97ab]">今天成交金額前 {ru.top} 名、今天漲停或近 5 日漲 ≥ {ru.run5}%{ru.extMax != null ? `、離 20 日線 < ${ru.extMax}%（漲太遠的不做）` : ""}的股票。明天開盤落在右邊的價格區間（開高 {ru.gap[0]}～{ru.gap[1]}%）就是打法 A 的標的：
+          <p className="text-xs text-[#8b97ab]">今天成交金額前 {ru.top} 名、近 5 日漲 ≥ {ru.run5}%、今天沒漲停{ru.extMax != null ? `、離 20 日線 < ${ru.extMax}%（漲太遠的不做）` : ""}的股票。明天開盤落在右邊的價格區間（開高 {ru.gap[0]}～{ru.gap[1]}%）就是打法 A 的標的：
             09:00～10:00 趁衝高分批賣、不追價；中午後在低檔分批買回；開盤後一路創高就停損。他一天通常只打 1～2 檔最熱、成交最大的。</p>
           <p className="text-xs text-[#f59e0b]">我們的推播規則（2026-12-28 起）：成交值前 30{ru.extMax != null ? `、離 20 日線 < ${ru.extMax}%` : ""}、隔天開平～開高 3%，而且進場分數在前一半才做（前一天大盤越弱、個股開得越高，分數越高），一天最多 7 檔，<b>09:05 放空、最晚 09:07</b>（放空前已碰到停損價昨收 +7.5% 就不做），收盤回補。09:01 Telegram 推定案。研究 docs/research/dtentry.md；下面的回測數字還是沒有進場分數的舊規則。</p>
-          {data.cand.length ? <><p className="text-[11px] text-[#7c8aa0]">{scoreNote(prank)}</p><SortTable<Cand> key={prank ? "p" : "r"} rows={data.cand} columns={cCand} rowKey={(r) => r.code} initialSort={{ key: prank ? "pscore" : "rank", desc: false }} /></>
-            : <Empty>今天沒有符合條件的熱門強勢股，明天沒有 A 打法候選。</Empty>}
+          <p className="text-[11px] text-[#7c8aa0]">{nLow ? `已排除 ${nLow} 檔：不管明天怎麼開，進場分數都不到門檻。` : ""}進場分數要用 09:00 的開盤價才算得完，下面是候選；09:01 不到門檻的會拿掉。表上的分數是舊的因子分數，只供排序參考。</p>
+          {cand.length ? <><p className="text-[11px] text-[#7c8aa0]">{scoreNote(prank)}</p><SortTable<Cand> key={prank ? "p" : "r"} rows={cand} columns={cCand} rowKey={(r) => r.code} initialSort={{ key: prank ? "pscore" : "rank", desc: false }} /></>
+            : <Empty>{nLow ? "0 檔：候選的進場分數都不到門檻，明天不做。" : "今天沒有符合條件的熱門強勢股，明天沒有 A 打法候選。"}</Empty>}
           <button onClick={() => setShowHot(!showHot)} className="text-xs text-[#4f8cff] hover:underline">{showHot ? "收起" : "展開"}今天成交金額前 {ru.top} 名（指數大跌開低時，打法 B 從這裡挑）</button>
           {showHot && <SortTable<Hot> rows={data.hot} columns={cHot} rowKey={(r) => r.code} initialSort={{ key: "rank", desc: false }} />}
         </div>

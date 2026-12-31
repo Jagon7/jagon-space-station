@@ -72,8 +72,14 @@ def main():
         if len(doc) >= 15 and ym != datetime.now(TPE).strftime("%Y-%m"):
             cur = (cur - timedelta(days=1)).replace(day=1)
             continue
-        t = by_day(api.kbars(contract=tse, start=cur.isoformat(), end=e.isoformat()))
-        o = by_day(api.kbars(contract=otc, start=cur.isoformat(), end=e.isoformat())) if otc else {}
+        if __import__("sj_quota").low(api, log, "指數成交量 1 分 K "):
+            break
+        s0 = max(cur, date.fromisoformat(max(doc)) + timedelta(days=1)) if doc else cur   # 本月已有的不重抓
+        if s0 > min(e, datetime.now(TPE).date()):
+            cur = (cur - timedelta(days=1)).replace(day=1)
+            continue
+        t = by_day(api.kbars(contract=tse, start=s0.isoformat(), end=e.isoformat()))
+        o = by_day(api.kbars(contract=otc, start=s0.isoformat(), end=e.isoformat())) if otc else {}
         if not t:
             log(f"{ym}：沒有資料，停止")
             break
@@ -89,7 +95,7 @@ def main():
         (OUT / f"{ym}.json").write_text(json.dumps(dict(sorted(doc.items())), separators=(",", ":")), encoding="utf-8")
         u = api.usage()
         log(f"{ym}：{len(doc)} 天（剩 {u.remaining_bytes / 1e6:.0f} MB）")
-        if u.remaining_bytes < 30e6:
+        if u.remaining_bytes < __import__("sj_quota").keep_bytes():   # 隔天有盤留 420 MB 給盤中（12/29 起）
             break
         cur = (cur - timedelta(days=1)).replace(day=1)
     return 0

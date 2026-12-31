@@ -1,11 +1,11 @@
 {
  "start": "2026-12-28",
- "updatedAt": "2026-12-28T21:12+08:00",
- "dataTo": "2026-12-28",
+ "updatedAt": "2026-12-30T21:12+08:00",
+ "dataTo": "2026-12-30",
  "note": "只記錄、比較；規格與門檻 docs/research/verify3.md",
  "summary": {
   "momo": {
-   "days": 1,
+   "days": 3,
    "heldDays": 0,
    "days1320": 1,
    "t": null,
@@ -29,15 +29,29 @@
     "closed": 0
    }
   },
+  "fade": {
+   "days": 2,
+   "skipDays": 0,
+   "keep": {
+    "n": 11,
+    "avg": -5.14
+   },
+   "skip": {
+    "n": 0,
+    "avg": null
+   },
+   "diff": null,
+   "t": null
+  },
   "open": {
    "euphoria": {
     "days": 0,
     "n": 0,
     "avg": null,
     "live": {
-     "days": 0,
-     "n": 0,
-     "avg": null
+     "days": 1,
+     "n": 10,
+     "avg": -2.84
     }
    },
    "panic": {
@@ -60,6 +74,18 @@
     "newClose": 0.0,
     "new": 0.0,
     "rank": "13:20"
+   },
+   "2026-12-29": {
+    "now": 0.0,
+    "newClose": 0.0,
+    "new": 0.0,
+    "rank": "close"
+   },
+   "2026-12-30": {
+    "now": 0.0,
+    "newClose": 0.0,
+    "new": 0.0,
+    "rank": "close"
    }
   },
   "trades": {
@@ -68,6 +94,95 @@
    "new": []
   }
  },
- "fade": [],
+ "fade": [
+  {
+   "date": "2026-12-28",
+   "code": "2059",
+   "retPct": -6.195,
+   "why": "停損",
+   "peerPct": 1.68,
+   "skip": false
+  },
+  {
+   "date": "2026-12-28",
+   "code": "2345",
+   "retPct": -3.06,
+   "why": "收盤",
+   "peerPct": 0.09,
+   "skip": false
+  },
+  {
+   "date": "2026-12-28",
+   "code": "2464",
+   "retPct": -7.73,
+   "why": "停損",
+   "peerPct": 1.73,
+   "skip": false
+  },
+  {
+   "date": "2026-12-28",
+   "code": "3017",
+   "retPct": -4.512,
+   "why": "收盤",
+   "peerPct": 1.17,
+   "skip": false
+  },
+  {
+   "date": "2026-12-29",
+   "code": "2059",
+   "retPct": -7.093,
+   "why": "停損",
+   "peerPct": -1.1,
+   "skip": false
+  },
+  {
+   "date": "2026-12-29",
+   "code": "2376",
+   "retPct": -2.997,
+   "why": "收盤",
+   "peerPct": -1.19,
+   "skip": false
+  },
+  {
+   "date": "2026-12-29",
+   "code": "3008",
+   "retPct": -5.908,
+   "why": "停損",
+   "peerPct": -0.21,
+   "skip": false
+  },
+  {
+   "date": "2026-12-29",
+   "code": "3017",
+   "retPct": -2.47,
+   "why": "收盤",
+   "peerPct": -1.21,
+   "skip": false
+  },
+  {
+   "date": "2026-12-29",
+   "code": "3529",
+   "retPct": -3.335,
+   "why": "收盤",
+   "peerPct": -1.81,
+   "skip": false
+  },
+  {
+   "date": "2026-12-29",
+   "code": "3653",
+   "retPct": -6.076,
+   "why": "停損",
+   "peerPct": -1.07,
+   "skip": false
+  },
+  {
+   "date": "2026-12-29",
+   "code": "6442",
+   "retPct": -7.151,
+   "why": "停損",
+   "peerPct": -1.77,
+   "skip": false
+  }
+ ],
  "open": []
 }

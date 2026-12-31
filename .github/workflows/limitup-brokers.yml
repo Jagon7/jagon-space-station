@@ -14,6 +14,13 @@ on:
       max:
         description: '這次最多抓幾筆'
         default: '5000'
+      only:
+        description: '事後補抓：日期:代號,代號（例 2026-12-30:3363,2471）；填了就只抓這些，每筆標 late'
+        default: ''
+      etf_late:
+        description: '同時補抓 ETF 分點近 3 天（標 late）'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,13 +40,24 @@ jobs:
           python-version: '3.11'
       - run: pip install requests
       - name: Fetch brokers of locked limit-up stocks
-        run: python3 -u scripts/fetch_limitup_brokers.py --from "${{ inputs.from }}" --to "${{ inputs.to }}" --max "${{ inputs.max }}"
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          if [ -n "$ONLY" ]; then
+            python3 -u scripts/fetch_limitup_brokers.py --only "$ONLY" --late
+          else
+            python3 -u scripts/fetch_limitup_brokers.py --from "${{ inputs.from }}" --to "${{ inputs.to }}" --max "${{ inputs.max }}"
+          fi
+        continue-on-error: true
+      - name: Backfill ETF brokers (late)
+        if: inputs.etf_late
+        run: python3 -u scripts/fetch_broker.py --days 3 --late
         continue-on-error: true
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/research/limitup_brokers
+          git add data/research/limitup_brokers data/broker
           if git diff --cached --quiet; then
             echo "沒有新資料"
             exit 0

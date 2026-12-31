@@ -103,6 +103,7 @@ class Store:
         self.dirty: set[str] = set()
         self.sess = requests.Session()
         self.sess.headers["User-Agent"] = "Mozilla/5.0"
+        self.fails = 0   # 連續整檔抓不到幾檔；≥ 3 檔就當網站掛了，後面不再等（2026-12-31：富邦 410，27 檔空等 14 分鐘，把 08:30 的 85g 推播拖到 08:40）
 
     def _year(self, y):
         if y not in self.y:
@@ -116,6 +117,8 @@ class Store:
             return yr[k]
         if not fetch:
             return yr.get(k)
+        if self.fails >= 3:
+            return None
         for attempt in range(3):
             try:
                 r = self.sess.get(f"{F.SITE}/z/zc/zco/zco.djhtm", params={"a": c, "e": d, "f": d}, timeout=30)
@@ -123,11 +126,17 @@ class Store:
                 rec = F.parse(r.content.decode("big5", "ignore"))
                 yr[k] = rec
                 self.dirty.add(d[:4])
+                self.fails = 0
                 time.sleep(0.8)
                 return rec
             except requests.RequestException as e:
                 log(f"{d} {c} 分點抓取失敗（第 {attempt + 1} 次）：{e}")
+                if getattr(getattr(e, "response", None), "status_code", None) in (404, 410):
+                    break   # 網址不存在／已移除：重試也一樣
                 time.sleep(5 * (attempt + 1))
+        self.fails += 1
+        if self.fails == 3:
+            log("連續 3 檔分點都抓不到，當作富邦分點網站暫時不能用，其他股票這次不抓（名單會標沒準備好）")
         return None
 
     def save(self):

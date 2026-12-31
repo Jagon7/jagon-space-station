@@ -819,5 +819,91 @@
 "lo": 37309,
 "right": true
 }
+},
+"2026-12-29": {
+"branch": "C",
+"plan": "BO",
+"orh": 38812.0,
+"orl": 38301.0,
+"open": 38720.0,
+"prevClose": 37980,
+"p915": 38594.0,
+"atr": 1223.4,
+"orATR": 0.418,
+"gapATR": 0.605,
+"filled": false,
+"params": {
+"narrow": 0.3,
+"cGap": 0.1,
+"dPlan": "MR",
+"overrides": []
+},
+"basis": "價差 +204 點，比昨天平均 +0.25% → 正價差過頭（回測偏 MR）",
+"override": null,
+"feat": null,
+"result": {
+"bo": 281.0,
+"mr": -258.5,
+"pnl": 281.0,
+"best": "BO",
+"close": 39062,
+"hi": 39279,
+"lo": 38301,
+"right": true
+}
+},
+"2026-12-30": {
+"branch": "B",
+"plan": "MR",
+"orh": 38984.0,
+"orl": 38670.0,
+"open": 38856.0,
+"prevClose": 39062,
+"p915": 38782.0,
+"atr": 1207.0,
+"orATR": 0.26,
+"gapATR": -0.171,
+"filled": false,
+"params": {
+"narrow": 0.3,
+"cGap": 0.1,
+"dPlan": "MR",
+"overrides": []
+},
+"basis": "價差 +302 點，比昨天平均 +0.07% → 偏正（回測最適合 BO）",
+"override": null,
+"feat": null,
+"result": {
+"bo": -317.0,
+"mr": 154.0,
+"pnl": 154.0,
+"best": "MR",
+"close": 39205,
+"hi": 39329,
+"lo": 38580,
+"right": true
+}
+},
+"2026-12-31": {
+"branch": "D",
+"plan": "MR",
+"orh": 38854.0,
+"orl": 38424.0,
+"open": 38425.0,
+"prevClose": 39205,
+"p915": 38798.0,
+"atr": 1175.6,
+"orATR": 0.366,
+"gapATR": -0.663,
+"filled": false,
+"params": {
+"narrow": 0.3,
+"cGap": 0.1,
+"dPlan": "MR",
+"overrides": []
+},
+"basis": "價差 +143 點，比昨天平均 -0.18% → 偏逆",
+"override": null,
+"feat": null
 }
 }

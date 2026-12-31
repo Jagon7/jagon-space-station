@@ -1,62 +1,6 @@
 {
-  "date": "2026-12-28",
+  "date": "2026-12-30",
   "data": [
-    {
-      "date": "2026-11-16",
-      "limitUpCount": 32,
-      "marketMood": "中性",
-      "taiexChange": -6.03,
-      "topSectors": [
-        {
-          "name": "資訊服務",
-          "count": 15
-        },
-        {
-          "name": "數位雲端",
-          "count": 6
-        },
-        {
-          "name": "生技醫療",
-          "count": 3
-        },
-        {
-          "name": "其他電子",
-          "count": 2
-        },
-        {
-          "name": "貿易百貨",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "date": "2026-11-17",
-      "limitUpCount": 11,
-      "marketMood": "偏弱",
-      "taiexChange": -2.31,
-      "topSectors": [
-        {
-          "name": "生技醫療",
-          "count": 3
-        },
-        {
-          "name": "通信網路",
-          "count": 2
-        },
-        {
-          "name": "鋼鐵",
-          "count": 2
-        },
-        {
-          "name": "建材營造",
-          "count": 1
-        },
-        {
-          "name": "電子通路",
-          "count": 1
-        }
-      ]
-    },
     {
       "date": "2026-11-18",
       "limitUpCount": 37,
@@ -799,29 +743,64 @@
     },
     {
       "date": "2026-12-28",
-      "limitUpCount": 37,
-      "marketMood": "中性",
+      "limitUpCount": 0,
+      "marketMood": "弱勢",
       "taiexChange": -0.45,
+      "topSectors": []
+    },
+    {
+      "date": "2026-12-29",
+      "limitUpCount": 85,
+      "marketMood": "強勢",
+      "taiexChange": 2.39,
       "topSectors": [
         {
-          "name": "生技醫療",
-          "count": 3
+          "name": "半導體",
+          "count": 17
+        },
+        {
+          "name": "電子零組件",
+          "count": 13
         },
         {
           "name": "通信網路",
+          "count": 10
+        },
+        {
+          "name": "電腦週邊",
+          "count": 8
+        },
+        {
+          "name": "資訊服務",
+          "count": 7
+        }
+      ]
+    },
+    {
+      "date": "2026-12-30",
+      "limitUpCount": 51,
+      "marketMood": "偏強",
+      "taiexChange": 0.78,
+      "topSectors": [
+        {
+          "name": "資訊服務",
+          "count": 19
+        },
+        {
+          "name": "數位雲端",
+          "count": 7
+        },
+        {
+          "name": "通信網路",
+          "count": 6
+        },
+        {
+          "name": "半導體",
           "count": 2
         },
         {
-          "name": "電機機械",
+          "name": "光電",
           "count": 2
-        },
-        {
-          "name": "金融保險",
-          "count": 1
-        },
-        {
-          "name": "汽車",
-          "count": 1
         }
       ]
     }

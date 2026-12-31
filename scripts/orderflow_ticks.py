@@ -113,14 +113,23 @@ def features(bars: list, auction) -> list:
     return [round(amt), ratio(bars), round(big / amt, 4) if amt else None, ratio(first), ratio(last), p30, plast, close]
 
 
+def night_reserve(now=None) -> float:
+    from sj_quota import night_reserve as f
+    return f(now)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=120)
     ap.add_argument("--top", type=int, default=100)
     ap.add_argument("--minutes", type=float, default=120)
-    ap.add_argument("--reserve", type=float, default=30, help="永豐流量剩不到這麼多 MB 就停")
+    ap.add_argument("--reserve", type=float, default=None,
+                    help="永豐流量剩不到這麼多 MB 就停；不給：下次重置前有盤（明天是交易日）留 420 MB，否則留 30 MB")
     ap.add_argument("--cache", default=str(Path.home() / ".cache" / "jss-orderflow"))
     a = ap.parse_args()
+    if a.reserve is None:
+        a.reserve = night_reserve()
+        log(f"留給下一個盤中：{a.reserve:.0f} MB（流量每天下午約 14 點重置，重置後用掉的會算到隔天盤中）")
     deadline = time.time() + a.minutes * 60
     cache = Path(a.cache)
     cache.mkdir(parents=True, exist_ok=True)

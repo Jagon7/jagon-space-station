@@ -14,6 +14,12 @@ def build(data_dir: Path, public_dir: Path):
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import daytrade_lab as lab
+    # 2026-12-30 起的每日復盤（現行六個當沖空、照規則重播；營運 dt_review_live.py 每晚 23:10 寫）→ public/data/dt-review.json（只留近 60 天）
+    dr = _load(data_dir / "strategy" / "dt_review.json", None)
+    if dr:
+        dr = {**dr, "days": dict(sorted((dr.get("days") or {}).items())[-60:])}
+        (public_dir / "dt-review.json").write_text(json.dumps(dr, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"每日復盤（現行六個）：{len(dr['days']) if dr else 0} 天" + ("" if dr else "（營運還沒產生 data/strategy/dt_review.json，每晚 23:10 寫）"))
     j = _load(data_dir / "strategy" / "daytrade_journal.json", {}) or {}
     p = _load(data_dir / "strategy" / "daytrade_params.json", {}) or {}
     if not j:

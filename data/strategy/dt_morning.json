@@ -1,105 +1,114 @@
 {
- "date": "2026-12-28",
- "g85": [],
- "updatedAt": "2026-12-28T08:30:03+08:00",
+ "date": "2026-12-31",
+ "g85": [
+  {
+   "code": "3653",
+   "name": "健策",
+   "close": 5570.0,
+   "lo": 5570,
+   "hi": 5735,
+   "stop": 5985
+  }
+ ],
+ "updatedAt": "2026-12-31T08:40:23+08:00",
  "g85New": [
   {
-   "code": "6446",
-   "name": "藥華藥",
-   "close": 1440.0,
-   "lo": 1440,
-   "hi": 1480,
-   "stop": 1545
+   "code": "3653",
+   "name": "健策",
+   "close": 5570.0,
+   "lo": 5570,
+   "hi": 5735,
+   "stop": 5985
   },
   {
-   "code": "2379",
-   "name": "瑞昱",
-   "close": 830.0,
-   "lo": 830,
-   "hi": 854,
-   "stop": 892
+   "code": "8299",
+   "name": "群聯",
+   "close": 1805.0,
+   "lo": 1805,
+   "hi": 1855,
+   "stop": 1940
   }
  ],
  "gWeak": [
   {
-   "code": "3037",
-   "name": "欣興",
-   "close": 561.0,
+   "code": "4979",
+   "name": "華星光",
+   "close": 315.0,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 603
+   "stop": 338.5
   },
   {
-   "code": "8046",
-   "name": "南電",
-   "close": 459.5,
+   "code": "3029",
+   "name": "零壹",
+   "close": 184.5,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 493.5
+   "stop": 198.0
   },
   {
-   "code": "2313",
-   "name": "華通",
-   "close": 178.5,
+   "code": "3704",
+   "name": "合勤控",
+   "close": 58.8,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 191.5
+   "stop": 63.2
   },
   {
-   "code": "2308",
-   "name": "台達電",
-   "close": 1035.0,
+   "code": "2453",
+   "name": "凌群",
+   "close": 66.8,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 1110
+   "stop": 71.8
   },
   {
-   "code": "2049",
-   "name": "上銀",
-   "close": 394.5,
+   "code": "6140",
+   "name": "訊達",
+   "close": 34.8,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 424.0
+   "stop": 37.4
   },
   {
-   "code": "2464",
-   "name": "盟立",
-   "close": 188.5,
+   "code": "6472",
+   "name": "保瑞",
+   "close": 377.0,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 202.5
+   "stop": 405.0
   },
   {
-   "code": "2368",
-   "name": "金像電",
-   "close": 612.0,
+   "code": "4908",
+   "name": "前鼎",
+   "close": 134.5,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 657
+   "stop": 144.5
   },
   {
-   "code": "2317",
-   "name": "鴻海",
-   "close": 225.0,
+   "code": "5258",
+   "name": "虹堡",
+   "close": 58.5,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 241.5
+   "stop": 62.8
   },
   {
-   "code": "2382",
-   "name": "廣達",
-   "close": 296.0,
+   "code": "6112",
+   "name": "邁達特",
+   "close": 48.9,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 318.0
+   "stop": 52.5
   },
   {
-   "code": "3715",
-   "name": "定穎投控",
-   "close": 159.5,
+   "code": "6443",
+   "name": "元晶",
+   "close": 26.2,
    "gapMin": 0.0,
    "gapMax": 3.0,
-   "stop": 171.0
+   "stop": 28.15
   }
  ]
 }

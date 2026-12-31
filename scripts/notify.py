@@ -313,8 +313,34 @@ def _tg_post(tok: str, payload: dict) -> bool:
     return False
 
 
+_BUILD_WARN = None
+
+
+def _build_warn() -> str:
+    """這次建網站資料有段沒建好（網站版 build_views 寫的 build_status.json；舊的 build_errors.json 也讀）→ 推播最後標明。
+    排程的 public/data 每次重建、不在 git 裡：沒建好的段是「沒有檔」，名單不會悄悄用到舊資料，但可能整段缺（2026-12-30 起）"""
+    global _BUILD_WARN
+    if _BUILD_WARN is None:
+        _BUILD_WARN = ""
+        for f in ("build_errors.json", "build_status.json"):
+            try:
+                errs = json.loads((ROOT / "public" / "data" / f).read_text(encoding="utf-8")).get("errors") or []
+            except (OSError, ValueError, AttributeError):
+                continue
+            if errs:
+                names = "、".join(str(e.get("label") or e.get("step") or e.get("name") or "?")[:40] for e in errs[:3] if isinstance(e, dict))
+                _BUILD_WARN = f"⚠️ 這次網站資料有 {len(errs)} 段沒建好（{names}），上面若有策略寫 0 檔或沒出現，可能是資料沒建好，不是真的沒有；營運已收到通知"
+                break
+    return _BUILD_WARN
+
+
 def _telegram(text: str, html: list[str] | None = None) -> bool:
     """純文字每 3800 字切一則；有 html（Msg.telegram()）就用 HTML 排版逐則送，某則格式被拒（400）就改送那一則的純文字"""
+    warn = _build_warn()
+    if warn:
+        text = f"{text}\n\n{warn}"
+        if html:
+            html = html[:-1] + [f"{html[-1]}\n\n{warn}"]
     tok, chat = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip(), (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
     if tok.lower().startswith("bot") and ":" in tok:
         tok = tok[3:]  # 貼成「bot123:ABC」時去掉前面的 bot
@@ -471,6 +497,9 @@ def send_telegram(msg, split: bool = False) -> int:
     不進 NOTIFY_BATCH（批次最後是合併推 LINE）。Msg 用 HTML 排版；split＝一個段落（策略）一則。
     Telegram 有設定就不會退回 LINE（使用者要求當沖名單一律不發 LINE；12/3 曾因第 3 段斷線整則退回 LINE）：
     重試後還是送不出去就記在 data/notify/undelivered.json；只有完全沒設定 Telegram 才退回 send()"""
+    if EVE_QUEUE is not None and not isinstance(msg, str):   # 明日預覽：先收起來，最後照夏普排好一起發
+        _eve_enqueue(msg, split)
+        return 1
     text = msg if isinstance(msg, str) else msg.text()
     configured = bool((os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip() and (os.environ.get("TELEGRAM_CHAT_ID") or "").strip())
     if _telegram(text, None if isinstance(msg, str) else msg.telegram(split_sections=split)):
@@ -1307,9 +1336,28 @@ def _scev(strat: str, c: dict) -> str:
     return _join(_sc(c), _ev_txt(strat, r["score"]) if r else "")
 
 
+# 推播的策略代號 → 策略總表（data/research/scorecard.json）的代號；None＝總表沒有，夏普不知道
+DT_SHARPE_KEY = {"luLock": "luLock", "H1": "overnightWeak", "exhaust": "exhaust", "g85": "g85", "blackbody": "blackbody",
+                 "gWeak": "gWeak", "covernext": "covernext", "HOT": "hotRed", "V1X": "dtSurge", "dtFade": "dtFade",
+                 "euphoria": "euphoria", "weakpop": "weakpop", "mcpre": None, "panic": None, "bigfade": None}
+_DT_SHARPE = None
+
+
+def dt_sharpe() -> dict:
+    """{推播代號: 策略總表的夏普 或 None}（2026-12-29 使用者：隔日當沖推播照夏普高→低排）"""
+    global _DT_SHARPE
+    if _DT_SHARPE is None:
+        sc = load_data("research/scorecard.json", {}) or {}
+        _DT_SHARPE = {k: (sc.get(v) or {}).get("sharpe") if v else None for k, v in DT_SHARPE_KEY.items()}
+    return _DT_SHARPE
+
+
 def _dt_order() -> list:
-    """當沖策略的排列順序＝strat_ev.json 的 order.daytrade（整體預期每筆高→低）"""
-    return list(((_ev_doc().get("order") or {}).get("daytrade")) or DT_ORDER_DEFAULT)
+    """當沖策略的排列順序＝策略總表的夏普高→低（2026-12-29 起；之前是 strat_ev.json 的預期每筆）；沒有夏普的放最後，照舊順序"""
+    old = list(((_ev_doc().get("order") or {}).get("daytrade")) or DT_ORDER_DEFAULT)
+    keys = list(DT_SHARPE_KEY) + [k for k in old if k not in DT_SHARPE_KEY]
+    sh = dt_sharpe()
+    return sorted(keys, key=lambda k: (sh.get(k) is None, -(sh.get(k) or 0), old.index(k) if k in old else len(old)))
 
 
 def _by_order(keys) -> list:
@@ -1322,7 +1370,7 @@ def _low_note(m, SS, strat: str, low: list):
     if not SS:
         return
     if low:
-        m.note(f"分數低於門檻、今天不推（{len(low)} 檔）：" + "、".join(f"{c['name']}（{_sc(c)}）" for c in low[:12]) + ("…" if len(low) > 12 else ""))
+        m.note(f"另有 {len(low)} 檔分數低於門檻，已排除")   # 2026-12-29 使用者：低於門檻的不列名字
     m.note(SS.short_text(strat))
 
 
@@ -1359,7 +1407,9 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
     import build_margin
     data = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
     ti = load("theme_ignite.json", {}) or {}
-    tdy = ti.get("today") or []
+    # 2026-12-29 使用者選照回測規則：只推族群量放大 1.5 倍、或 8 成成員站上 50 日線的（strong），其他只寫個數
+    tdy = [x for x in ti.get("today") or [] if x.get("strong")]
+    nweak = len(ti.get("today") or []) - len(tdy)
     known = _td_known()
     asof = ti.get("asof") or (known[-1] if known else None)
     if not asof:
@@ -1372,17 +1422,19 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
                           "exit": build_margin.add_trading_days(data, x["date"], THEME_HOLD + 1, known), "codes": [], "seed": True}
                          for x in ti.get("recent") or [] if x.get("date") and x["date"] < asof]}
     due = [x for x in pos["items"] if x["exit"] == tmr]
-    if not tdy and not due:
+    if not tdy and not due and not nweak:
         print(f"族群點火：{asof} 沒有族群點火，{tmr} 也沒有到期要賣的")
         return 0
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     bt = ti.get("backtest") or {}
     ex = build_margin.add_trading_days(data, asof, THEME_HOLD + 1, known)
     m = Msg(("【預覽】" if force else "") + "🔥 族群點火（題材起漲點）",
-            f"{md(asof)} 收盤・{len(tdy)} 個族群相對強弱第一次創一年新高" + (f"・{md(tmr)} 開盤賣 {len(due)} 個" if due else ""),
+            f"{md(asof)} 收盤・{len(tdy)} 個族群符合點火條件" + (f"・{md(tmr)} 開盤賣 {len(due)} 個" if due else ""),
             accent="#EA580C", url=f"{SITE}/theme-ignite/", button="開啟族群點火")
     if (hn := half_note("theme")):
         m.line(hn, color="#D97706", bold=True)
+    if nweak:
+        m.line(("" if tdy else "0 個可以做：") + f"另有 {nweak} 個族群創新高，但量沒放大、也不到 8 成成員站上 50 日線，已排除", color="#64748B")
     if due:
         m.section(f"🔔 {md(tmr)} 09:00 開盤賣（抱滿 {THEME_HOLD} 天）", f"{len(due)} 個族群")
         for x in due:
@@ -1390,13 +1442,13 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
                    "；開盤跌停賣不掉就隔天開盤", bold=True)
     new_items = []
     for x in tdy:
-        m.section(("⭐ " if x["strong"] else "") + x["group"], f"{x['n']} 檔")
+        m.section(x["group"], f"{x['n']} 檔")
         pick = sorted([s_ for s_ in x["members"] if s_.get("r60") is not None], key=lambda s_: -s_["r60"])[:THEME_PICK]
         for s_ in pick:
             m.plan(s_["name"], s_["code"], "做多（部位減半）", f"{md(tmr)} 13:25～13:30 收盤集合競價", "漲停價（收盤漲停那檔不買）",
                    f"{md(ex)} 09:00 開盤（第 {THEME_HOLD + 1} 天）", "開盤市價", "不設停損",
                    why=f"點火前 60 天 {s_['r60']:+.1f}%（族群前 {THEME_PICK} 名）")
-        m.line(f"✅ 進場條件：族群相對強弱第一次創一年新高（之前 120 天沒創過）→ 隔天收盤買族群裡前 60 天漲最多的 {THEME_PICK} 檔（等權、部位減半）；"
+        m.line(f"✅ 進場條件：族群相對強弱第一次創一年新高（之前 120 天沒創過），而且族群量放大 1.5 倍以上，或 8 成成員站上 50 日線 → 隔天收盤買族群裡前 60 天漲最多的 {THEME_PICK} 檔（等權、部位減半）；"
                f"不是今天收盤買（21:00 才推，買不到）", color="#64748B")
         new_items.append({"group": x["group"], "date": asof, "buy": tmr, "exit": ex, "codes": [f"{s_['name']}{s_['code']}" for s_ in pick]})
         m.line(f"族群 20 日 {x['r20']:+.1f}%・60 日 {x['r60']:+.1f}%・量比 {x['vol'] if x['vol'] else '—'}・站上 MA50 {x['ab50']}%・創 60 日高 {x['br60']}%", color=INK)
@@ -1405,8 +1457,8 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
             m.stock(("🆕 " if s_["newHigh"] else "") + s_["name"], s_["code"], f"{s_['r20']:+.1f}%" if s_["r20"] is not None else "—",
                     f"{s_['valYi']:g} 億", color=sign_tone(s_["r20"]))
     if bt:
-        m.note(f"⭐＝量比 ≥ 1.5 或站上 MA50 ≥ 80%（較強）。回測 2013 起：點火後 120 日相對全市場超額 {'／'.join(f'{v:+.1f}%' for v in bt['ignite120'])}"
-               f"（2013-18／2019-22／2023+；一般 {'／'.join(f'{v:+.1f}%' for v in bt['base120'])}），⭐ 一年內翻倍機率 2023+ 約 12～21%（一般約 4%）。"
+        m.note(f"回測 2013 起：點火後 120 日相對全市場超額 {'／'.join(f'{v:+.1f}%' for v in bt['ignite120'])}"
+               f"（2013-18／2019-22／2023+；一般 {'／'.join(f'{v:+.1f}%' for v in bt['base120'])}），符合條件的一年內翻倍機率 2023+ 約 12～21%（一般約 4%）。"
                "點火時族群通常已離低點漲約 5 成，是「題材成形」的確認，不是最低點；個股進場再看 EP／突破。🆕＝個股今天創 60 日新高")
     print(m.text())
     if not dry:
@@ -1421,6 +1473,83 @@ def theme_ignite_alert(dry: bool, force: bool = False) -> int:
 
 
 DT_EVE_STATE = ROOT / "data" / "notify" / "dt-eve-sent.json"
+
+
+EVE_QUEUE: list | None = None   # 明日預覽收集中的訊息 [(策略代號, Msg, split)]
+EVE_KEY: str | None = None      # 正在呼叫的外部推播屬於哪個策略（段落標題認不出來時用）
+# 段落標題 → 策略代號（先比對的先算：「當沖比暴增（候選，要等力竭）」不能被認成力竭反轉）
+EVE_SEC = [("今日總覽", "_head"), ("當沖比暴增", "V1X"), ("隔夜強日內弱", "H1"), ("人氣王收紅", "HOT"), ("漲停隔日黑K", "luLock"),
+           ("股性黑K", "blackbody"), ("力竭", "exhaust"), ("85g", "g85"), ("空族群弱勢", "gWeak"), ("融券", "covernext"),
+           ("連跌", "mcpre"), ("高當沖比", "dtFade")]
+
+
+def _eve_sec_key(title: str):
+    return next((k for pat, k in EVE_SEC if pat in title), None)
+
+
+def _eve_enqueue(msg, split: bool):
+    """一則訊息裡有好幾個策略段落（85g 那則、隔夜強日內弱那則）→ 每個策略切成一則，各自排序；認不出來的段落跟著前一段"""
+    from line_flex import Msg as _M
+    chunks, cur, key = [], [], None
+    for it in msg.items:
+        k = _eve_sec_key(it[1]) if it[0] == "section" else None
+        if k and any(x[0] == "section" for x in cur):
+            chunks.append((key, cur))
+            cur, key = [], None
+        if k and key is None:
+            key = k
+        cur.append(it)
+    chunks.append((key, cur))
+    for i, (k, items) in enumerate(chunks):
+        mm = _M(msg.title if i == 0 else msg.title.split("：")[0] + "：" + (next((x[1] for x in items if x[0] == "section"), "") or "續"),
+                msg.subtitle, msg.accent, msg.url, msg.button)
+        mm.items = items
+        if not k and not EVE_KEY and "明日預覽" in msg.title:
+            k = "_head"   # 「定案沒有變動」這類總說明放最前面
+        EVE_QUEUE.append((k or EVE_KEY or "_other", mm, split))
+
+
+def _eve_flush(dry: bool):
+    """照策略總表夏普高→低發；今日總覽最前面，認不出來的（族群點火等）最後"""
+    global EVE_QUEUE
+    q, EVE_QUEUE = EVE_QUEUE or [], None
+    o = _dt_order()
+    rank = lambda k: -1 if k == "_head" else o.index(k) if k in o else len(o) + 1  # noqa: E731
+    q = sorted(q, key=lambda t: rank(t[0]))   # 同策略照原本順序（sorted 是穩定的）
+    sh = dt_sharpe()
+    print("明日預覽發送順序：" + "、".join(f"{k}（夏普 {sh[k]:.2f}）" if sh.get(k) is not None else f"{k}（夏普不知道）" for k in dict.fromkeys(t[0] for t in q)))
+    if dry:
+        return
+    for _k, m, split in q:
+        send_telegram(m, split=split)
+
+
+EVE_EXT = [("blackbody", "blackk2_live"), ("covernext", "covernext_live"), ("H1", "dt50_live")]   # 原本各自在 dt-evening 的步驟裡發
+
+
+def dt_eve_run(dry: bool, force: bool = False) -> int:
+    """明日預覽全部當沖名單（85g 那則、連跌開低、股性黑K、融券回補隔天放空、隔夜強日內弱／人氣王收紅／當沖比暴增）
+    先收起來，照策略總表的回測夏普高→低一起發（2026-12-29 使用者）。各程式自己的「今晚發過沒」照舊"""
+    global EVE_QUEUE, EVE_KEY
+    EVE_QUEUE = []
+    rc = 0
+    try:
+        try:
+            rc = dt_eve_alert(dry, force=force)
+        except Exception as e:  # noqa: BLE001
+            print(f"當沖明日預覽失敗：{type(e).__name__} {e}")
+            rc = 1
+        import importlib
+        for key, mod in EVE_EXT:
+            EVE_KEY = key
+            try:
+                importlib.import_module(mod).alert(dry)
+            except Exception as e:  # noqa: BLE001
+                print(f"{mod} 明日名單推播失敗：{type(e).__name__} {e}")
+        EVE_KEY = None
+    finally:
+        _eve_flush(dry)
+    return rc
 
 
 def dt_eve_alert(dry: bool, force: bool = False) -> int:
@@ -1533,7 +1662,14 @@ def dt_eve_alert(dry: bool, force: bool = False) -> int:
         except Exception as e:  # noqa: BLE001
             print(f"連跌開低名單推播失敗：{e}")
     # 發送順序＝strat_ev.json 的 order.daytrade（2026-12-17 起）：連跌開低、85g 那則（漲停隔日黑K／力竭／空族群弱勢／85g）、高當沖比；族群點火是波段，放最後
-    sends = {"mcpre": _mcpre, "g85": lambda: g85_alert(dry, eve=True), "dtFade": lambda: turnover_alert(dry, eve=True)}
+    def _mcpre_k():
+        global EVE_KEY
+        EVE_KEY = "mcpre"
+        try:
+            _mcpre()
+        finally:
+            EVE_KEY = None
+    sends = {"mcpre": _mcpre_k, "g85": lambda: g85_alert(dry, eve=True), "dtFade": lambda: turnover_alert(dry, eve=True)}
     if EVE_STAGE == "draft" or "dtFade" in DROPPED_DT:
         sends.pop("dtFade")   # 高當沖比要等當沖量，定案版才發
     grp = {"mcpre": ["mcpre"], "g85": ["luLock", "exhaust", "gWeak", "g85"], "dtFade": ["dtFade"]}   # 一則訊息裡最前面的策略決定這則的位置
@@ -1616,14 +1752,14 @@ def _dt_preview_write(last: str, today: str, now, pv: dict | None, stage: str = 
             o = _dt_order()
             doc = {"asof": last, "next": today, "updatedAt": now.isoformat(timespec="minutes"), "order": o,
                    "stage": stage,
-                   "note": "當沖明日預覽的候選（順序同 Telegram 推播；strats 依 order 排，各策略內依因子分數）。belowThreshold＝分數低於門檻、推播沒列；"
+                   "note": "當沖明日預覽的候選（順序同 Telegram 推播；strats 依 order 排＝策略總表夏普高→低（2026-12-29 起），各策略內依因子分數）。belowThreshold＝分數低於門檻、推播沒列；"
                            "ev＝研究的預期每筆報酬 %（扣成本，data/research/strat_ev.json）；stage＝draft 初版（還沒剔除暫停先賣後買、沒有高當沖比與散戶擁擠）／final 定案；"
                            "明早 08:30 正式版會依美股與最新公告更新",
                    "strats": {k: pv["strats"][k] for k in _by_order(pv["strats"])}}
         try:   # 試行：股性黑K、弱勢股急漲（scripts/blackk2_live.py；網站讀 strats.blackbody／weakpop）
             bk = json.loads((ROOT / "data" / "strategy" / "blackk2_live.json").read_text(encoding="utf-8"))
             if bk.get("next") == today:
-                for k in ("blackbody", "weakpop"):
+                for k in ("blackbody",):   # 弱勢股急漲 12-27 使用者取消（停推播，紀錄照留），不列進預覽
                     doc["strats"][k] = (bk.get("cand") or {}).get(k, {}).get("list") or []
         except (OSError, ValueError):
             pass
@@ -1634,6 +1770,9 @@ def _dt_preview_write(last: str, today: str, now, pv: dict | None, stage: str = 
                                                "scoreWhy": f"{x['why']}・20 日均成交 {x['valYi']:g} 億（照成交大小排，沒有分數）"} for x in cn["cand"]]
         except (OSError, ValueError, KeyError):
             pass
+        doc["strats"] = {k: doc["strats"][k] for k in _by_order(doc["strats"])}   # 股性黑K、融券回補也照夏普排進去
+        doc["order"] = _dt_order()
+        doc["sharpe"] = {k: dt_sharpe().get(k) for k in doc["strats"]}   # 策略總表的夏普；null＝不知道
         path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"明日預覽資料：{path}（{doc.get('stage')}；{', '.join(f'{k} {len(v)}' for k, v in doc['strats'].items())}）")
     except Exception as e:  # noqa: BLE001
@@ -1712,7 +1851,15 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     SS, ctx = _scorer(today.isoformat())
     if not eve:
         euphoria_hint(m, ctx)
-    cand, low = _rank(SS, ctx, "g85", cand)   # 順位＝因子分數高→低（同分先 ★、再看成交排名）；低於門檻的今天不推
+    cand, low = _rank(SS, ctx, "g85", cand)   # 順位＝舊因子分數高→低（同分先 ★、再看成交排名）；2026-12-28 起不用舊分數篩，09:01 用進場分數
+    old8, every = cand[:8], [*cand, *low]     # old8＝舊規則名單（只給新舊並排紀錄用）；every＝09:01 要算進場分數的全部候選
+    try:   # 2026-12-29 使用者：進場分數過不了門檻的不列（前一晚就確定「怎麼開都過不了」的；紀錄和 09:01 的判斷照用全部）
+        import entry_score
+        no = entry_score.excluded("g85", today.isoformat())
+    except Exception as e:  # noqa: BLE001
+        print(f"進場分數讀不到，不排除：{e}")
+        no = set()
+    cand, low = [c for c in every if c["code"] not in no], [c for c in every if c["code"] in no]
     if eve:
         _pv("g85", cand, low)
     nstar = sum(1 for c in cand if c.get("star"))
@@ -1722,7 +1869,9 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         blocks.setdefault(key, []).extend(m.items[start:])
         del m.items[start:]
     b0 = len(m.items)
-    m.section("85g 當沖標的（開高走低）", f"{len(cand)} 檔（★ {nstar}）" + (f"・另有 {len(low)} 檔見下方" if low else ""))
+    m.section("85g 當沖標的（開高走低）", f"候選 {len(cand)} 檔（★ {nstar}）")
+    if low:
+        m.line(f"已排除 {len(low)} 檔：不管今天怎麼開，進場分數都不到門檻（前一天大盤漲多時常這樣）", color=FLAT)
     if (hn := half_note("g85")):
         m.line(hn, color="#D97706", bold=True)
     m.line(f"✅ 進場條件：開盤價在開高 {lo:g}～{hi:g}%，而且進場分數在前一半（前一天大盤越弱、個股開得越高，分數越高）→ 09:05 放空、最晚 09:07，照分數高到低最多 7 檔；放空前已碰到停損價不做；"
@@ -1738,11 +1887,9 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
                "收盤", "收盤回補", f"{_tick_floor(c['close'] * (1 + DT_STOP / 100)):g}（昨收 {c['close']:g} +{DT_STOP:g}%）",
                score=_scev("g85", c), why=_join((f"★ {c['starWhy']}" if c.get("star") else ""), f"昨 {lim}", _scwhy(c)), color="#D97706", star=bool(c.get("star")))
     if not cand:
-        m.line("昨天的熱門股篩完沒有候選，今天不做" if not low else "候選都在下方那一行，看 09:01 定案", color=FLAT)
+        m.line("0 檔：昨天的熱門股篩完沒有候選，今天不做" if not low else "0 檔：候選的進場分數都不到門檻，今天不做", color=FLAT)
     if rest:
         m.note(f"其他符合條件 {len(rest)} 檔（順位較後）：" + "、".join(f"{c['name']}" for c in rest[:15]) + ("…" if len(rest) > 15 else ""))
-    if low:   # 新規則不用舊的因子門檻，這些也會進 09:01 的定案判斷
-        m.note(f"舊因子分數低、但 09:01 一樣會算進場分數的 {len(low)} 檔：" + "、".join(c["name"] for c in low[:15]) + ("…" if len(low) > 15 else ""))
     if skipped:
         n_lim = sum(1 for c in skipped if "漲停" in c["skip"])
         m.note(f"已排除 {len(skipped)} 檔（回測較差）：昨漲停 {n_lim} 檔（隔天開高常續強）、離月線 ≥ {(g.get('rule') or {}).get('extMax', 15):g}% {len(skipped) - n_lim} 檔："
@@ -1896,7 +2043,7 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
     o = _dt_order()
     summ.sort(key=lambda x: o.index(x[0]) if x[0] in o else len(o))
     block = [("section", "今日總覽", ""), *[("kv", a_, f"{b_}・{c_}", INK) for _k, a_, b_, c_ in summ],
-             ("line", "停損一律昨收 +7.5%；順序＝各策略整體預期每筆高→低", FLAT, False)]
+             ("line", "停損一律昨收 +7.5%；策略順序＝策略總表的回測夏普高→低", FLAT, False)]
     if eve and EVE_STAGE == "draft" and "dtFade" not in DROPPED_DT:
         summ.append(("dtFade", "高當沖比開高走低", "等當沖量", "定案版另一則"))
         summ.sort(key=lambda x: o.index(x[0]) if x[0] in o else len(o))
@@ -1928,9 +2075,9 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
         if not late:
             try:
                 _dt_morning_save(today.isoformat(), "g85", [{"code": c["code"], "name": c["name"], "close": c["close"], "lo": c["lo"], "hi": c["hi"],
-                                                             "stop": _tick_floor(c["close"] * (1 + DT_STOP / 100))} for c in cand])
+                                                             "stop": _tick_floor(c["close"] * (1 + DT_STOP / 100))} for c in old8])
                 _dt_morning_save(today.isoformat(), "g85New", [{"code": c["code"], "name": c["name"], "close": c["close"], "lo": c["lo"], "hi": c["hi"],
-                                                                "stop": _tick_floor(c["close"] * (1 + DT_STOP / 100))} for c in [*cand, *rest, *low]])   # 新規則：全部候選，09:01 用進場分數挑
+                                                                "stop": _tick_floor(c["close"] * (1 + DT_STOP / 100))} for c in every])   # 新規則：全部候選，09:01 用進場分數挑
                 _dt_morning_save(today.isoformat(), "gWeak", [{"code": c["code"], "name": c["name"], "close": c["close"], "gapMin": gmin, "gapMax": gmax,
                                                                "stop": c["stop"]} for c in gwc] if gwc else [])
             except Exception as e:  # noqa: BLE001
@@ -1944,20 +2091,18 @@ def g85_alert(dry: bool, force: bool = False, eve: bool = False) -> int:
 EXDIV_STATE = ROOT / "data" / "notify" / "exdiv-alerted.json"
 
 
-EXDAY = {"yMin": 3.0, "yMax": 20.0, "minVal": 0.5, "minPx": 10.0, "top": 10}   # 除息日當沖空（research_dt_exday.py 的參數）
-EXDAY_BT = ("回測 2014～2026（docs/research/dt_exday.md，只算有個股期的股票、成本保守用 0.23%，9 項門檻全過）：夏普 1.34、每筆 +0.34%、勝率 54%、"
-            "一年約 111 筆、最大回撤 −8.1%；2020 年以前大致打平、獲利集中在 2020 年後，先小量試行（每天 1～2 口）")
+EXDAY_BT = ("回測 2022/3～2026/12（docs/research/dt_exday_v2.md，扣掉改抱 4 天的，成本用 0.23%）：夏普 1.37、每筆 +0.71%、勝率 59%、最大回撤 −6.6%，"
+            "152 筆；舊條件同期 1.10、+0.43%、−10.7%。「符合一個就做」是看過歷史才定的，先小量試行（每天 1～2 口）")
 
 
-def exday_cands(ex: dict) -> list:
-    """除息日當沖空（個股期）：明天除息、現金殖利率 3～20%、有個股期、20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元的普通股，殖利率高的前 10 檔；
+def exday_cands(ex: dict) -> tuple[list, list]:
+    """除息日當沖空（個股期）→（要做的, 因子不符合排除的）。條件與判斷在 build_exdiv.exday_judge：現金殖利率 3～20%、有個股期、20 日均成交 ≥ 5000 萬、收盤 ≥ 10 元，
+    而且除息前 20 天漲 ≥ 4% 或總公司 30 天買超 ≥ 2%（2026-12-31 使用者決定）；殖利率高的前 10 檔；
     已經是「除權息黑K（空 4 天）」候選的不重複列；處置中的不列。現股做不了：除息前後停券，現股當沖暫停先賣後買
     （2026/6 起 207 筆有 205 筆在名單上，research_dt_exday.py）"""
     disp = {x["code"] for x in ((load_data("disposition.json", {}) or {}).get("data") or []) if (x.get("endDate") or "") >= (ex.get("next") or "")}
-    out = [u for u in ex.get("upcoming", []) if u.get("tomorrow") and u.get("y") and EXDAY["yMin"] <= u["y"] < EXDAY["yMax"] and u.get("sf")
-           and (u.get("valYi") or 0) >= EXDAY["minVal"] and (u.get("close") or 0) >= EXDAY["minPx"] and u["code"][0] != "0"
-           and not u.get("ok") and u["code"] not in disp]
-    return sorted(out, key=lambda u: -u["y"])[:EXDAY["top"]]
+    out = sorted((u for u in ex.get("upcoming", []) if u.get("tomorrow") and u.get("dt") and not u.get("ok") and u["code"] not in disp), key=lambda u: -u["y"])
+    return [u for u in out if u["dt"] == "yes"][:(ex.get("exday") or {}).get("top", 10)], [u for u in out if u["dt"] == "no"]
 
 
 def exdiv_alert(dry: bool, force: bool = False) -> int:
@@ -1976,10 +2121,11 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
         return 0
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"  # noqa: E731
     cand = [u for u in ex.get("upcoming", []) if u["tomorrow"] and u["ok"]]
-    cover = [a for a in ex.get("active", []) if a.get("exit") == nxt]
+    nohq_bk = [u for u in ex.get("upcoming", []) if u["tomorrow"] and u.get("hqMissing")]   # 總公司分點沒抓到、無法判斷
+    cover = [a for a in ex.get("active", []) if a.get("exit") == nxt and not a.get("low")]
     soon = [u for u in ex.get("upcoming", []) if u["ok"] and not u["tomorrow"]][:8]
-    dtx = exday_cands(ex)   # 除息日當沖空（試行，docs/research/dt_exday.md）
-    if not cand and not cover and not dtx and not force:
+    dtx, dtno = exday_cands(ex)   # 除息日當沖空（試行，docs/research/dt_exday_v2.md）
+    if not cand and not cover and not dtx and not dtno and not nohq_bk and not force:
         print("明天沒有除息候選、也沒有要回補的部位")
         if not dry:
             state["sent"] = sorted(set(state["sent"]) | {asof})[-60:]
@@ -1992,9 +2138,12 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
     m = Msg(("【預覽】" if force else "") + "📉 除權息黑K", f"{md(nxt)} 除息日開盤放空・持有 {ex.get('hold', 4)} 天", accent="#E5484D",
             url=f"{SITE}/exdiv/", button="開啟除權息黑K")
     SS, ctx = _scorer(nxt) if nxt else (None, None)
-    cand, x_low = _rank(SS, ctx, "exdiv", sorted(cand, key=lambda u: -(u["y"] or 0)))
+    weak = [u for u in cand if u.get("weakMkt")]   # 除息前一天加權跌 ≥ 1% → 全部不做（2026-12-13 使用者同意）
+    cand, x_low = _rank(SS, ctx, "exdiv", sorted((u for u in cand if not u.get("weakMkt")), key=lambda u: -(u["y"] or 0)))
     hold = ex.get("hold", 4)
     m.section(f"{md(nxt)} 除息放空候選（空 {hold} 天）", f"{len(cand)} 檔" + (f"・低分不推 {len(x_low)}" if x_low else ""))
+    if weak:
+        m.line(f"今天加權跌 ≥ 1%，照規則不做，已排除 {len(weak)} 檔", color="#64748B")
     if cand:
         import build_margin
         out_day = build_margin.add_trading_days(Path(os.environ.get("JSS_DATA_DIR", ROOT / "data")), nxt, hold - 1, [])
@@ -2006,21 +2155,34 @@ def exdiv_alert(dry: bool, force: bool = False) -> int:
                    color="#D97706")
     else:
         m.line("明天沒有符合條件的除息股" + ("（或分數低於門檻）" if x_low else ""), color="#64748B")
+    if nohq_bk:
+        m.line(f"⚠️ {'、'.join(u['name'] for u in nohq_bk)}：殖利率、成交都符合，但總公司分點資料沒抓到（富邦分點網站連不上），"
+               "沒辦法判斷，先不列、不要當成符合", color="#D97706")
     if SS and (cand or x_low):
         _low_note(m, SS, "exdiv", x_low)
     if cand:   # 2026-12-25 加：金管會 2026-11-23 起禁止平盤以下融券、借券賣出（轉載資料，沒查到解除公告）
         m.note("提醒：2026-11-23 起平盤以下不能融券、借券賣出；這個策略只用個股期貨空，個股期不受影響。沒有個股期的候選現股空不到")
+    if dtno and not dtx:   # 0 檔也要寫原因
+        m.section(f"{md(nxt)} 除息日當沖空（個股期・試行）", "0 檔")
     if dtx:
         m.section(f"{md(nxt)} 除息日當沖空（個股期・試行）", f"{len(dtx)} 檔")
         m.line("✅ 進場條件：除息日 09:00 股票開盤時用個股期貨空 1 口、13:25 前回補；殖利率 ≥ 3%、有個股期、20 日均成交 ≥ 5000 萬、股價 ≥ 10；"
+               "而且除息前 20 天漲 ≥ 4%，或總公司分點 30 天買超 ≥ 2%（有人為股利先買，領完就走）；"
                "停損＝股票碰到除息參考價 +7.5%。現股做不了（除息日幾乎都暫停先賣後買）", bold=True)
         for u in dtx:
             ref = u["close"] - u["cash"]
             m.plan(u["name"], u["code"], "空（個股期當沖）", f"{md(nxt)} 09:00 股票開盤", "期貨市價空 1 口（股票試撮接近漲停不做）", "13:25 前", "期貨市價回補",
                    f"股票 {_tick_floor(ref * (1 + DT_STOP / 100)):g}（參考價約 {ref:.2f} +{DT_STOP:g}%）",
-                   why=_join(f"殖利率 {u['y']:.2f}%（現金 {u['cash']:g} 元）", f"日均 {u['valYi']:g} 億", "權息：參考價以券商為準" if "權" in (u.get("kind") or "") else ""),
+                   why=_join(f"殖利率 {u['y']:.2f}%（現金 {u['cash']:g} 元）", f"20 天漲 {u['r20']:+.1f}%" if u.get("r20") is not None else "",
+                             f"總公司 30 日 {u['hq']:+.1f}%" if u.get("hq") is not None else "", f"日均 {u['valYi']:g} 億", "權息：參考價以券商為準" if "權" in (u.get("kind") or "") else ""),
                    color="#E5484D")
         m.note(EXDAY_BT)
+    if dtno:
+        nohq = [u["name"] for u in dtno if u.get("hq") is None]
+        if len(dtno) > len(nohq):
+            m.line(f"當沖空另有 {len(dtno) - len(nohq)} 檔除息前 20 天沒漲到 4%、總公司也沒買超 2%，照規則不做", color="#64748B")
+        if nohq:
+            m.line(f"⚠️ {'、'.join(nohq)}：沒漲到 4%，總公司買超資料沒抓到，沒辦法判斷，先不列", color="#D97706")
     if cover:
         m.section(f"⏰ {md(nxt)} 收盤回補", f"{len(cover)} 檔")
         m.cols("除息日", "目前損益")
@@ -3830,7 +3992,7 @@ def main():
     if a.active_alert:
         return active_alert(a.dry_run, force=a.preview)
     if a.dt_eve:
-        return dt_eve_alert(a.dry_run, force=a.preview)
+        return dt_eve_run(a.dry_run, force=a.preview)
     if a.theme_ignite:
         return theme_ignite_alert(a.dry_run, force=a.preview)
     if a.g85_alert:

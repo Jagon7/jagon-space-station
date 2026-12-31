@@ -143,8 +143,15 @@ def run_shioaji(since: str, minutes: float):
         if sum(1 for d in have if d.startswith(cur.isoformat()[:7])) >= 15 and cur.month != datetime.now(TPE).month:
             cur = (cur - timedelta(days=1)).replace(day=1)
             continue
+        if __import__("sj_quota").low(api, log, "日盤 1 分 K "):
+            break
+        got_m = sorted(d for d in have if d.startswith(cur.isoformat()[:7]))
+        s0 = max(cur, date.fromisoformat(got_m[-1]) + timedelta(days=1)) if got_m else cur   # 本月已有的不重抓
+        if s0 > min(e, datetime.now(TPE).date()):
+            cur = (cur - timedelta(days=1)).replace(day=1)
+            continue
         try:
-            k = api.kbars(contract=c, start=cur.isoformat(), end=e.isoformat())
+            k = api.kbars(contract=c, start=s0.isoformat(), end=e.isoformat())
         except Exception as ex:  # noqa: BLE001
             log(f"{cur:%Y-%m} 失敗：{ex}")
             break
@@ -170,7 +177,7 @@ def run_shioaji(since: str, minutes: float):
         total += len(got)
         u = api.usage()
         log(f"{cur:%Y-%m}：{len(got)} 天（剩 {u.remaining_bytes / 1e6:.0f} MB）")
-        if u.remaining_bytes < 30e6:
+        if u.remaining_bytes < __import__("sj_quota").keep_bytes():   # 隔天有盤留 420 MB 給盤中（12/29 起）
             log("永豐流量快用完，下次接著補")
             break
         cur = (cur - timedelta(days=1)).replace(day=1)

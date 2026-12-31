@@ -136,6 +136,15 @@ def _send(m):
     return notify.send_telegram(m)
 
 
+def _excluded(day: str) -> set:
+    try:
+        import entry_score
+        return entry_score.excluded("H1", day)
+    except Exception as e:  # noqa: BLE001
+        print(f"進場分數讀不到，不排除：{e}")
+        return set()
+
+
 def alert(dry: bool) -> int:
     """前一晚一則：當沖量公布（V1X 才算得出、暫停先賣後買也到了）後發；最後一次（≥ 22:15）沒等到也發並寫明。明天是交易日才發"""
     doc = _load(TODAY, {}) or {}
@@ -170,20 +179,30 @@ def alert(dry: bool) -> int:
             m.section(NAMES[k], "0 檔")
             m.line(f"0 檔：{doc.get(k + 'Why') or '資料不夠'}", color="#64748B")
             continue
+        no = _excluded(nxt) if k == "H1" else set()
+        first = [r for r in rows if not r.get("block")]   # 先照名次分前 10 檔和候補，再拿掉分數不到門檻的（明早也是這樣，不遞補）
+        top, more = ([r for r in L if r["code"] not in no] for L in (first[:TOP], first[TOP:]))
+        rows, nlow = [r for r in rows if r["code"] not in no], sum(r["code"] in no for r in rows)
         ok = [r for r in rows if not r.get("block")]
-        m.section(NAMES[k] + ("（候選，要等力竭）" if k == "V1X" else ""), f"{len(rows)} 檔" + (f"・不能做 {len(rows) - len(ok)}" if len(ok) < len(rows) else ""))
+        m.section(NAMES[k] + ("（候選，要等力竭）" if k == "V1X" else "（候選，09:00:45 定案）" if k == "H1" else ""),
+                  f"{len(rows)} 檔" + (f"・不能做 {len(rows) - len(ok)}" if len(ok) < len(rows) else ""))
         m.line(COND[k], bold=True)
-        if not rows:
+        if k == "H1":
+            m.line((f"已排除 {nlow} 檔：明天不管怎麼開，進場分數都不到門檻。" if nlow else "") +
+                   "進場分數要用 09:00 的開盤價才算得完，明早不到門檻的會直接拿掉", color="#64748B")
+        if not rows and nlow:
+            m.line("0 檔：候選的進場分數都不到門檻", color="#64748B")
+        elif not rows:
             m.line({"H1": "0 檔：今天沒有收紅、Z > 1 的股票", "HOT": "0 檔：成交值前 10 名裡沒有漲 ≥ 3%、收紅、週轉率 ≥ 10% 的（這個策略很多天是 0 檔，正常）",
                     "V1X": "0 檔：今天沒有當沖比比前 20 日平均高 ≥ 15 個百分點、收紅的股票"}[k], color="#64748B")
-        for r in ok[:TOP]:
+        for r in top:
             why = [f"Z {r['z']:+.2f}" if k == "H1" else f"成交 {r['valYi']:g} 億・漲 {r.get('chg', 0):+.1f}%・週轉 {r.get('turn', 0):g}%" if k == "HOT"
                    else f"當沖比 +{r.get('dtrJump', 0):g} 個百分點", f"第 {r['rank']} 名"]
             m.plan(r["name"], r["code"], "空（當沖）", "09:01（最晚 09:03，看進場分數）" if k == "H1" else "09:05（最晚 09:07）" if k == "HOT" else "等力竭（09:45 前）",
                    "限價掛當下成交價（開盤要在 0～+5%）" if k != "V1X" else "推播後下一分鐘賣出（開盤要在 0～+5%）",
                    "收盤", "收盤回補", f"{r['stop']:g}（昨收 {r['close']:g} +7.5%）", why="・".join(why), color=COLOR[k])
-        if len(ok) > TOP:
-            m.line("候補（前 10 檔有人開盤不符時，照順序往下取）：" + "、".join(f"{r['name']}{r['code']}" for r in ok[TOP:SHOW]) + ("…" if len(ok) > SHOW else ""), color="#64748B")
+        if more:
+            m.line("候補（前 10 檔有人開盤不符時，照順序往下取）：" + "、".join(f"{r['name']}{r['code']}" for r in more[:SHOW - TOP]) + ("…" if len(more) > SHOW - TOP else ""), color="#64748B")
         bad = [r for r in rows if r.get("block")]
         if bad:
             m.line("不能做：" + "、".join(f"{r['name']}（{r['block']}）" for r in bad[:10]) + ("…" if len(bad) > 10 else ""), color="#64748B")
