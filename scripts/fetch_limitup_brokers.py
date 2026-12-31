@@ -26,7 +26,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 OUT = DATA / "research" / "limitup_brokers"
-SITE = "https://fubon-ebrokerdj.fbs.com.tw"
+SITE = "https://ebroker-dj.fbs.com.tw"
 MIN_VALUE = 1e8
 SAVE = 100
 sys.path.insert(0, str(ROOT / "scripts"))

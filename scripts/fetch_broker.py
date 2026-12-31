@@ -44,7 +44,7 @@ BRANCHES = [
 
 DATA_DIR = Path(os.environ.get("JSS_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 OUT = DATA_DIR / "broker"
-SITE = "https://fubon-ebrokerdj.fbs.com.tw"
+SITE = "https://ebroker-dj.fbs.com.tw"
 TPE = timezone(timedelta(hours=8))
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36"
 BACKFILL = 20
