@@ -783,24 +783,24 @@
       "taiexChange": -0.62,
       "topSectors": [
         {
-          "name": "資訊服務",
-          "count": 14
-        },
-        {
           "name": "數位雲端",
-          "count": 11
+          "count": 5
         },
         {
           "name": "通信網路",
-          "count": 5
+          "count": 4
+        },
+        {
+          "name": "資訊服務",
+          "count": 3
         },
         {
           "name": "電機機械",
-          "count": 5
+          "count": 3
         },
         {
           "name": "電子零組件",
-          "count": 3
+          "count": 2
         }
       ]
     }
