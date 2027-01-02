@@ -650,13 +650,15 @@ def _ev_rights(kind: str, lag: int = 0) -> np.ndarray:
     return E
 
 
-def _mom() -> dict:
+def _mom(q: float = 0.05, top: float = 0.10, tw: float = -0.015) -> dict:
     """強勢股（弱勢股）集體反轉日：
     強勢股 W＝到昨天為止 60 天漲幅在股池前 10%、弱勢股 Z＝後 10%（都只用昨天以前的資料，今天的漲跌不影響名單）
     ws＝W 今天平均漲跌 − 股池今天平均漲跌；平倉日＝ws 落在自己前 250 天（不含今天）最低 5%、加權當天跌幅 < 1.5%（排除大盤急殺，已經測過）
-    平常日＝ws ≥ 前 250 天中位數；全部收盤就算得出來 → 最快 t+1 開盤能做"""
-    if "MOM" in G:
-        return G["MOM"]
+    平常日＝ws ≥ 前 250 天中位數；全部收盤就算得出來 → 最快 t+1 開盤能做
+    q、top、tw：最低幾 %、強弱勢各取幾 %、加權跌幅上限（掃描用預設值，換值只給策略的鄰近參數用）"""
+    key = ("MOM", q, top, tw)
+    if key in G:
+        return G[key]
     F = N.feats()
     Up, r60p, r1 = N.prev(N.liquid(False)), _shift(F["r60"]), F["r1"]
     ok = Up & np.isfinite(r60p) & np.isfinite(r1) & ~G["BAD"]
@@ -666,7 +668,7 @@ def _mom() -> dict:
         js = np.flatnonzero(ok[t])
         if len(js) < 100:
             continue
-        lo, hi = np.quantile(r60p[t, js], [0.1, 0.9])
+        lo, hi = np.quantile(r60p[t, js], [top, 1 - top])
         W[t, js[r60p[t, js] >= hi]] = True
         Z[t, js[r60p[t, js] <= lo]] = True
         ws[t] = r1[t, W[t]].mean() - r1[t, js].mean()
@@ -675,13 +677,13 @@ def _mom() -> dict:
         h = ws[max(0, t - 250):t]
         h = h[np.isfinite(h)]
         if len(h) >= 120 and np.isfinite(ws[t]):
-            un[t], calm[t] = ws[t] <= np.quantile(h, 0.05), ws[t] >= np.median(h)
-    un &= ~_crash_day()
+            un[t], calm[t] = ws[t] <= np.quantile(h, q), ws[t] >= np.median(h)
+    un &= ~_crash_day(tw)
     d = np.array(G["days"])
     print("強勢股平倉日", int(un.sum()), "樣本內", int((un & (d <= IS_END)).sum()), "樣本外", int((un & (d > IS_END)).sum()),
           "當天強勢股減股池平均%", float(np.nanmean(ws[un]) * 100), "最近", d[un][-5:].tolist(), flush=True)
-    G["MOM"] = {"W": W, "Z": Z, "ws": ws, "unwind": un, "calm": calm}
-    return G["MOM"]
+    G[key] = {"W": W, "Z": Z, "ws": ws, "unwind": un, "calm": calm}
+    return G[key]
 
 
 def _ev_mom(kind: str) -> np.ndarray:
