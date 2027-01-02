@@ -15,7 +15,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -52,7 +52,9 @@ def main():
     for d, _, _ in need:
         if d[:7] not in months:
             months[d[:7]] = load_month(d[:7])
-    todo = [e for e in need if f"{e[0]}|{e[1]}" not in months[e[0][:7]]]
+    # 存成 null 的有兩種：真的成交太少，或當天永豐流量用完回空值（2026-12-28 鴻海、廣達、台達電…）→ 近 10 天的再試一次
+    recent = (datetime.now(timezone.utc) - timedelta(days=10)).date().isoformat()
+    todo = [e for e in need if (k := f"{e[0]}|{e[1]}") not in months[e[0][:7]] or (e[0] >= recent and months[e[0][:7]][k] is None)]
     log(f"清單 {len(need)} 個，要抓 {len(todo)} 個")
     api = sj_login()
     from sj_quota import keep_bytes   # 隔天有盤留 420 MB 給盤中（12/29：研究 1 分 K 600 筆用了 108 MB）
@@ -86,6 +88,9 @@ def main():
             m = (tm.hour - 9) * 60 + tm.minute
             if 0 <= m <= 271:
                 mins[m] = (float(o), float(h), float(lo), float(cl), int(v))
+        if not mins and api.usage().remaining_bytes < 1e6:
+            log("永豐流量用完（回空值），停止；這檔不記")
+            break
         if len(mins) < 100:
             months[ym][f"{d}|{code}"] = None
             dirty.add(ym)
