@@ -22,6 +22,7 @@ const navItems: NavItem[] = [
       { label: "技術選股", href: "/screener" },
       { label: "族群強弱", href: "/sectors" },
       { label: "產業細分類", href: "/industry" },
+      { label: "產業鏈地圖", href: "/industry-map" },
     ],
   },
   {

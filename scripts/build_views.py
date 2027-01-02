@@ -478,7 +478,7 @@ LABELS = {"flow_validation": "資金流驗證", "build_etf_views": "ETF 持股",
           "build_fund_radar": "基金雷達", "build_strategy": "波段策略", "build_turnover": "週轉率／散戶擁擠", "build_risk": "風險", "build_signals": "訊號",
           "build_exdiv": "除權息黑K", "build_85g": "85g 策略", "build_group_weak": "空族群弱勢", "build_exhaust": "早盤力竭", "build_us_heat": "美股熱度",
           "build_theme_ignite": "族群點火", "build_tx_daytrade": "台指期當沖", "build_margin": "融資融券", "build_margin_flow": "資券流向",
-          "build_active_dd": "主動式 ETF 回撤", "build_settlement": "結算", "build_us_events": "美股事件", "build_daytrade_review": "當沖每日復盤",
+          "build_active_dd": "主動式 ETF 回撤", "build_settlement": "結算", "build_us_events": "美股事件", "build_daytrade_review": "當沖每日復盤", "build_industry_map": "產業鏈地圖",
           "build_weekly_review": "每週復盤", "build_scorecard": "策略總表", "build_bottom": "抄底", "build_dt_extra": "當沖其他頁",
           "build_ohlc": "個股日 K", "build_broker_hist": "分點歷史", "preopen_journal": "開盤前實際結果", "ideas_index": "每日研究索引",
           "research_projects": "專題研究", "build_dual_momentum": "雙動能", "build_expo": "展會行事曆", "build_home": "首頁"}
@@ -499,7 +499,7 @@ if __name__ == "__main__":
     G.run("build_signals", lambda: G.mod("build_signals").build(OUT))
     for m in ["build_exdiv", "build_85g", "build_group_weak", "build_exhaust", "build_us_heat", "build_theme_ignite", "build_tx_daytrade", "build_margin",
               "build_margin_flow", "build_active_dd", "build_settlement", "build_us_events", "build_daytrade_review", "build_weekly_review", "build_scorecard",
-              "build_bottom", "build_dt_extra", "build_ohlc", "build_broker_hist"]:
+              "build_bottom", "build_dt_extra", "build_ohlc", "build_broker_hist", "build_industry_map"]:
         G.run(m, lambda m=m: G.mod(m).build(DATA_DIR, OUT))
     G.run("preopen_journal", build_preopen_journal)
     G.run("ideas_index", build_ideas_index)
