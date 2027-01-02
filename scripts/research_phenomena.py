@@ -15,7 +15,7 @@
      （隔天跳空／開→收：0.5%；3 天以上：1.5%）；樣本外只列出來驗證，不拿來挑
      2026-12-26 起多列「月 t」（按月分群）：10、20 天的持有期重疊，每天算的 t 太樂觀；只供判讀，不是門檻
   6 報告列出總共掃了幾格（多重比較），通過的格子依樣本內 t 排序
-資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）；除權 swing50/exright（2012 起，rights_*、stockdiv_ex 用）；融資買進 margin_stock_hist／recent（2013 起，mgate_* 事件反推融資資格）；三大法人 swing50/insti_*（2012-05 起，foreign_*、trust_* 用）；發行股數 swing50/qfii（月底，2012 起，mcrowd_*、tcrowd_* 用）；注意股 swing50/notice（2012 起，lead_notice 用）；spill_* 用處置、融資、發行股數
+資料：research_px（yahoo_adj 還原日線，只有 Actions 有）；當沖比 dt_hist（2014 起）；融資 margin_stock(_hist)（2013 起）；融券 margin_stock_hist／recent（2013 起，short_* 事件用）；處置 disposal_hist（2012 起，disp_* 事件用）；除權 swing50/exright（2012 起，rights_*、stockdiv_ex 用）；融資買進 margin_stock_hist／recent（2013 起，mgate_* 事件反推融資資格）；三大法人 swing50/insti_*（2012-05 起，foreign_*、trust_*、frun_* 用）；發行股數 swing50/qfii（月底，2012 起，mcrowd_*、tcrowd_* 用）；注意股 swing50/notice（2012 起，lead_notice 用）；spill_* 用處置、融資、發行股數
 輸出：data/research/phenomena/<事件>.json、docs/research/phenomena/<事件>.md
 用法：python scripts/research_phenomena.py <事件> [<事件> ...]｜all｜list
 """
@@ -742,6 +742,48 @@ def _ev_mom(kind: str) -> np.ndarray:
         return M["calm" if kind == "solo" else "unwind"][:, None] & M["W"] & (r1 <= -0.03)
 
 
+# ---- 2027-01-03：法人的大單分很多天下，什麼時候下完
+def insti_run(k: int, side: int, days: int = 8, cum: float = 1.0) -> dict:
+    """法人（k＝0 外資、1 投信）連續同方向買賣超（side −1 賣、+1 買）；當天傍晚公布 → 最快 t+1 開盤能用
+      n、q＝到今天為止連續幾天、合計幾張（占這一串開始前一天的 20 日均量幾倍）；px＝這一串期間的還原漲跌（從開始前一天收盤算到 t）
+      on ＝還在下單：今天第一次同時滿足「連續 ≥ days 天、合計 ≥ cum 倍均量」
+      end＝下完了：到昨天為止滿足上面兩項，今天第一次反方向（買賣超剛好 0、或缺資料，不算反方向，也不算結束事件，這一串作廢）
+    買賣超占當天成交量 > 100%（盤後鉅額轉讓）的那天也作廢"""
+    key = ("IRUN", k, side, days, cum)
+    if key in G:
+        return G[key]
+    X, A, v20 = insti_net(k) * side, G["A"], N.feats()["v20"] / 1000
+    good = np.isfinite(X) & np.isfinite(insti_share(k)) & ~G["BAD"]
+    T, S = X.shape
+    n, q, base, vb = np.zeros(S), np.zeros(S), np.full(S, np.nan), np.full(S, np.nan)
+    done = np.zeros(S, bool)                                        # 這一串已經滿足過（on 只算第一天）
+    out = {"on": np.zeros((T, S), bool), "end": np.zeros((T, S), bool), "px": np.full((T, S), np.nan), "len": np.zeros((T, S)), "size": np.full((T, S), np.nan)}
+    for t in range(1, T):
+        same, opp = good[t] & (X[t] > 0), good[t] & (X[t] < 0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out["end"][t] = opp & done
+            px = A[t] / base - 1
+            out["px"][t] = np.where(out["end"][t], px, np.nan)
+            out["len"][t], out["size"][t] = n, q / vb
+            new = same & (n == 0)
+            base, vb = np.where(new, A[t - 1], base), np.where(new, v20[t - 1], vb)
+            n, q = np.where(same, n + 1, 0), np.where(same, q + np.nan_to_num(X[t]), 0)
+            hit = same & (n >= days) & (q >= cum * vb)
+            on = hit & ~done
+            out["on"][t] = on
+            out["px"][t] = np.where(on, A[t] / base - 1, out["px"][t])
+            out["len"][t], out["size"][t] = np.where(on, n, out["len"][t]), np.where(on, q / vb, out["size"][t])
+            done = same & (done | hit)
+    U, d = N.liquid(False), np.array(G["days"])
+    for w in ("on", "end"):
+        e = out[w] & U
+        print("法人連續", ("外資", "投信")[k], "賣" if side < 0 else "買", w, "股池內", int(e.sum()), "樣本內", int(e[d <= IS_END].sum()),
+              "天數中位", float(np.median(out["len"][e])) if e.any() else None, "合計占均量中位", float(np.nanmedian(out["size"][e])) if e.any() else None,
+              "期間漲跌中位%", float(np.nanmedian(out["px"][e]) * 100) if e.any() else None, flush=True)
+    G[key] = out
+    return out
+
+
 def _extra_layers(name: str) -> dict:
     """只有某些事件才有的分層（處置：撮合間隔、處置期間漲跌；連續漲跌停打開：連鎖天數、打開當天紅黑、當天量）"""
     if name.startswith("lock_"):
@@ -801,6 +843,17 @@ def _extra_layers(name: str) -> dict:
                 f"{w}股融資占股本": {"≥ 5%": X["MG"] >= 0.05, "< 5%": X["MG"] < 0.05},
                 "同伴當天": {f"已經跟{a} ≥ 2%": same, f"還沒跟{a}": ~same},
                 "大盤當天": {f"急{a} ≥ 1.5%": big, f"沒有急{a}": ~big}}
+    if name.startswith("frun_"):
+        side = -1 if "sell" in name else 1
+        R, q, o = insti_run(0, side), insti_share(0) * -side, insti_net(1)
+        with np.errstate(invalid="ignore"):
+            px = R["px"] * side                                     # 順著外資方向走了多少
+            out = {"連續期間股價": {"順著外資走 ≥ 10%": b(px >= 0.10), "沒有 10%": b(px < 0.10)},
+                   "合計占均量": {"≥ 2 倍": b(R["size"] >= 2), "1～2 倍": b(R["size"] < 2)},
+                   "投信同一天": {"投信買超": b(o > 0), "投信賣超或沒動": b(o <= 0)}}
+            if name.endswith("_end"):
+                out["今天反手"] = {"≥ 成交量 5%": b(q >= 0.05), "< 成交量 5%": b(q < 0.05)}
+        return out
     if name.startswith("mgate_"):
         with np.errstate(invalid="ignore"):
             out = {"前 5 天": {"前 5 天漲": b(N.feats()["r5"] > 0), "前 5 天跌": b(N.feats()["r5"] <= 0)}}
@@ -967,6 +1020,16 @@ def _events() -> dict:
             # 5 檔、60 天、相關 0.4 沿用 12-31；均量、融資 5%、2%、1.5% 憑常識訂，沒有看報酬
             "spill_dn": ("跌停溢出：今天有股票收跌停，和它走勢最像的 5 檔（60 天超額報酬相關 ≥ 0.4、自己沒收漲跌停）", lambda: limit_peers(False)["E"]),
             "spill_up": ("漲停溢出：今天有股票收漲停，和它走勢最像的 5 檔（60 天超額報酬相關 ≥ 0.4、自己沒收漲跌停）", lambda: limit_peers(True)["E"]),
+            # 2027-01-03（跑之前寫死）：誰被迫買賣 —— 外資的大單一天下不完，拆成很多天賣（買），每天都壓著（推著）價格；單子什麼時候下完，外面的人看不到
+            # 事前假設：frun_sell_end 連賣很多天、今天第一次轉買＝單子下完、壓力消失 → 3～10 天彈回（流動性），期間跌越多彈越多；
+            # frun_sell_on 還在賣 → 3～10 天續弱；買的那邊是鏡像（買完 → 回吐、還在買 → 續強）。
+            # 若「還在賣」和「賣完」之後一樣，就是外資的買賣沒有壓力效果；若賣完之後繼續弱，就是外資賣對了（資訊）；
+            # 若賣完會彈、買完不會回吐，就不是單純的價格壓力
+            # 門檻（連續 8 天、合計 1 倍均量、10%、2 倍、5%）憑常識訂，沒有看報酬
+            "frun_sell_end": ("外資連賣結束：外資連續賣超 ≥ 8 天、合計 ≥ 1 倍 20 日均量，今天第一次轉買超", lambda: insti_run(0, -1)["end"]),
+            "frun_sell_on": ("對照：外資還在連賣：今天第一次滿足連續賣超 ≥ 8 天、合計 ≥ 1 倍 20 日均量", lambda: insti_run(0, -1)["on"]),
+            "frun_buy_end": ("外資連買結束：外資連續買超 ≥ 8 天、合計 ≥ 1 倍 20 日均量，今天第一次轉賣超", lambda: insti_run(0, 1)["end"]),
+            "frun_buy_on": ("對照：外資還在連買：今天第一次滿足連續買超 ≥ 8 天、合計 ≥ 1 倍 20 日均量", lambda: insti_run(0, 1)["on"]),
             "stockdiv_ex": ("無償配股除權日（對照）：純除權、配股率 ≥ 5%、沒有現增", lambda: _ev_rights("stock", 0)),
         }
 
