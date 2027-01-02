@@ -32,7 +32,8 @@ OUT = ROOT / "data" / "research" / "weekly"
 DOC = ROOT / "docs" / "research" / "weekly"
 
 # 重播策略 ↔ 實盤紀錄的鍵
-LIVE_KEY = {"g85": "g85", "dtFade": "dtFade", "luLock": "luLock", "gWeak": "gWeak", "txRegime": "txRegime", "txTrial": "txTrial", "txRebound": "txRebound"}
+G85_NEW_FROM = "2026-12-28"
+LIVE_KEY = {"g85": "g85", "exhaust": "exhaust", "luLock": "luLock", "gWeak": "gWeak", "txRegime": "txRegime", "txTrial": "txTrial", "txRebound": "txRebound"}
 DROPPED = {"dtFade"}   # 2026-12-27 使用者取消高當沖比反轉：週復盤 Telegram 不列
 EXTRA = {"momoRotation": ("動能輪動（試行）", "momo_rotation_live.json")}   # 雙動能 2026-12-12 取消
 
@@ -155,7 +156,7 @@ def live(a: str, b: str) -> dict:
     out = {}
     j = _load(ROOT / "data" / "strategy" / "daytrade_journal.json", {}) or {}
     days = sorted(d for d in j if j[d].get("result"))
-    for k in ("g85", "dtFade", "luLock", "gWeak"):
+    for k in ("g85", "luLock", "gWeak"):   # 高當沖比反轉 2026-12-27 取消，不列
         trades, d60 = [], []
         for d in days:
             for r in (j[d]["result"].get(k) or []):
@@ -171,6 +172,24 @@ def live(a: str, b: str) -> dict:
                         trades.append({"date": d, "code": r.get("code"), "name": r.get("name"), "ret": None, "skip": True, "note": r.get("status") or "未觸發"})
         done = [t["ret"] for t in trades if t.get("ret") is not None]
         out[k] = {"unit": "%", "week": _stat(done), "d60": _stat(d60), "trades": trades}
+    # 85g 2026-12-28 起改新進場規則（09:05 空、進場分數較差一半不做、一天最多 7 檔，使用者 12-27 21:27 決定）：
+    # daytrade_journal 的 g85 還是舊名單（沒看進場分數）→ 12-28 起改讀 dtentry_paper 的新版（new）
+    dep = _load(ROOT / "data" / "strategy" / "dtentry_paper.json", {}) or {}
+    if "g85" in out:
+        keep = [t for t in out["g85"]["trades"] if t["date"] < G85_NEW_FROM]
+        old60 = [r["net"] for d in days[-60:] if d < G85_NEW_FROM for r in (j[d]["result"].get("g85") or []) if r.get("trig") and r.get("net") is not None]
+        new = [{"date": d, "code": r.get("code"), "name": r.get("name"), "ret": r["ret"], "stopped": r.get("why") == "停損", "note": "新進場規則（看進場分數）"}
+               for d, v in sorted((dep.get("days") or {}).items()) if d >= G85_NEW_FROM
+               for r in ((v.get("g85New") or {}).get("new") or []) if r.get("ret") is not None]
+        wk = keep + [t for t in new if a <= t["date"] <= b]
+        out["g85"] = {"unit": "%", "week": _stat([t["ret"] for t in wk]), "d60": _stat(old60 + [t["ret"] for t in new]),
+                      "trades": wk, "src": f"{G85_NEW_FROM} 起 dtentry_paper.json 新版名單（和推播同一套規則）"}
+    # 早盤力竭：盤中推播定案的名單照規則重播（dt_review.json，2026-12-30 起才有）
+    rv = (_load(ROOT / "data" / "strategy" / "dt_review.json", {}) or {}).get("days") or {}
+    ex = [{"date": d, "code": r.get("code"), "name": r.get("name"), "ret": r["ret"], "stopped": bool(r.get("stopped")), "note": f"{r.get('in', '')} 進場"}
+          for d, v in sorted(rv.items()) for r in (((v.get("strats") or {}).get("exhaust") or {}).get("rows") or []) if r.get("ret") is not None]
+    out["exhaust"] = {"unit": "%", "week": _stat([t["ret"] for t in ex if a <= t["date"] <= b]), "d60": _stat([t["ret"] for t in ex][-200:]),
+                      "trades": [t for t in ex if a <= t["date"] <= b], "src": f"dt_review.json（盤中推播名單照規則重播，{min(rv) if rv else '不知道'} 起）"}
     rj = _load(ROOT / "data" / "futures" / "regime_journal.json", {}) or {}
     tr = [{"date": d, "code": "台指期", "name": v.get("plan") or "", "ret": v["result"]["pnl"], "note": f"做 {v.get('plan')}，當天最好 {v['result'].get('best')}"}
           for d, v in sorted(rj.items()) if a <= d <= b and (v.get("result") or {}).get("pnl") not in (None, 0)]
@@ -348,6 +367,12 @@ def one(name: str, a: str, b: str, opt: bool) -> dict:
     m60, m250 = V.metrics(base, d60_from) or {}, V.metrics(base, rec_from) or {}
     mw = V.metrics(base, a, b) or {}
     tr = base.trades
+    h = (spec.params or {}).get("hold")
+    if spec.kind == "swing" and h:   # 還沒抱滿的部位（出場日＝資料最後一天）是持有中、未實現，不算當週出場的交易
+        for t in tr:
+            t["open"] = t["out"] == days[-1] and t.get("hold", h) < h
+    opens = [t for t in tr if t.get("open")]
+    tr = [t for t in tr if not t.get("open")]
     wk = [t for t in tr if a <= t["out"] <= b]
     allr = [t["ret"] * 100 for t in tr]
     st_all = [t for t in tr if "stopped" in t]
@@ -358,7 +383,8 @@ def one(name: str, a: str, b: str, opt: bool) -> dict:
            "dd60": m60.get("mdd"), "dd250": m250.get("mdd"), "ddFull": full.get("mdd"),
            "stopWeek": (sum(t["stopped"] for t in wk if "stopped" in t) / len(wk)) if wk and st_all else None,
            "stopFull": (sum(t["stopped"] for t in st_all) / len(st_all)) if st_all else None,
-           "weekTrades": [{"date": t["out"], "in": t["in"], "code": t.get("code"), "ret": t["ret"] * 100, "stopped": t.get("stopped"), "hold": t.get("hold")} for t in wk][:60]}
+           "weekTrades": [{"date": t["out"], "in": t["in"], "code": t.get("code"), "ret": t["ret"] * 100, "stopped": t.get("stopped"), "hold": t.get("hold")} for t in wk][:60],
+           "openPos": [{"in": t["in"], "code": t.get("code"), "ret": t["ret"] * 100, "hold": t.get("hold")} for t in opens]}
     if name in DT_TIMED:
         import dt_entry as DE
         res["entryAt"] = DE.hm(name)
@@ -483,6 +509,128 @@ def _prev_status(b: str) -> dict:
     return {r.get("key"): r.get("status") or "" for r in j.get("reports") or []}
 
 
+# 大盤濾網已經測過的策略：寫測過的結果，不要寫「未測」
+MKT_FILTER_TESTED = {
+    "gWeak": ("大盤濾網研究測過、不加（docs/research/live_gweak.md 第 8、13、15 點）：加權在 20 日線上每筆 +0.40%、線下 +0.51%，兩邊都賺；"
+              "前一天加權漲 ≥ 1% 每筆只剩 +0.16%（跌 ≥ 1% 是 +1.03%）；季線上 +0.46%、季線下 +0.29%"),
+}
+
+
+# ------------------------------------------------------------------ 12-27 後上線、重播清單（research_live_sop）沒有的策略：只看實盤／紙上紀錄
+def _S(f):
+    return _load(ROOT / "data" / "strategy" / f, {}) or {}
+
+
+def _x_dtentry(k):
+    def f():
+        d = _S("dtentry_paper.json").get("days") or {}
+        return ([{"date": day, "code": r.get("code"), "name": r.get("name"), "ret": r["ret"], "stopped": r.get("why") == "停損"}
+                 for day, v in sorted(d.items()) for r in ((v.get(k) or {}).get("new") or []) if r.get("ret") is not None], [], min(d) if d else None)
+    return f
+
+
+def _x_dt50(k):
+    def f():
+        d = _S("dt50_paper.json")
+        return ([{"date": t["d"], "code": t.get("code"), "name": t.get("name"), "ret": t["ret"], "stopped": t.get("why") == "停損"}
+                 for t in d.get("trades") or [] if t.get("k") == k and t.get("ret") is not None], [], d.get("start"))
+    return f
+
+
+def _x_blackbody():
+    d = ((_S("dt_trial.json").get("strats") or {}).get("blackbody") or {})
+    return ([{"date": t["date"], "code": t.get("code"), "name": t.get("name"), "ret": t["ret"], "stopped": bool(t.get("hitStop"))}
+             for t in d.get("trades") or [] if t.get("picked") and t.get("ret") is not None], [], (d.get("summary") or {}).get("since"))
+
+
+def _x_covernext():
+    d = _S("covernext_live.json")
+    return ([{"date": t["date"], "code": t.get("code"), "name": t.get("name"), "ret": t["ret"], "note": t.get("exitWhy") or ""}
+             for t in d.get("trades") or [] if t.get("ret") is not None], [], d.get("start"))
+
+
+def _x_disprule():
+    d = _S("disprule_paper.json")
+    done = [{"date": t.get("exitDate"), "code": t.get("code"), "name": t.get("name"), "ret": t["net"], "note": f"{t.get('entryDate', '')[5:]} 進場"}
+            for t in d.get("trades") or [] if t.get("status") == "出場" and t.get("net") is not None]
+    hold = [{"code": t.get("code"), "name": t.get("name"), "in": t.get("entryDate"), "note": t.get("status")} for t in d.get("trades") or [] if t.get("status") != "出場"]
+    return done, hold, min((x["date"] for x in d.get("days") or []), default=None)
+
+
+def _x_ovndip():
+    d = _S("ovndip_paper.json")
+    tr = d.get("trades") or []
+    done = [{"date": t.get("out"), "code": t.get("code"), "name": t.get("name"), "ret": t["ret"], "note": f"{t.get('in', '')[5:]} 買"}
+            for t in tr if t.get("gate") and t.get("ret") is not None]
+    hold = [{"code": t.get("code"), "name": t.get("name"), "in": t.get("in"), "note": "持有中"} for t in tr if t.get("gate") and t.get("ret") is None]
+    shadow = [t for t in tr if not t.get("gate") and t.get("ret") is not None]
+    return done, hold, d.get("start"), (f"溢價開關關著、只記對照的 {len(shadow)} 筆：每筆 {f2(st.mean(t['ret'] for t in shadow))}（不算實際推播）" if shadow else None)
+
+
+def _x_early_rev():
+    s = ((_S("swing2_paper.json").get("strategies") or {}).get("sx_early_rev") or {})
+    pf = ((s.get("portfolio") or {}).get("open") or {})   # 推播用隔天開盤買版
+    done = [{"date": str(t.get("out") or t.get("exit") or "")[:10], "code": t.get("code"), "name": t.get("name"), "ret": t.get("ret")}
+            for t in pf.get("trades") or [] if isinstance(t, dict) and t.get("ret") is not None]
+    hold = [{"code": t.get("code"), "name": t.get("name"), "in": t.get("in") or t.get("entry")} for t in pf.get("open") or [] if isinstance(t, dict)]
+    return done, hold, None, "第一份名單 2027-01-12（營收截止日後第 1 天），之前 0 筆正常"
+
+
+def _x_climb():
+    d = _S("climb_live.json")
+    done = [{"date": str(t.get("exitDate") or t.get("out") or "")[:10], "code": t.get("code"), "name": t.get("name"), "ret": t.get("ret")}
+            for t in d.get("trades") or [] if isinstance(t, dict) and t.get("ret") is not None]
+    hold = [{"code": p.get("code"), "name": p.get("name"), "in": p.get("entryDate"), "ret": p.get("ret"), "note": f"第 {p.get('day')} 天"} for p in d.get("pos") or []]
+    return done, hold, None
+
+
+EXTRA_LIVE = {   # 鍵: (名稱, 讀紀錄的函式, 紀錄檔)
+    "H1": ("隔夜強日內弱（當沖空）", _x_dtentry("H1"), "dtentry_paper.json 新版（09:01 空、進場分數最差三成不做）"),
+    "blackbody": ("股性黑K（當沖空）", _x_blackbody, "dt_trial.json（09:05 快照現價進場）"),
+    "HOT": ("人氣王收紅（當沖空）", _x_dt50("HOT"), "dt50_paper.json"),
+    "V1X": ("當沖比暴增（當沖空）", _x_dt50("V1X"), "dt50_paper.json"),
+    "covernext": ("融券最後回補日隔天放空", _x_covernext, "covernext_live.json"),
+    "disprule": ("處置股下跌（隔日沖）", _x_disprule, "disprule_paper.json"),
+    "ovndip": ("鎖漲停打開低接（隔日沖）", _x_ovndip, "ovndip_paper.json（溢價開關打開才算）"),
+    "earlyRev": ("營收搶跑（波段）", _x_early_rev, "swing2_paper.json sx_early_rev（隔天開盤買版）"),
+    "climb": ("量價齊揚（波段）", _x_climb, "climb_live.json"),
+}
+
+
+def extra_live_reports(a: str, b: str) -> list[dict]:
+    reps = []
+    for k, (nm_, fn, src) in EXTRA_LIVE.items():
+        try:
+            got = fn()
+        except Exception as e:  # noqa: BLE001
+            reps.append({"key": k, "name": nm_, "kind": "liveOnly", "status": "紀錄讀取失敗", "live": {}, "replay": None,
+                         "improve": [f"讀 {src} 失敗：{_err(str(e))[:120]}"], "optimize": []})
+            continue
+        done, hold, since, extra = (list(got) + [None, None])[:4] if len(got) < 4 else got
+        since = min([x for x in [since] + [t.get("date") for t in done] if x], default=None)
+        wk = [t for t in done if a <= (t.get("date") or "") <= b]
+        L = {"unit": "%", "week": _stat([t["ret"] for t in wk]), "d60": _stat([t["ret"] for t in done]), "trades": wk, "hold": hold, "src": src}
+        imp = []
+        w, al = L["week"], L["d60"]
+        imp.append(f"當週出場 {w['n']} 筆" + (f"、每筆 {f2(w['avg'])}、勝率 {w['win']:.0%}、合計 {f2(w['sum'])}" if w["n"] else "")
+                   + f"；紀錄開始以來（{since or '不知道'} 起）{al['n']} 筆" + (f"、每筆 {f2(al['avg'])}" if al["n"] else ""))
+        worst = sorted([t for t in wk if t["ret"] < 0], key=lambda t: t["ret"])[:3]
+        if worst:
+            imp.append("當週最差：" + "、".join(f"{t['date'][5:]} {t.get('name') or ''}{t.get('code') or ''} {f2(t['ret'])}" + ("（停損）" if t.get("stopped") else "") for t in worst))
+        if hold:
+            imp.append(f"持有中 {len(hold)} 筆（未實現，不算當週交易）：" + "、".join(
+                f"{t.get('name') or ''}{t.get('code') or ''}" + (f" {f2(t['ret'])}" if t.get("ret") is not None else "") + (f"（{str(t.get('in') or '')[5:]} 進場）" if t.get("in") else "")
+                for t in hold))
+        if extra:
+            imp.append(extra)
+        if al["n"] < 30:
+            imp.append(f"紀錄只有 {al['n']} 筆，還不能判斷有沒有偏離回測（滿 30 筆再比）")
+        imp.append(f"實盤欄來源：{src}")
+        reps.append({"key": k, "name": nm_, "kind": "liveOnly", "status": "只看紀錄", "live": L, "replay": None, "improve": imp, "improveShort": imp[1:] or imp,
+                     "optimize": ["研究的重播清單（research_live_sop）還沒有這個策略，沒有同規則重播和參數檢討"]})
+    return reps
+
+
 def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
     nm = _names()
     prev = _prev_status(b)
@@ -519,7 +667,8 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
         if r.get("sharpe60") is not None and r["sharpe60"] < 0:
             imp.append(f"近 60 天夏普 {r['sharpe60']:.2f} 是負的（全期 {r['sharpeFull']:.2f}）→ 這段期間策略失效，先小量或觀望")
         if r.get("stopWeek") is not None and r.get("stopFull") is not None and r["week"]["n"] >= 5 and r["stopWeek"] - r["stopFull"] >= 0.15:
-            imp.append(f"當週停損比例 {r['stopWeek']:.0%}，比全期 {r['stopFull']:.0%} 高很多 → 多半是強勢盤（空單被軋），可以考慮加大盤濾網（未測）")
+            imp.append(f"當週停損比例 {r['stopWeek']:.0%}，比全期 {r['stopFull']:.0%} 高很多 → 多半是強勢盤（空單被軋），"
+                       + MKT_FILTER_TESTED.get(k, "可以考慮加大盤濾網（未測）"))
         if L.get("week", {}).get("n") and r["week"]["n"] and L.get("unit") == "%":
             gap = L["week"]["avg"] - r["week"]["avg"]
             if abs(gap) >= 0.5:
@@ -533,6 +682,14 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
             imp.append("當週最差：" + "、".join(f"{t['date'][5:]} {t.get('name') or ''}{t.get('code') or ''} {f2(t['ret'], u)}" + ("（停損）" if t.get("stopped") else "") for t in worst if t["ret"] < 0))
         if not imp:
             imp.append("沒有異常：近 60 天表現在全期的正常範圍內，維持現有規則")
+        if k == "exdiv":
+            imp.append("實盤：除息日開盤放空只推名單、沒有記每筆進出場 → 實盤損益不知道（要記的話，營運另外加紀錄檔）")
+        if r.get("openPos"):
+            op = r["openPos"]
+            imp.append(f"持有中 {len(op)} 筆（還沒出場、未實現，不算當週交易）：目前平均 {f2(st.mean(t['ret'] for t in op))}；"
+                       + "、".join(f"{t['code']} {f2(t['ret'])}（{t['in'][5:]} 進場、第 {t['hold']} 天）" for t in sorted(op, key=lambda t: t["in"])))
+        if L.get("src"):
+            imp.append(f"實盤欄來源：{L['src']}")
         for s in r.get("suggest") or []:
             opt.append(f"{s['param']}：{s['from']} → {s['to']}（全期夏普 {s['sharpeFull'][0]:.2f}→{s['sharpeFull'][1]:.2f}、近 250 天 {s['sharpe250'][0]:.2f}→{s['sharpe250'][1]:.2f}）→ 建議換，等你確認")
         if r.get("grid") and not r.get("suggest"):
@@ -548,7 +705,7 @@ def build_reports(a: str, b: str, lv: dict, rp: dict) -> list[dict]:
             status = "⚠ 資料沒更新" + ("" if status == "正常" else "、" + status)
         reps.append({"key": k, "name": r["name"], "kind": r.get("kind"), "status": status, "params": r["params"], "stop": r.get("stop"), "data": fr,
                      "live": L, "replay": {x: r.get(x) for x in ("week", "d60", "full", "weekPnl", "sharpe60", "sharpe250", "sharpeFull", "dd60", "dd250", "ddFull",
-                                                                  "stopWeek", "stopFull", "weekTrades", "last", "lastTrade", "perWeek", "grid", "entryAt", "noM1Week")},
+                                                                  "stopWeek", "stopFull", "weekTrades", "last", "lastTrade", "perWeek", "grid", "entryAt", "noM1Week", "openPos")},
                      "improve": imp, "improveShort": [short.get(i, x) for i, x in enumerate(imp)], "optimize": opt})
     for k, (nm_, _) in EXTRA.items():
         L = lv.get(k) or {}
@@ -624,11 +781,13 @@ def main():
     else:
         a, b = week_of(datetime.now(ZoneInfo("Asia/Taipei")).date())
     import research_live_sop as L
-    names = [n for n in L.JOBS if not x.only or n in x.only.split(",")]
+    names = [n for n in L.JOBS if n not in DROPPED and (not x.only or n in x.only.split(","))]   # 已取消的策略不重播、不列
     print(f"每週復盤 {a}～{b}：{len(names)} 個策略", flush=True)
     lv = live(a, b)
     rp = replay(names, a, b, not x.no_opt)
     reps = build_reports(a, b, lv, rp)
+    if not x.only:
+        reps += extra_live_reports(a, b)
     m = card(a, b, reps, x.dry_run)
     print(m.text())
     if x.dry_run:
