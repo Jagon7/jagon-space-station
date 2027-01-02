@@ -1,6 +1,25 @@
 {
- "updatedAt": "2027-01-02T15:20+08:00",
+ "updatedAt": "2027-01-02T15:27+08:00",
  "days": [
+  {
+   "date": "2027-01-02",
+   "items": [
+    {
+     "kind": "現象掃描＋當沖",
+     "idea": "漲停買不到、錢去追同伴（spill_up）→ dt_spillfade 漲停股的大型同伴跟漲 ≥ 2%，隔天當沖空",
+     "verdict": "可用（9／0）但不建議單獨上線",
+     "summary": "同伴隔天開高走低（開→收超額 −0.29%／樣本外 −0.18%）；策略夏普 1.18（1.09／1.38）、每筆 +0.32%、回撤 −25.1%；但不是同伴、條件一樣的大型股夏普 1.55，和股性黑K、族群弱勢賺同一種錢，進出各多付 0.2% 就虧",
+     "doc": "docs/research/ideas/20270102.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "跌停賣不掉、去賣同伴（spill_dn）",
+     "verdict": "沒有現象",
+     "summary": "過 6 格、接近運氣；不加條件隔天到 20 天都沒有穩定的超額（20 天 −0.89%／樣本外 −0.26%）",
+     "doc": "docs/research/ideas/20270102.md"
+    }
+   ]
+  },
   {
    "date": "2027-01-01",
    "items": [
@@ -664,6 +683,16 @@
    "event": "solo_drop",
    "title": "現象掃描：單獨大跌：個股跌 ≥ 4%、同族群其他股票平均跌幅 < 1%、加權當天跌幅 < 1%（solo_drop）",
    "doc": "docs/research/phenomena/solo_drop.md"
+  },
+  {
+   "event": "spill_dn",
+   "title": "現象掃描：跌停溢出：今天有股票收跌停，和它走勢最像的 5 檔（60 天超額報酬相關 ≥ 0.4、自己沒收漲跌停）（spill_dn）",
+   "doc": "docs/research/phenomena/spill_dn.md"
+  },
+  {
+   "event": "spill_up",
+   "title": "現象掃描：漲停溢出：今天有股票收漲停，和它走勢最像的 5 檔（60 天超額報酬相關 ≥ 0.4、自己沒收漲跌停）（spill_up）",
+   "doc": "docs/research/phenomena/spill_up.md"
   },
   {
    "event": "stockdiv_ex",
