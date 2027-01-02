@@ -38,9 +38,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr);max-width:1532px;margin:au
 .trk{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(122px,1fr);overflow-x:auto;scrollbar-width:thin}
 .stp{position:relative;padding:0 10px 0 0}.stp::before{content:"";position:absolute;left:0;right:0;top:20px;height:8px;background:var(--c)}.tc:last-child .stp::before{right:auto;width:14px}.tc:first-child .stp::before{left:10px}
 .tc .stp+.stp{margin-top:14px}.stp i{position:relative;display:flex;align-items:center;height:48px;font-style:normal}.stp i::before{content:"";box-sizing:border-box;width:var(--d);height:var(--d);border-radius:50%;background:var(--bg);border:5px solid var(--c);margin-left:calc((46px - var(--d))/2 - 8px)}.stp h3,.stp button,.stp>.sub{margin-left:8px}.tc:not(:last-child) .stp:not(:last-child)::after{content:"";position:absolute;right:0;top:20px;bottom:-42px;width:8px;background:var(--c)}
-.stp h3{font-size:14px;line-height:1.3;font-weight:700;margin:2px 0 5px 8px}.stp button{display:flex;gap:6px;align-items:center;width:calc(100% - 8px);border:0;background:none;padding:3px 0;min-height:28px;font-size:14px;text-align:left}.stp button span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stp button:hover span:first-child{text-decoration:underline}
+.stp h3{font-size:15px;line-height:1.3;font-weight:700;margin:2px 0 5px 8px}.stp button{display:flex;gap:6px;align-items:center;width:calc(100% - 8px);border:0;background:none;padding:3px 0;min-height:28px;font-size:14px;text-align:left}.stp button span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stp button:hover span:first-child{text-decoration:underline}
 /* 市值方塊 */
-.mk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px}.mk section:first-child{grid-column:1/-1}.mk h2{display:flex;gap:10px;align-items:baseline;font-size:17px;font-weight:900;margin:0 0 6px}.mk h2 span{font-size:14px;font-weight:500;color:var(--mut)}.mk h2 .yo{color:#fff;font-size:13px}
+.mk{display:grid;grid-template-columns:repeat(var(--nc),minmax(0,1fr));gap:22px 18px}.mk section:first-child{grid-column:1/-1}.mk h2{display:flex;gap:10px;align-items:baseline;font-size:17px;font-weight:900;margin:0 0 6px}.mk h2 span{font-size:14px;font-weight:500;color:var(--mut)}.mk h2 .yo{color:#fff;font-size:13px}
 .tm{position:relative;border-radius:8px;overflow:hidden}.tm button{position:absolute;border:1px solid var(--bg);background:var(--y);color:#fff;padding:5px 7px;text-align:left;overflow:hidden;font-size:14px;line-height:1.25;display:flex;flex-direction:column;justify-content:flex-start}.tm button b{display:block;font-weight:700}.tm button.L b{font-size:20px}.tm button:hover{outline:2px solid #fff;outline-offset:-3px}
 table{border-collapse:collapse;width:100%;font-size:15px;margin-top:16px}th{text-align:right;font-size:13px;color:var(--mut);font-weight:500;border-bottom:1px solid var(--line);padding:6px 8px}td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left;padding-left:0}td button{border:0;background:none;padding:4px 0;text-align:left;min-height:32px}td button b{font-weight:700}td button small{color:var(--mut);margin-left:6px}td button:hover b{text-decoration:underline}
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--blue);font-weight:700}
@@ -79,9 +79,33 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;c
 @media(max-width:760px){header{padding-top:10px}h1{font-size:20px}.top{gap:8px 12px}.find{order:3;flex-basis:100%;max-width:none}.zoom{margin-left:auto}.emb .find{order:0;flex:1 1 150px}
 nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
 .ln0{grid-template-columns:minmax(0,1fr)}.ln0>button{min-height:44px}.trk{margin-inline:-16px;padding-inline:16px;grid-auto-columns:124px}
-.mk{grid-template-columns:minmax(0,1fr)}.hm{display:none}
+.hm{display:none}
 .chain{display:block}.chain>svg{display:none}.zone{margin:22px 0 4px}.st h2{min-height:0}.st .l,.branch .l{display:grid;grid-template-columns:1fr 1fr;gap:8px}.st .co{margin:0;height:100%}.chain .n,.branch .n{position:static;display:block;margin-top:3px}.co.s3>b,.co.s4>b{font-size:18px}
 .rel{grid-template-columns:minmax(0,1fr);gap:40px}.me{padding:12px}.big .me{margin-top:0}.kp{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.kp b{font-size:19px}.hd h2{font-size:27px}}
+@media(min-width:761px){
+.lead{max-width:76em;margin-bottom:10px}.leg{gap:6px 18px;margin-bottom:12px}
+.chain[data-h] .co,.branch .co{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 6px;padding:7px 10px;margin-bottom:7px}.chain[data-h] .co small,.branch .co small{margin-left:0}.chain[data-h] .mv,.branch .mv{margin:0 0 0 auto;gap:6px}.chain[data-h] .d,.branch .d{flex-basis:100%;margin-top:1px}.chain[data-h] .n,.branch .n{position:static;margin-left:auto}.chain[data-h] .co:not(.ext) .n,.branch .co:not(.ext) .n{display:none}
+.st h2{min-height:0;border-bottom-width:6px;padding-bottom:6px}.col>.zone+.st>h2{min-height:48px}.chain{margin-top:10px;gap:0 46px}
+.stp button{min-height:25px;padding:1px 0;font-size:15px}.rel{max-width:1180px}
+}
+@media(min-width:1100px){
+html{scroll-padding-top:10px}
+header{position:fixed;inset:0 auto 0 0;width:212px;padding:14px 12px 20px;border-bottom:0;border-right:1px solid var(--line);overflow-y:auto;scrollbar-width:thin}
+.top{display:grid;grid-template-columns:1fr auto;gap:8px;margin:0}.top h1,.find{grid-column:1/-1}.find{max-width:none}#q{height:40px;padding:0 14px}#sug{position:fixed;left:12px;right:auto;width:340px;top:60px;max-height:60vh}html:not(.emb) #sug{top:100px}
+.zoom{gap:2px}.zoom button{width:30px;height:30px;font-size:17px;border-width:1.5px}.zoom output{min-width:42px;font-size:13px}
+nav{display:block;margin:8px 0 0}nav a{display:block;min-height:0;padding:5px 10px;font-size:15px;line-height:1.45;border-bottom:0;border-left:4px solid transparent;border-radius:0 6px 6px 0}nav a:hover{background:var(--pan);color:var(--ink)}nav a[aria-current]{background:var(--pan);border-color:var(--red)}
+nav b{display:flex;gap:7px;align-items:center;font-size:13px;color:var(--mut);margin:11px 0 2px;font-weight:700}nav b::before{content:"";width:14px;height:6px;border-radius:3px;background:var(--c)}
+main{margin-left:212px;max-width:1900px}#view{padding:16px 24px 48px}
+main.two{grid-template-columns:minmax(0,1fr) clamp(340px,25vw,420px)}.two #pan{top:0;height:100dvh;border-left-width:4px;scrollbar-width:thin}
+.lns{columns:2;column-gap:36px}.ln0{break-inside:avoid;grid-template-columns:minmax(0,1fr);padding:10px 0 14px}.ln0>button{display:flex;gap:12px;align-items:baseline;padding:0 0 2px}.ln0 br{display:none}.ln0 .trk{grid-auto-columns:minmax(100px,1fr)}
+}
+@media(max-width:1099px){nav b{display:none}}
+.info{font-size:14px}.info summary{min-height:30px;font-size:14px;list-style:none;text-decoration:underline;text-underline-offset:3px}.info summary::-webkit-details-marker{display:none}.info p{margin:0 0 8px;color:var(--mut);line-height:1.5}.info[open]{grid-column:1/-1;flex-basis:100%}
+.stp button .yo{flex:none}
+@media(min-width:1100px){.stp button{flex-wrap:wrap;row-gap:0}.stp button span:first-child{overflow:visible}}
+@media(min-width:1100px){.lead{max-width:none}nav a{padding:3px 10px}nav b{margin-top:8px}}
+@media(min-width:1100px) and (max-width:1700px){.stp{padding-right:9px}.stp button{font-size:14px;gap:4px;margin-left:6px;width:calc(100% - 6px)}.stp button .yo{font-size:12px;padding:0 4px;line-height:18px}.stp h3{font-size:14px}.lns{column-gap:28px}}
+@media(max-width:760px){.emb .top{gap:6px 10px}.emb .find{flex:1 1 110px}.emb .zoom{gap:4px;margin-left:0}.emb .zoom output{display:none}.emb .zoom button{width:40px;height:40px}.info summary{min-height:40px}}
 /* 轉場 */
 @media(prefers-reduced-motion:no-preference){
 header{view-transition-name:top}::view-transition-group(top){z-index:9}
@@ -101,8 +125,8 @@ header{view-transition-name:top}::view-transition-group(top){z-index:9}
 .emb h1{display:none}
 nav a{flex:none}
 </style><script>if(self!==top)document.documentElement.classList.add('emb')</script></head><body>
-<header><div class="top"><h1>台股產業鏈地圖</h1><div class="find"><input id="q" type="search" autocomplete="off" placeholder="代號或名稱，例如 3081" aria-label="搜尋代號或名稱" role="combobox" aria-expanded="false" aria-controls="sug"><div id="sug"></div></div>
-<div class="zoom"><button id="zo" aria-label="縮小">−</button><output id="zv">100%</output><button id="zi" aria-label="放大">+</button></div></div>
+<header><div class="top"><h1>台股產業鏈地圖</h1><div class="find"><input id="q" type="search" autocomplete="off" placeholder="代號或名稱" aria-label="搜尋代號或名稱" role="combobox" aria-expanded="false" aria-controls="sug"><div id="sug"></div></div>
+<div class="zoom"><button id="zo" aria-label="縮小">−</button><output id="zv">100%</output><button id="zi" aria-label="放大">+</button></div><details class="info"><summary>資料說明</summary><p>市值、月營收、毛利率和 EPS 來自公開資料，每天自動更新。</p><p>出貨階段和營收比重多半來自第三方整理（法說會整理、媒體報導），沒有逐一和公司原始簡報核對。</p><p>標「未證實」的關係是傳聞或第三方說法；標「較舊，待複查」的來源超過 150 天；查不到的寫「不知道」。</p></details></div>
 <nav></nav></header>
 <main id="m"><section id="view"></section><aside id="pan"></aside></main><div id="tip"></div>
 <script>
@@ -129,7 +153,7 @@ const tipC=c=>`${nm(c)} ${c}\n市值 ${cap(mc(c))}\n${mon}營收年增 ${ys(D.K[
 const legY=()=>`<span><b>${mon}營收年增</b>${BIN.map(b=>`<span class="yo" style="--y:${b[1]}">${b[2]}</span>`).join('')}</span>`;
 const date=()=>`市值用 ${D.pub.price||'不知道'} 收盤，營收用 ${D.pub.month||'不知道'}，來自證交所與櫃買中心公開資料。`;
 const TABS={all:'題材鏈總覽',mkt:'全市場市值',off:'官方產業鏈'};
-document.querySelector('nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<a href="#${k}">${v}</a>`).join('')+TH.flatMap(t=>t[2]).filter(i=>CM[i]).map(i=>`<a href="#${i}">${CM[i].name.replace(/鏈$/,'')}</a>`).join('');
+document.querySelector('nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<a href="#${k}">${v}</a>`).join('')+TH.map(t=>`<b style="--c:${t[1]}">${t[0]}</b>`+t[2].filter(i=>CM[i]).map(i=>`<a href="#${i}">${CM[i].name.replace(/鏈$/,'')}</a>`).join('')).join('');
 let z=1,home='all';const OLD=150,age=k=>(Date.now()-Date.parse(D.S[k][2]))/864e5;
 const tag=(s,m=ST)=>s&&m[s]?`<span class="tag${m[s][2]?' o':''}" style="--t:var(${m[s][1]})">${m[s][0]}</span>`:`<span class="tag o" style="--t:var(--mut)">不知道</span>`;
 const src=q=>q.split('+').map(k=>{const s=D.S[k];return`<span class="src">來源：<a href="${E(s[1])}" target="_blank" rel="noopener">${E(s[0])}</a>（${E(s[3])}，<span style="white-space:nowrap">${s[2]}</span>）${age(k)>OLD?'<b style="color:var(--red)">較舊，待複查</b>':''}</span>`}).join('');
@@ -144,10 +168,10 @@ function lay(H){
 const at=(H,p)=>Object.keys(H.m).filter(c=>H.m[c][0]===p).sort((a,b)=>tw(b)-tw(a)||big(a,b));
 const zone=(x,n)=>x===0?'上游':x===n-1?'下游':'中游'+(n>3?' '+x:'');
 function over(){
-  return`<h2 class="t">${D.CH.length} 條題材鏈，由左到右是上游到下游</h2><p class="lead">點鏈名看公司和供應關係，點公司看個股。每站列市值最大的 3 家台股。${date()}</p>
+  return`<h2 class="t">${D.CH.length} 條題材鏈，由左到右是上游到下游</h2><p class="lead">點鏈名看公司和供應關係，點公司看個股。每站列市值最大的 2 到 3 家台股。${date()}</p>
   <div class="leg"><span><b>站內台股市值</b>${['1 千億以下','1 千億～1 兆','1～5 兆','5 兆以上'].map((t,i)=>`<i class="sz" style="--d:${DI[i+1]}px;--c:var(--mut)"></i>${t}`).join(' ')}</span>${legY()}</div>`+
-  TH.map(([t,c,ids])=>`<section class="th" style="--c:${c}"><h2>${t}</h2>`+ids.filter(i=>CM[i]).map(i=>{const H=CM[i],{cols,side}=lay(H),all=Object.keys(H.m).filter(tw);
-    return`<div class="ln0"><button data-go="${i}"><b>${E(H.name.replace(/鏈$/,''))}</b><span class="sub">${all.length} 檔台股，${D.R.filter(r=>H.m[r[0]]&&H.m[r[1]]).length} 條關係${side>=0?`<br>另有${E(H.branch)}`:''}</span></button><div class="trk">`+cols.map(l=>'<div class="tc">'+l.map(s=>{const m=at(H,s),tws=m.filter(tw),v=sum(tws);return`<div class="stp"><i style="--d:${DI[tier(tws.length?v:null)]}px" data-tip="${E(sta(H,s))}\n${tws.length} 檔台股，市值 ${tws.length?cap(v):'無'}"></i><h3>${E(sta(H,s))}</h3>${(tws.length?tws:m).slice(0,3).map(c=>`<button data-go="s-${c}" ${tw(c)?`data-tip="${E(tipC(c))}"`:''}><span>${E(nm(c))}</span>${pill(D.K[c]?.[3])}</button>`).join('')}${tws.length>3?`<span class="sub">另 ${tws.length-3} 檔</span>`:''}</div>`}).join('')+'</div>').join('')+'</div></div>'}).join('')+'</section>').join('')}
+  TH.map(([t,c,ids])=>`<section class="th" style="--c:${c}"><h2>${t}</h2><div class="lns">`+ids.filter(i=>CM[i]).map(i=>{const H=CM[i],{cols,side}=lay(H),all=Object.keys(H.m).filter(tw);
+    return`<div class="ln0"><button data-go="${i}"><b>${E(H.name.replace(/鏈$/,''))}</b><span class="sub">${all.length} 檔台股，${D.R.filter(r=>H.m[r[0]]&&H.m[r[1]]).length} 條關係${side>=0?`<br>另有${E(H.branch)}`:''}</span></button><div class="trk">`+cols.map(l=>'<div class="tc">'+l.map(s=>{const m=at(H,s),tws=m.filter(tw),v=sum(tws);return`<div class="stp"><i style="--d:${DI[tier(tws.length?v:null)]}px" data-tip="${E(sta(H,s))}\n${tws.length} 檔台股，市值 ${tws.length?cap(v):'無'}"></i><h3>${E(sta(H,s))}</h3>${(tws.length?tws:m).slice(0,l.length>1?2:3).map(c=>`<button data-go="s-${c}" ${tw(c)?`data-tip="${E(tipC(c))}"`:''}><span>${E(nm(c))}</span>${pill(D.K[c]?.[3])}</button>`).join('')}${tws.length>(l.length>1?2:3)?`<span class="sub">另 ${tws.length-(l.length>1?2:3)} 檔</span>`:''}</div>`}).join('')+'</div>').join('')+'</div></div>'}).join('')+'</div></section>').join('')}
 // 面積＝市值的方塊圖，位置用百分比，放大縮小不會跑掉
 function tree(it,W,Hh){
   it=it.filter(x=>x.v>0).sort((a,b)=>b.v-a.v);const T=it.reduce((t,x)=>t+x.v,0),out=[];let x=0,y=0,w=W,h=Hh,k=W*Hh/T,i=0;
@@ -156,13 +180,13 @@ function tree(it,W,Hh){
     const t=a/s;let p=0;row.forEach((v,j)=>{const l=v/t;out.push({...it[i+j],x:w>=h?x:x+p,y:w>=h?y+p:y,w:w>=h?t:l,h:w>=h?l:t});p+=l});
     if(w>=h){x+=t;w-=t}else{y+=t;h-=t}i+=row.length}
   return`<div class="tm" style="height:${Hh}px">`+out.map(o=>{const L=o.w>190&&o.h>110,f=L?20:14,ln=Math.ceil(o.n.length*f/Math.max(1,o.w-18)),nh=ln*f*1.28+12,r=o.w>46&&nh<=o.h;return`<button class="${L?'L':''}" data-go="${o.go}" data-tip="${E(o.tip)}" aria-label="${E(o.tip)}" style="left:${o.x/W*100}%;top:${o.y/Hh*100}%;width:${o.w/W*100}%;height:${o.h/Hh*100}%;--y:${yc(o.y1)}">${r?`<b>${E(o.n)}</b>${nh+18<=o.h?`<span>${ys(o.y1)}</span>`:''}${L&&o.m?`<span style="margin-top:8px">${E(o.m)}</span>`:''}`:''}</button>`}).join('')+'</div>'}
-const wid=()=>Math.max(300,$('view').clientWidth-32)/z;
+const wid=()=>Math.max(300,$('view').clientWidth-(innerWidth<1100?32:48))/z;
 function mkt(){
-  const W=wid(),one=innerWidth<=760,tot=sum(Object.keys(D.name));
+  const W=wid(),nc=innerWidth<=760?1:W>1450?3:2,tot=sum(Object.keys(D.name));
   const gi=g=>{const l=D.groups[g],y=yo(l),v=sum(l);return{n:g,v,y1:y,m:[...l].sort(big).slice(0,4).map(nm).join('、'),go:'g-'+GK.indexOf(g),tip:`${g}\n${l.length} 檔，市值 ${cap(v)}\n${mon}營收年增 ${ys(y)}`}};
   const cs=D.cats.map(([c,gs])=>({c,gs,l:gs.flatMap(g=>D.groups[g])})).map(o=>({...o,v:sum(o.l)})).sort((a,b)=>b.v-a.v);
-  return`<h2 class="t">全市場 ${Object.keys(D.name).length.toLocaleString()} 檔，總市值 ${cap(tot)}</h2><p class="lead">方塊面積是族群市值，顏色是營收成長。每個大類自成一張圖，大類之間的圖高不照市值比例，請看標題的數字。金控和證券的月營收含投資損益，單月年增會大起大落。${date()}</p><div class="leg">${legY()}</div><div class="mk">`+
-  cs.map((o,i)=>`<section><h2>${E(o.c)}<span>${cap(o.v)}，占全市場 ${(o.v/tot*100).toFixed(1)}%</span>${pill(yo(o.l))}</h2>${tree(o.gs.map(gi),one||!i?W:(W-18)/2,Math.round(120+13*Math.sqrt(o.v/1e3)))}</section>`).join('')+`</div>
+  return`<h2 class="t">全市場 ${Object.keys(D.name).length.toLocaleString()} 檔，總市值 ${cap(tot)}</h2><p class="lead">方塊面積是族群市值，顏色是營收成長。每個大類自成一張圖，大類之間的圖高不照市值比例，請看標題的數字。金控和證券的月營收含投資損益，單月年增會大起大落。${date()}</p><div class="leg">${legY()}</div><div class="mk" style="--nc:${nc}">`+
+  cs.map((o,i)=>`<section><h2>${E(o.c)}<span>${cap(o.v)}，占全市場 ${(o.v/tot*100).toFixed(1)}%</span>${pill(yo(o.l))}</h2>${tree(o.gs.map(gi),i?(W-18*(nc-1))/nc:W,Math.round(120+13*Math.sqrt(o.v/1e3)))}</section>`).join('')+`</div>
   <details><summary>用表格看全部 ${GK.length} 個族群</summary><table><tr><th>族群</th><th>檔數</th><th>市值</th><th>營收年增</th></tr>${GK.map(gi).sort((a,b)=>b.v-a.v).map(o=>`<tr><td><button data-go="${o.go}"><b>${E(o.n)}</b></button></td><td>${D.groups[o.n].length}</td><td>${cap(o.v)}</td><td>${pill(o.y1)||'不知道'}</td></tr>`).join('')}</table></details><p><button class="back" data-go="g-u">主要業務還無法確定的 ${D.und.length} 檔</button></p>`}
 const tbl=l=>`<table><tr><th>公司</th><th>市值</th><th>營收年增</th><th class="hm">毛利率</th><th class="hm">EPS</th></tr>${l.map(c=>{const k=D.K[c]||[];return`<tr><td><button data-go="s-${c}"><b>${E(nm(c))}</b><small>${c}</small></button></td><td>${cap(k[0])}</td><td>${pill(k[3])||'不知道'}</td><td class="hm">${k[4]==null?'不知道':k[4]+'%'}</td><td class="hm">${k[6]??'不知道'}</td></tr>`}).join('')}</table>`;
 const cti=l=>l.map(c=>({n:nm(c),v:mc(c)||0,y1:D.K[c]?.[3],go:'s-'+c,tip:tipC(c)}));
@@ -244,7 +268,7 @@ function show(){
   else if(t==='o-'&&D.T.some(x=>x.id===a)){home=h;v=offi(a);cur='off'}
   else if(CM[h]){home=h;v=chain(CM[h])}else if(h==='mkt'||h==='off'){home=h;v=h==='mkt'?mkt():off()}else{home=cur='all';v=over()}
   $('view').innerHTML=`<div id="zz" style="zoom:${z}">${v}</div>`;$('pan').innerHTML=p;document.querySelectorAll('.up,.dn').forEach(e=>[...e.children].forEach((c,i)=>c.style.setProperty('--i',i)));$('pan').scrollTop=0;$('m').className=p?'two':'';$('tip').style.display='none';
-  document.querySelectorAll('nav a').forEach(x=>x.hash==='#'+cur?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'));const on=document.querySelector('nav [aria-current]');if(on){const n=on.parentElement;n.scrollLeft=on.offsetLeft-n.offsetLeft-n.clientWidth/2+on.offsetWidth/2}
+  document.querySelectorAll('nav a').forEach(x=>x.hash==='#'+cur?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'));const on=document.querySelector('nav [aria-current]');if(on){const n=on.parentElement;n.scrollLeft=on.offsetLeft-n.offsetLeft-n.clientWidth/2+on.offsetWidth/2;const H=n.parentElement,y=on.offsetTop;if(H.scrollHeight>H.clientHeight&&(y<H.scrollTop+110||y>H.scrollTop+H.clientHeight-50))H.scrollTop=y-H.clientHeight/2}
   $('zv').textContent=Math.round(z*100)+'%';wires();if(t==='s-'&&tw(a))fill(a)}
 const go=x=>{if(location.hash==='#'+x)show();else location.hash=x};
 // 提示框與連線突顯
