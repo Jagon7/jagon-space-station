@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import gzip
+import math
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,22 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
 M1_DIR = DATA / "research" / "intraday_1m"
 STOP_PCT = 7.5
+# 停損價往下取到一檔，和推播一致（2027-01-02，dt_stop_tick_eval.py 評估；設 DT_STOP_RAW=1 回到舊口徑）。
+# 舊口徑（不取檔）→ 取到一檔，全期：85g 每筆 +0.339%→+0.337%、夏普 2.06→2.06；漲停隔日黑K +1.418%→+1.390%、2.95→2.91；
+# 空族群弱勢 +0.344%→+0.339%、1.94→1.91（還原價早年不在檔位上，取檔只是近似）
+STOP_TICK = os.environ.get("DT_STOP_RAW") != "1"
+
+
+def _tick(p: float) -> float:
+    return 0.01 if p < 10 else 0.05 if p < 50 else 0.1 if p < 100 else 0.5 if p < 500 else 1 if p < 1000 else 5
+
+
+def stop_price(pc: float, stop_pct: float = STOP_PCT) -> float:
+    raw = pc * (1 + stop_pct / 100)
+    if not STOP_TICK:
+        return raw
+    t = _tick(raw)
+    return math.floor(raw / t + 1e-6) * t
 ENTRY_M = {"g85": 5, "luLock": 1, "gWeak": 20, "dtFade": 0}
 NO_M1 = "無 1 分 K、用開盤價"
 SPIKED = "已噴出不空"
@@ -59,7 +76,7 @@ class M1:
 def short_at(strat: str, o1: float, h1: float, c1: float, pc: float, bars=None, stop_pct: float = STOP_PCT) -> dict:
     """隔天放空的結果（毛報酬 %，未扣成本）。
     回傳 {"skip": bool, "why": str|None, "ret": float|None, "stopped": bool, "entry": float|None, "basis": "1m"|"open", "note": str|None}"""
-    stop = pc * (1 + stop_pct / 100)
+    stop = stop_price(pc, stop_pct)
     m = ENTRY_M.get(strat, 0)
     basis, note, ent, hit = "open", None, o1, None
     if m:
