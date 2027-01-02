@@ -275,6 +275,49 @@ class T(unittest.TestCase):
         finally:
             A.ROOT, A.DATA, A.remote_limitup = root, data, rem
 
+    def test_snapshot_fallback(self):
+        """流量用完：快照整檔不回 → 用逐筆代替、沒訂閱的加訂；大批全市場的不加訂；盤中程式的 fresh 也認得"""
+        from types import SimpleNamespace as N
+        import entry_new_live as E
+        b = A.SimBroker.__new__(A.SimBroker)
+        b.sj = N(QuoteType=N(Tick=1), QuoteVersion=N(v1=1))
+        b._feeds, b._tk, b._mk, b.src, subs, off = {}, {}, {}, None, [], [False]
+        b.src = A.Quotes(b)
+        S = {str(c): N(code=str(c)) for c in range(1000, 1400)}
+
+        def snapshots(cons):
+            if off[0]:
+                return []
+            return [N(code=c.code, ts=1, open=10., high=11., low=9., close=10.5, buy_price=10.4, sell_price=10.5, total_volume=1) for c in cons]
+        b.api = N(Contracts=N(Stocks=S), snapshots=snapshots, set_on_tick_stk_v1_callback=lambda f: None, subscribe=lambda c, **k: subs.append(c.code), unsubscribe=lambda *a, **k: None)
+        self.assertEqual(b.quotes(["1000"])["1000"]["bid"], 10.4)
+        self.assertEqual((subs, b.src.used), ([], 0))
+        off[0] = True
+        self.assertEqual(b.quotes(["1000", "1001"]), {})
+        self.assertEqual((subs, b.src.empty), (["1000", "1001"], 1))
+        t = lambda sim=False, px=20.: N(code="1000", close=px, open=19., high=21., low=18., total_volume=5, simtrade=sim, intraday_odd=False, datetime=datetime(2026, 12, 31, 9, 1, 2))  # noqa: E731
+        b._on_tick(None, t(True))
+        self.assertEqual(b.quotes(["1000"]), {})                       # 試撮不算
+        b._on_tick(None, t())
+        self.assertEqual(b.quotes(["1000", "1001"]), {"1000": {"last": 20., "open": 19., "high": 21., "bid": 20., "ask": 20.}})
+        s = b.src.snapshots([S["1000"]])[0]
+        self.assertTrue(E.fresh(s, "2026-12-31"))
+        self.assertFalse(E.fresh(s, "2027-01-04"))
+        b.src.snapshots(list(S.values()))
+        self.assertEqual(len(subs), 2)
+        b.src.snapshots(list(S.values())[:150])
+        self.assertEqual(len(b.subs()), 150)
+        b.src.snapshots(list(S.values())[150:300])
+        self.assertEqual(len(b.subs()), 190)
+        b.drop("1000")
+        self.assertEqual(b.src.last, {})
+
+        def boom(_):
+            raise ConnectionError
+        b.api.snapshots = boom
+        b._on_tick(None, t())
+        self.assertEqual(b.quotes(["1000"])["1000"]["last"], 20.)
+
     def test_exhaust_why(self):
         import exhaust_live as X
         for px, w in (([103.5], "開高 3%"), ([100, 101], "只比開盤拉高 1.00%"), ([99, 102], "最高只到 +2.00%"), ([100, 104, 109.5, 108], "+9%"), ([100, 104, 105, 105], "沒有 5 分 K 收盤跌破"), ([], "沒有成交")):
@@ -345,6 +388,7 @@ class T(unittest.TestCase):
         b._feeds, b._tk, b._mk, got = {}, {}, {}, []
         z = lambda **k: N(**{**dict(code="2330", close=0, open=0, high=0, buy_price=0, sell_price=0), **k})  # noqa: E731
         b.sj = N(QuoteType=N(Tick=1), QuoteVersion=N(v1=1))
+        b.src = A.Quotes(b)
         b.api = N(Contracts=N(Stocks={"2330": 1}), snapshots=lambda c: [z()], set_on_tick_stk_v1_callback=lambda f: None, subscribe=lambda *a, **k: got.append("sub"))
         self.assertEqual(b.quotes(["2330"]), {})
         b.api.snapshots = lambda c: []
