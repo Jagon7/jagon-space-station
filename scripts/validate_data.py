@@ -415,7 +415,9 @@ def check_outputs():
     ym = datetime.now(TPE).strftime("%Y-%m")
     for mk in ("上市", "上櫃"):
         n = sum(1 for r in ev.get("conf", []) if r[0].startswith(ym) and r[3] == mk)
-        res("網站", f"法說會 {ym} {mk}", "ok" if n >= 10 else "error", f"{n} 場（至少要 10）")
+        early = datetime.now(TPE).day <= 10   # 月初觀測站本月月表常常「查無資料」（2027-01-02 探測：上櫃 1 月、2 月都查無資料，上市只有 21 場），不是抓取失敗
+        res("網站", f"法說會 {ym} {mk}", "ok" if n >= 10 or early else "error",
+            f"{n} 場（至少要 10）" + ("；月初觀測站還沒公告本月的，11 日起才檢查" if early and n < 10 else ""))
 
 
 # 錯誤 → 怎麼重跑：(判斷, 說明, 本機指令 or None, workflow or None)
