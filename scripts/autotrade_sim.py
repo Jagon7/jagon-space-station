@@ -101,6 +101,51 @@ class Unknown(Exception):
     """送單結果不明（逾時、斷線）：可能已經送到，不能直接重送"""
 
 
+class Quotes:
+    """快照；永豐流量用完時快照整檔不回、逐筆照收（12-29～12-31 實測）→ 沒回的用最後一筆逐筆代替，還沒訂閱的先訂閱，下一筆成交就有價。
+    逐筆沒有買一賣一，用最後成交價代替"""
+    MAX_SUBS, MAX_ASK = 190, 150     # 一個連線約 200 檔；全市場開盤價那種一次幾百檔的不加訂，留位子給名單上的
+
+    def __init__(self, broker):
+        self.b, self.last, self.extra, self.used = broker, {}, set(), 0
+        self.empty = 0      # 連續幾次整批空的；滿 3 次才當成斷線（少回一兩檔可能只是停牌）
+
+    @property
+    def Contracts(self):  # noqa: N802  和永豐 api 同名，盤中程式直接拿來用
+        return self.b.api.Contracts
+
+    def snapshots(self, cons):
+        try:
+            got = list(self.b.api.snapshots(cons))
+        except Exception as e:  # noqa: BLE001
+            log(f"快照失敗 {type(e).__name__}")
+            got = []
+        self.empty = 0 if got or not cons else self.empty + 1
+        have = {s.code for s in got}
+        miss = [c for c in (getattr(k, "code", None) for k in cons) if c and c not in have]
+        if not miss:
+            return got
+        fill = [self._snap(self.last[c]) for c in miss if c in self.last]
+        new = [c for c in miss if c not in self.b.subs()][:max(0, self.MAX_SUBS - len(self.b.subs()))] if len(cons) <= self.MAX_ASK else []
+        for c in new:
+            try:
+                self.b.ticks([c])
+                self.extra.add(c)
+            except Exception as e:  # noqa: BLE001
+                log(f"{c} 逐筆訂閱失敗 {type(e).__name__}")
+        if not self.used:
+            log(f"快照少回 {len(miss)} 檔，改用逐筆 {len(fill)} 檔、加訂 {len(new)} 檔")
+        self.used += 1
+        return got + fill
+
+    @staticmethod
+    def _snap(t):
+        from types import SimpleNamespace
+        px = float(t.close)
+        ts = int(t.datetime.replace(tzinfo=timezone.utc).timestamp() * 1e9)      # 永豐快照的 ts 是把台灣時間當 UTC
+        return SimpleNamespace(code=t.code, ts=ts, open=float(t.open or 0), high=float(t.high or 0), low=float(t.low or 0), close=px, buy_price=px, sell_price=px, total_volume=float(t.total_volume or 0))
+
+
 class SimBroker:
     """永豐模擬環境。唯一會碰到下單介面的地方"""
     n_quote = [0, 0]      # 快照叫了幾次、共幾檔次（算自己用多少行情流量）
@@ -117,6 +162,7 @@ class SimBroker:
         self.api = sj.Shioaji(simulation=True)   # 只准 True
         self._feeds: dict[str, list] = {}
         self._tk: dict[str, tuple] = {}
+        self.src = Quotes(self)
         self._mk: dict[str, float] = {}      # 部位 → 開始進場後的最高成交價
         self.api.login(api_key=key, secret_key=sec)
         self.api.set_order_callback(lambda *a: None)   # 登入後才能設；不設的話套件會把每筆委託（帳號、張數）印到公開的 log
@@ -159,7 +205,7 @@ class SimBroker:
         cons = [self.api.Contracts.Stocks[c] for c in codes]
         self.n_quote = [self.n_quote[0] + bool(codes), self.n_quote[1] + len(codes)]
         return {s.code: {"last": float(s.close or 0), "open": float(s.open or 0), "high": float(s.high or 0), "bid": float(s.buy_price or 0), "ask": float(s.sell_price or 0)}
-                for s in (self.api.snapshots([c for c in cons if c is not None]) if codes else []) if s.close}   # 流量用完會回空值，不是報錯
+                for s in (self.src.snapshots([c for c in cons if c is not None]) if codes else []) if s.close}   # 流量用完會回空值，不是報錯
 
     def send(self, action, code, price, qty, tag):
         sj = self.sj
@@ -196,12 +242,14 @@ class SimBroker:
         self.api.unsubscribe(self.api.Contracts.Stocks[code], quote_type=self.sj.QuoteType.Tick, version=self.sj.QuoteVersion.v1)
         self._feeds.pop(code, None)
         self._tk.pop(code, None)
+        self.src.last.pop(code, None)
 
     def _on_tick(self, _exchange, t):
         self.n_tick += 1
         px = float(t.close or 0)
         if not px or getattr(t, "simtrade", False) or getattr(t, "intraday_odd", False):
             return
+        self.src.last[t.code] = t
         self._tk[t.code] = (px, max(px, self._tk.get(t.code, (0, 0))[1]))
         for k in [k for k in self._mk if k[1:] == t.code]:
             self._mk[k] = max(px, self._mk[k])
@@ -385,7 +433,7 @@ class Engine:
                 self.watched.add(c)
             except Exception as e:  # noqa: BLE001  下一輪再訂閱
                 log(f"{c} 逐筆訂閱失敗 {type(e).__name__}")
-        self._drop_ticks(held)
+        self._drop_ticks(held, hm)
         ask = sorted({k[1:] for k in live if self._ask(now, k)})
         self.q_at.update(dict.fromkeys(ask, now))
         try:
@@ -394,6 +442,8 @@ class Engine:
             log(f"快照失敗 {type(e).__name__}")
             q = {}
         self.q.update(q)
+        if getattr(getattr(self.b, "src", None), "empty", 0) >= 3:
+            self.once("tickonly", "永豐快照拿不到（流量可能用完），進場和停損改用逐筆成交價。買一用最後成交價代替；剛加訂的股票要等下一筆成交才有價，可能晚幾秒到幾分鐘")
         self._quote_alert(now, [k for k in live if k[1:] in ask], q)
         order = list(STRATS)
         for key in sorted(self.pos, key=lambda k: order.index(BY_LETTER[k[0]])):
@@ -425,9 +475,14 @@ class Engine:
         busy = any(x["status"] in ACTIVE for x in self.o) or any(p.get("wait") or p.get("unknown") for p in self.pos.values())
         return busy or self.patience or (now.hour, now.minute) >= EXIT_AT or self.synced is None or (now - self.synced).total_seconds() >= IDLE_SYNC_SEC
 
-    def _drop_ticks(self, held):
+    def _extra(self, hm):
+        """快照斷了才加訂的：進場時間過了（09:47）才退"""
+        src = getattr(self.b, "src", None)
+        return src.extra if src and hm <= (9, 47) else set()
+
+    def _drop_ticks(self, held, hm):
         """平倉的、力竭看完訊號又沒進場的 → 退訂逐筆省流量；退訂失敗就留著，下一輪再試"""
-        for c in self.b.subs() - held - getattr(self.signals, "need", set()):
+        for c in self.b.subs() - held - getattr(self.signals, "need", set()) - self._extra(hm):
             try:
                 self.b.drop(c)
                 self.watched.discard(c)
@@ -578,7 +633,8 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
     S = DATA / "strategy"
     now = now or datetime.now(TPE)
     op = N.Opens(today, log, S / "entry_score_today.json")
-    op.api = broker.api
+    api = getattr(broker, "src", None) or broker.api      # 快照斷了會用逐筆補
+    op.api = api
     kw = {"log": log}
     h = N.EntryWatch.load(S / "dt50_today.json", today, strats=N.H1, opens=op, **kw)
     g = N.EntryWatch.load(S / "dt_morning.json", today, strats=N.G85, opens=op, **kw)
@@ -588,7 +644,7 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
     # 85g、股性黑K 09:05 才進場：09:01:20 才判斷，不擋 09:01 的單
     watch = [(h, "隔夜強日內弱", (9, 0, 45), (9, 5)), (b, "股性黑K", (9, 1, 20), (9, 9)), (g, "85g 開高走低", (9, 1, 20), (9, 9)), (w, "空族群弱勢", (9, 19, 0), (9, 25))]
     for z, name, *_ in watch:
-        z.api = broker.api
+        z.api = api
         if z.doc is None and z.path is None:
             alert(f"今天沒有{name}名單，這個策略不跑")
     lu = U.LimitupLive.load(S / "limitup_lock.json", today, **kw)
@@ -645,7 +701,7 @@ def make_signals(today, broker, alert=lambda s: None, now=None):
         """開盤價用快照拿（程式晚啟動也對）；09:00:45 起判斷，還沒開出來的 09:03 前補"""
         miss = [c for c in lu.codes() if c not in lu.open]
         try:
-            for s in broker.api.snapshots([k for k in (broker.api.Contracts.Stocks[c] for c in miss) if k is not None]) if miss else []:
+            for s in api.snapshots([k for k in (broker.api.Contracts.Stocks[c] for c in miss) if k is not None]) if miss else []:
                 if s.open and N.fresh(s, today):
                     lu.open[s.code], lu.last[s.code] = float(s.open), float(s.close)
         except Exception as e:  # noqa: BLE001
