@@ -82,6 +82,7 @@ class Flow:
         self.nh = None   # 大型低當沖比新高（試行）盤中停損（nh_lowdt_live.StopWatch）
         self.v1x = None  # 當沖比暴增等力竭（dt50_intraday.V1XWatch）
         self.wap = None  # 疑似投信連續賣（wap_live.WapWatch）：每 5 分鐘主動買賣金額，11:30 推參考名單
+        self.feeds: list = []   # 其他只靠快照的盤中推播（股性黑K、隔夜強日內弱／人氣王收紅、新進場規則）：逐筆也餵一份，快照斷了停損照判斷（2027-01-02）
         self.sampled: set = set()   # 改成取樣的股票：用累計外盤／內盤張數×均價，不逐筆累加（SAMPLE）
         self.fresh: set = set()     # 這一輪取樣有收到的
 
@@ -127,6 +128,12 @@ class Flow:
                 self.dto.feed(code, t.datetime, float(t.close or 0))
             except Exception:  # noqa: BLE001
                 pass
+        for w in self.feeds:
+            try:
+                w.feed(code, t.datetime, float(t.close or 0))
+            except Exception:  # noqa: BLE001
+                pass
+        TICKS.put(t)
         if self.pre is not None:
             try:
                 self.pre.feed_val(code, float(t.amount or 0))
@@ -254,6 +261,79 @@ def publish(doc, push: bool):
     subprocess.run(g + ["branch", "-m", "live"], capture_output=True)
 
 
+class TickCache:
+    """每檔最後一筆逐筆（TickSTKv1 帶當天開高低、累計量和金額）。永豐流量用完時快照回空值、逐筆照收（12/29～12/31 實測），
+    快照少回的股票就用這裡的最後一筆代替；還沒訂閱的，訂閱起來，下一筆成交就有（2027-01-02）"""
+    MAX_SUBS = 190   # 永豐一個連線最多約 200 檔逐筆訂閱
+
+    def __init__(self):
+        self.last: dict = {}
+        self.lock = threading.Lock()
+        self.shed = None       # Shed：現在訂閱中的股票（shed.on）
+        self.extra: set = set()   # 因為快照斷了才加訂的股票（停訂時要留）
+        self.used = 0          # 用逐筆代替快照的檔次
+        self.warned = None
+        self.send = None
+
+    def put(self, t):
+        with self.lock:
+            self.last[t.code] = t
+
+    def fill(self, api, asked: list, got: list):
+        """快照沒回的股票用逐筆補；回傳補上的假快照"""
+        have = {getattr(s, "code", None) for s in got}
+        miss = [k for k in asked if getattr(k, "code", None) and k.code not in have]
+        if not miss or self.shed is None:
+            return []
+        out, need = [], []
+        with self.lock:
+            for k in miss:
+                t = self.last.get(k.code)
+                if t is not None and k.code in self.shed.on:
+                    out.append(_tick_snap(t))
+                elif k.code not in self.shed.on:
+                    need.append(k)
+        room = self.MAX_SUBS - len(self.shed.on)
+        added = []
+        for k in need[:max(room, 0)]:
+            try:
+                api.subscribe(k, quote_type=self.shed.sj.QuoteType.Tick, version=self.shed.sj.QuoteVersion.v1)
+                self.shed.on.add(k.code)
+                self.extra.add(k.code)
+                added.append(k.code)
+            except Exception:  # noqa: BLE001
+                pass
+        self.used += len(out)
+        if self.warned is None:
+            self.warned = datetime.now(TPE).strftime("%H:%M")
+            log(f"快照少回 {len(miss)} 檔（永豐流量可能用完）：改用逐筆 {len(out)} 檔、加訂 {len(added)} 檔" + (f"、訂不下 {len(need) - len(added)} 檔" if len(need) > len(added) else ""))
+            if self.send:
+                try:
+                    from line_flex import Msg
+                    m = Msg("⚠️ 永豐快照斷了，改用逐筆報價", f"{datetime.now(TPE):%m/%d %H:%M}", accent="#DC2626")
+                    m.line("流量可能用完：快照回空值。盤中推播、停損、13:15 判斷改用逐筆成交價；原本沒訂閱的股票要等下一筆成交才有價（可能晚幾秒到幾分鐘）。"
+                           "買一賣一拿不到。請自己再看一下部位", color="#DC2626")
+                    if len(need) > len(added):
+                        m.line(f"逐筆訂閱滿了，有 {len(need) - len(added)} 檔拿不到報價", color="#DC2626")
+                    self.send(m)
+                except Exception as e:  # noqa: BLE001
+                    log(f"快照斷線通知推播失敗：{e}")
+        return out
+
+
+def _tick_snap(t):
+    from types import SimpleNamespace
+    tm = t.datetime
+    ts = int(datetime(tm.year, tm.month, tm.day, tm.hour, tm.minute, tm.second, tzinfo=timezone.utc).timestamp() * 1e9)   # 永豐快照 ts 是把台灣時間當 UTC
+    g = lambda n: float(getattr(t, n, 0) or 0)  # noqa: E731
+    return SimpleNamespace(code=t.code, ts=ts, open=g("open"), close=g("close"), high=g("high"), low=g("low"),
+                           total_volume=g("total_volume"), total_amount=g("total_amount"), volume=g("volume"),
+                           buy_price=0.0, sell_price=0.0, buy_volume=0.0, sell_volume=0.0, fromTick=True)
+
+
+TICKS = TickCache()
+
+
 class SnapMeter:
     """永豐行情流量：記本程式各檔案叫了幾次快照／K 線／ticks、共幾檔，每 5 分鐘連同總用量寫進 log。
     流量每天下午約 14 點重置，上限約 524 MB，盤中曾用爆；12/30 收盤後還找不到每 5 分鐘 21 MB 的來源，所以每 5 分鐘都記。
@@ -272,7 +352,13 @@ class SnapMeter:
                     c[0] += 1
                     arg = a[0] if a else kw.get("contracts", kw.get("contract"))
                     c[1] += len(arg) if isinstance(arg, (list, tuple)) else 1
-                    return _raw(self_api, *a, **kw)
+                    r = _raw(self_api, *a, **kw)
+                    if _name == "snapshots" and isinstance(arg, (list, tuple)) and arg and not r:   # 流量用完時整批回空值；少幾檔（暫停交易等）不算
+                        try:   # 流量用完：快照少回的用逐筆補（TickCache）
+                            r = list(r or []) + TICKS.fill(self_api, list(arg), list(r or []))
+                        except Exception as e:  # noqa: BLE001
+                            print(f"[{datetime.now(TPE):%H:%M:%S}] 逐筆代替快照失敗：{e}", flush=True)
+                    return r
 
                 setattr(cls, name, wrap)
             except Exception as e:  # noqa: BLE001  包不起來就只記總用量
@@ -603,9 +689,11 @@ def main():
                 k |= set(wap.codes)
             elif not getattr(wap, "cut_at", None):
                 wap.cut_at = now.strftime("%H:%M")   # 11:30 改推「今天不出名單」
-        return k
+        return k | TICKS.extra
 
     shed = Shed(api, sj, codes, keep_codes, send=send)
+    TICKS.shed, TICKS.send = shed, send
+    flow.feeds = [w for w in (bko, d50, *new) if w is not None]
     api.set_on_tick_stk_v1_callback(flow.on_tick)
     if dto is not None:
         dto.api = api
