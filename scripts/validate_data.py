@@ -251,7 +251,16 @@ def check_journals():
                     if at[:3] == "09:" and at[3:5].isdigit():
                         DE.ENTRY_M[k] = int(at[3:5])
                     try:
-                        ret = DE.short_at(k, v[2], v[3], v[5], x["ref"], m1.bars(d, x["code"]) if x["basis"] == "1m" else None)["ret"] or 0.0
+                        bars = m1.bars(d, x["code"]) if x["basis"] == "1m" else None
+                        ret = DE.short_at(k, v[2], v[3], v[5], x["ref"], bars)["ret"] or 0.0
+                        if abs(ret - x["ret"]) > 0.011:   # 2027-01-02（#836）前的紀錄：停損價沒取到一檔（舊口徑），對得上也算一致
+                            tick0, DE.STOP_TICK = DE.STOP_TICK, False
+                            try:
+                                raw = DE.short_at(k, v[2], v[3], v[5], x["ref"], bars)["ret"] or 0.0
+                            finally:
+                                DE.STOP_TICK = tick0
+                            if abs(raw - x["ret"]) <= 0.011:
+                                ret = raw
                     finally:
                         if keep is None:
                             DE.ENTRY_M.pop(k, None)
