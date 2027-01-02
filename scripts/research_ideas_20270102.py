@@ -255,6 +255,26 @@ def overlap(res) -> dict:
     return out
 
 
+def as_factor() -> dict:
+    """看過第一次結果才加做：既有當沖空策略的逐筆明細裡，前一天是「漲停股同伴」的 vs 不是的，每筆淨報酬差多少（同日差＝同一天兩組都有才算）"""
+    E, ci, out = PH.limit_peers(True)["E"], {c: j for j, c in enumerate(G["codes"])}, {}
+    for nm, f in OVL:
+        p = N.P.DATA / "research" / "reports" / f"{f}_trades.csv"
+        if not p.exists():
+            continue
+        rows = [r.split(",") for r in p.read_text(encoding="utf-8-sig").splitlines()]
+        h = rows[0]
+        i, k, m = h.index("代號"), h.index("日期" if "日期" in h else "進場日"), next(x for x, c in enumerate(h) if c.startswith("報酬%"))
+        A = [(q[k], float(q[m]), E[G["di"][q[k]] - 1, ci[q[i]]]) for q in rows[1:] if len(q) > m and q[k] in G["di"] and q[i] in ci]
+        d, y, e = (np.array(x) for x in zip(*A))
+        z = {f"{a}{lab}": {"n": int((s & w).sum()), "每筆%": round(float(y[s & w].mean()), 2)} for a, s in (("同伴", e), ("不是同伴", ~e))
+             for lab, w in (("～2022", d < "2023"), ("2023～", d >= "2023")) if (s & w).sum() >= 20}
+        ds = np.array([y[w & e].mean() - y[w & ~e].mean() for w in (d == a for a in np.unique(d[e])) if (w & ~e).any()])
+        z["同日差%"], z["t"], z["天數"] = round(float(ds.mean()), 2), round(float(ds.mean() / (ds.std(ddof=1) / len(ds) ** 0.5)), 1), len(ds)
+        out[nm] = z
+    return out
+
+
 def _by(z) -> dict:
     g = {}
     for (c, d), v in z.items():
@@ -306,6 +326,7 @@ def main():
     X["官方日線比對"], X["1 分 K 進場時間"] = D25.official(base), m1_entry(base)
     X["和其他當沖策略"] = overlap(base)
     X["節奏"] = rhythm(base)
+    X["當成既有策略的加分條件"] = as_factor()
     cs = D24.cases(base)
     for k, v in X.items():
         print(k, json.dumps(v, ensure_ascii=False, default=lambda x: round(float(x), 3)), flush=True)
