@@ -9,6 +9,10 @@ on:
       day:
         description: '要補的交易日（YYYY-MM-DD）'
         required: true
+      redo:
+        description: '只重算已記的「進場」列（名單檔已被後面的交易日覆寫時用）'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -34,7 +38,11 @@ jobs:
           DAY: ${{ inputs.day }}
         run: |
           mkdir -p /tmp/x
-          TZ=Asia/Taipei python3 -u scripts/dt_review_live.py need /tmp/x/need.json --day "$DAY"
+          if [ "${{ inputs.redo }}" = "true" ]; then
+            TZ=Asia/Taipei python3 -u scripts/dt_review_live.py redo-need /tmp/x/need.json "$DAY"
+          else
+            TZ=Asia/Taipei python3 -u scripts/dt_review_live.py need /tmp/x/need.json --day "$DAY"
+          fi
       - name: Fetch 1-minute bars (Shioaji quotes only, no orders)
         env:
           SHIOAJI_API_KEY: ${{ secrets.SHIOAJI_API_KEY }}
@@ -45,7 +53,12 @@ jobs:
       - name: Replay
         env:
           DAY: ${{ inputs.day }}
-        run: TZ=Asia/Taipei python3 -u scripts/dt_review_live.py run /tmp/x/research/intraday_1m --day "$DAY"
+        run: |
+          if [ "${{ inputs.redo }}" = "true" ]; then
+            TZ=Asia/Taipei python3 -u scripts/dt_review_live.py redo /tmp/x/research/intraday_1m "$DAY"
+          else
+            TZ=Asia/Taipei python3 -u scripts/dt_review_live.py run /tmp/x/research/intraday_1m --day "$DAY"
+          fi
       - name: Save state
         env:
           DAY: ${{ inputs.day }}
