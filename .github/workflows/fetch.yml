@@ -51,6 +51,12 @@ jobs:
           JSS_DATA_DIR: ./data
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
+      # 產業鏈地圖：地圖公司的重大訊息記成「待查證」清單（只讀 data/announcements.json，不推播、不改地圖；2027-01-02 起）
+      - name: Industry map watch list
+        if: always() && steps.fetch.conclusion != 'cancelled'
+        continue-on-error: true
+        run: python3 scripts/industry_map_watch.py
+
       - name: Fetch CB timeline
         if: always() && steps.fetch.conclusion != 'cancelled'
         run: python3 scripts/fetch_cb.py
