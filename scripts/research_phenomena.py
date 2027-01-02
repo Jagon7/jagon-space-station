@@ -650,6 +650,49 @@ def _ev_rights(kind: str, lag: int = 0) -> np.ndarray:
     return E
 
 
+def _mom() -> dict:
+    """強勢股（弱勢股）集體反轉日：
+    強勢股 W＝到昨天為止 60 天漲幅在股池前 10%、弱勢股 Z＝後 10%（都只用昨天以前的資料，今天的漲跌不影響名單）
+    ws＝W 今天平均漲跌 − 股池今天平均漲跌；平倉日＝ws 落在自己前 250 天（不含今天）最低 5%、加權當天跌幅 < 1.5%（排除大盤急殺，已經測過）
+    平常日＝ws ≥ 前 250 天中位數；全部收盤就算得出來 → 最快 t+1 開盤能做"""
+    if "MOM" in G:
+        return G["MOM"]
+    F = N.feats()
+    Up, r60p, r1 = N.prev(N.liquid(False)), _shift(F["r60"]), F["r1"]
+    ok = Up & np.isfinite(r60p) & np.isfinite(r1) & ~G["BAD"]
+    T = len(G["days"])
+    W, Z, ws = np.zeros(ok.shape, bool), np.zeros(ok.shape, bool), np.full(T, np.nan)
+    for t in range(T):
+        js = np.flatnonzero(ok[t])
+        if len(js) < 100:
+            continue
+        lo, hi = np.quantile(r60p[t, js], [0.1, 0.9])
+        W[t, js[r60p[t, js] >= hi]] = True
+        Z[t, js[r60p[t, js] <= lo]] = True
+        ws[t] = r1[t, W[t]].mean() - r1[t, js].mean()
+    un, calm = np.zeros(T, bool), np.zeros(T, bool)
+    for t in range(1, T):
+        h = ws[max(0, t - 250):t]
+        h = h[np.isfinite(h)]
+        if len(h) >= 120 and np.isfinite(ws[t]):
+            un[t], calm[t] = ws[t] <= np.quantile(h, 0.05), ws[t] >= np.median(h)
+    un &= ~_crash_day()
+    d = np.array(G["days"])
+    print("強勢股平倉日", int(un.sum()), "樣本內", int((un & (d <= IS_END)).sum()), "樣本外", int((un & (d > IS_END)).sum()),
+          "當天強勢股減股池平均%", float(np.nanmean(ws[un]) * 100), "最近", d[un][-5:].tolist(), flush=True)
+    G["MOM"] = {"W": W, "Z": Z, "ws": ws, "unwind": un, "calm": calm}
+    return G["MOM"]
+
+
+def _ev_mom(kind: str) -> np.ndarray:
+    """win＝平倉日跌 ≥ 3% 的強勢股；solo＝對照：平常日跌 ≥ 3% 的強勢股；lose＝平倉日漲 ≥ 3% 的弱勢股"""
+    M, r1 = _mom(), N.feats()["r1"]
+    with np.errstate(invalid="ignore"):
+        if kind == "lose":
+            return M["unwind"][:, None] & M["Z"] & (r1 >= 0.03)
+        return M["calm" if kind == "solo" else "unwind"][:, None] & M["W"] & (r1 <= -0.03)
+
+
 def _extra_layers(name: str) -> dict:
     """只有某些事件才有的分層（處置：撮合間隔、處置期間漲跌；連續漲跌停打開：連鎖天數、打開當天紅黑、當天量）"""
     if name.startswith("lock_"):
@@ -671,6 +714,15 @@ def _extra_layers(name: str) -> dict:
                 r = S / _shift(S, 3)
                 out["回補後融券剩"] = {"≤ 10%（多半是強制回補）": b(r <= 0.1), "> 10%（自願認賠）": b(r > 0.1)}
         return out
+    if name.startswith("mom_"):
+        r1, v = N.feats()["r1"], G["V"] / np.where(N.feats()["v20p"] > 0, N.feats()["v20p"], np.nan)
+        c = np.cumsum(_mom()["unwind"])
+        again = (c - np.r_[np.zeros(11), c[:-11]]) - _mom()["unwind"] > 0      # 前 10 天（不含今天）已經有過平倉日
+        again = again[:, None] & np.ones(r1.shape, bool)
+        with np.errstate(invalid="ignore"):
+            return {"當天幅度": {"≥ 6%": b(np.abs(r1) >= 0.06), "3～6%": b(np.abs(r1) < 0.06)},
+                    "當天量": {"≥ 1.5 倍均量": b(v >= 1.5), "< 1.5 倍均量": b(v < 1.5)},
+                    "前 10 天": {"已經有過平倉日": again, "第一次": ~again}}
     if name == "margin_redeem":
         M0, R = margin_flow()
         q = _ev_margin_redeem() & N.liquid(False)
@@ -837,6 +889,15 @@ def _events() -> dict:
             "lead_enter": ("龍頭被處置的同伴：20 天漲 ≥ 20% 的股票隔天開始處置，和它走勢最像的 5 檔（60 天超額報酬相關 ≥ 0.4）", lambda: peer_mark("enter")[0]),
             "lead_free": ("龍頭出關的同伴：上面那些龍頭的最後一個處置日，和它走勢最像的 5 檔", lambda: peer_mark("free")[0]),
             "lead_notice": ("對照：20 天漲 ≥ 20% 的股票第一次被列注意、之後 5 天沒被處置，和它走勢最像的 5 檔", lambda: peer_mark("notice")[0]),
+            # 2027-01-01（跑之前寫死）：誰在擁擠 —— 很多人同時抱同一批強勢股（融資戶、投信、隔日沖、追動能的資金），有人開始砍，其他人跟著減碼，
+            # 不管公司好壞一起賣。加權沒有大跌，只有強勢股集體輸股池 → 是部位平倉，不是大盤風險
+            # 事前假設：平倉日跌 ≥ 3% 的強勢股是被連累（流動性）→ 3～10 天彈回；平常日自己跌 ≥ 3% 的強勢股是自己有問題（資訊）→ 續弱；
+            # 同一天被回補上漲的弱勢股沒有基本面支持 → 3～10 天跌回去。
+            # 若平倉日的強勢股繼續弱，就是擠在裡面的人要賣好多天（題材結束）；若和平常日一樣，就是短線反轉或動能，和擁擠無關
+            # 門檻（60 天、前 10%、最低 5%、3%）憑常識訂，沒有看報酬
+            "mom_unwind": ("強勢股集體回檔日，跌 ≥ 3% 的強勢股：60 天漲幅前 10% 的股票當天平均輸股池的幅度是近一年最大的 5%、加權跌幅 < 1.5%", lambda: _ev_mom("win")),
+            "mom_solo": ("對照：強勢股整體正常的日子，自己跌 ≥ 3% 的強勢股", lambda: _ev_mom("solo")),
+            "mom_loser": ("強勢股集體回檔日，漲 ≥ 3% 的弱勢股（60 天漲幅後 10%）", lambda: _ev_mom("lose")),
             "stockdiv_ex": ("無償配股除權日（對照）：純除權、配股率 ≥ 5%、沒有現增", lambda: _ev_rights("stock", 0)),
         }
 
