@@ -1,6 +1,51 @@
 {
- "updatedAt": "2026-12-30T02:38+08:00",
+ "updatedAt": "2027-01-02T15:20+08:00",
  "days": [
+  {
+   "date": "2027-01-01",
+   "items": [
+    {
+     "kind": "現象掃描＋當沖",
+     "idea": "強勢股集體回檔日被砸的強勢股（mom_unwind，加權跌幅 < 1.5%）→ dt_crowdexit 隔天開盤買跌 ≥ 6% 的、收盤賣",
+     "verdict": "不建議（2／7）",
+     "summary": "隔天盤中會彈（超額 +1.04%／樣本外 +0.23%），但付不起成本；夏普 −0.05（0.10／−0.14）、每筆 −0.06%、回撤 −31.3%；怕回檔連著來、收跌停賣不掉",
+     "doc": "docs/research/ideas/20270101.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "平常日自己跌 ≥ 3% 的強勢股（mom_solo，對照）",
+     "verdict": "沒有現象",
+     "summary": "過 19 格，15 格是 10～20 天續弱、樣本外多半變成上漲（20 天 −1.12%／+1.37%）",
+     "doc": "docs/research/ideas/20270101.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "強勢股集體回檔日上漲的弱勢股（mom_loser，漲 ≥ 3%）",
+     "verdict": "沒有現象",
+     "summary": "過 5 格、接近運氣；方向是之後跌回去，不加條件 10 天 −0.88%／−1.32% 但沒過門檻，只當線索",
+     "doc": "docs/research/ideas/20270101.md"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-31",
+   "items": [
+    {
+     "kind": "現象掃描＋波段",
+     "idea": "龍頭被處置的同伴（lead_enter，對照 lead_notice 只被列注意）→ sw_peerheir 買漲幅跟得上的同伴、抱 10 天",
+     "verdict": "不建議（4／5）",
+     "summary": "「錢會換到同伴」不成立，不加條件 10 天超額 +0.17%／樣本外 +0.36%；策略夏普 0.31（0.71／0.21）、每筆 +0.82%、中位 −1.54%、回撤 −24.5%；靠少數後來自己也被處置的飆股，事前認不出來",
+     "doc": "docs/research/ideas/20261231.md"
+    },
+    {
+     "kind": "現象掃描",
+     "idea": "龍頭出關的同伴（lead_free）",
+     "verdict": "沒有現象",
+     "summary": "過 5 格，樣本外 3 格變號、2 格剩不到 −0.2%；「錢回到龍頭、同伴轉弱」不成立",
+     "doc": "docs/research/ideas/20261231.md"
+    }
+   ]
+  },
   {
    "date": "2026-12-30",
    "items": [
@@ -471,6 +516,21 @@
    "doc": "docs/research/phenomena/hammer.md"
   },
   {
+   "event": "lead_enter",
+   "title": "現象掃描：龍頭被處置的同伴：20 天漲 ≥ 20% 的股票隔天開始處置，和它走勢最像的 5 檔（60 天超額報酬相關 ≥ 0.4）（lead_enter）",
+   "doc": "docs/research/phenomena/lead_enter.md"
+  },
+  {
+   "event": "lead_free",
+   "title": "現象掃描：龍頭出關的同伴：上面那些龍頭的最後一個處置日，和它走勢最像的 5 檔（lead_free）",
+   "doc": "docs/research/phenomena/lead_free.md"
+  },
+  {
+   "event": "lead_notice",
+   "title": "現象掃描：對照：20 天漲 ≥ 20% 的股票第一次被列注意、之後 5 天沒被處置，和它走勢最像的 5 檔（lead_notice）",
+   "doc": "docs/research/phenomena/lead_notice.md"
+  },
+  {
    "event": "limit_down",
    "title": "現象掃描：收跌停（limit_down）",
    "doc": "docs/research/phenomena/limit_down.md"
@@ -524,6 +584,21 @@
    "event": "mgate_open",
    "title": "現象掃描：開放融資：初次可融資（新上市），或停 ≥ 40 個交易日後恢復融資的第一天（mgate_open）",
    "doc": "docs/research/phenomena/mgate_open.md"
+  },
+  {
+   "event": "mom_loser",
+   "title": "現象掃描：強勢股集體回檔日，漲 ≥ 3% 的弱勢股（60 天漲幅後 10%）（mom_loser）",
+   "doc": "docs/research/phenomena/mom_loser.md"
+  },
+  {
+   "event": "mom_solo",
+   "title": "現象掃描：對照：強勢股整體正常的日子，自己跌 ≥ 3% 的強勢股（mom_solo）",
+   "doc": "docs/research/phenomena/mom_solo.md"
+  },
+  {
+   "event": "mom_unwind",
+   "title": "現象掃描：強勢股集體回檔日，跌 ≥ 3% 的強勢股：60 天漲幅前 10% 的股票當天平均輸股池的幅度是近一年最大的 5%、加權跌幅 < 1.5%（mom_unwind）",
+   "doc": "docs/research/phenomena/mom_unwind.md"
   },
   {
    "event": "new_high60",
