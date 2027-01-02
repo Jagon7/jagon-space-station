@@ -61,6 +61,13 @@ VERIFIED = {
 
 
 # ------------------------------------------------------------------ 資料
+def stop_px(ref):
+    """停損價：昨收 +7.5% 往下取到一檔（實際掛單價；450×1.075＝483.75 → 483.5）"""
+    sp = np.asarray(ref, float) * (1 + STOP)
+    k = np.select([sp < 10, sp < 50, sp < 100, sp < 500, sp < 1000], [0.01, 0.05, 0.1, 0.5, 1.0], 5.0)
+    return np.round(np.floor(sp / k + 1e-6) * k, 2)
+
+
 def load() -> dict:
     orig, R.load = R.load, None
     R.load = lambda n=0: orig(400)
@@ -94,7 +101,7 @@ def load() -> dict:
         g = M["O"] / M["REF"] - 1
         g[np.abs(g) > 0.11] = np.nan
         M["gap"] = g
-        sp = M["REF"] * (1 + STOP)
+        sp = stop_px(M["REF"])
         x = np.where(M["H"] >= sp, sp, C)
         ret = (-(x / M["O"] - 1) - COST) * 100
         ret[(M["O"] >= sp) | ~np.isfinite(g)] = np.nan
@@ -489,7 +496,7 @@ def timed(M, t, k, r, B):
         m, why = RV.exh_minute({"code": M["codes"][j], "name": "", "close": close, "stop": stop}, v)
         if m is None:
             return None if why == MISS else {"why": why}
-    x = RV.replay(M, t, j, v, m, pre_skip=k != "exhaust")
+    x = RV.replay(M, t, j, v, m, pre_skip=k != "exhaust", stop=float(stop_px(M["REF"][t, j])))
     return None if x.get("miss") else {"why": x["skip"]} if "skip" in x else {"ret": x["ret"], "at": x["in"]}
 
 

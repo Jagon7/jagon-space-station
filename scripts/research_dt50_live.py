@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 import os
 import sys
 import time
@@ -25,6 +26,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_ovndip_live as V  # noqa: E402  （日線矩陣、處置名單）
 from bt import costs  # noqa: E402
+from build_strategy import tick  # noqa: E402
 
 DATA = V.DATA
 OUT = DATA / "strategy" / "dt50_paper.json"
@@ -186,9 +188,11 @@ def replay(M: dict, t: int, j: int, v, exh: bool = False, entry: int = ENTRY) ->
         if i >= len(a) or a[i, 0] > entry + 2:
             return {"skip": f"09:{entry:02d}～09:{entry + 2:02d} 沒有成交"}
     e, hm = a[i, 1], lambda m: f"{9 + int(m) // 60:02d}:{int(m) % 60:02d}"
-    if a[:i, 2].max() >= sp or e >= sp:
+    k = tick(sp)
+    hit = math.floor(sp / k + 1e-6) * k - k / 2   # 實際掛的停損價往下取到一檔（450×1.075＝483.75 → 483.5）；再容許半檔，避開 1 分 K 從萬分比還原的小數誤差（2027-01-02：12/31 冠西電）
+    if (i and a[:i, 2].max() >= hit) or e >= hit:
         return {"skip": "進場前已到停損價"}
-    q = np.flatnonzero(a[i:, 2] >= sp)
+    q = np.flatnonzero(a[i:, 2] >= hit)
     x, why, tm = M["C"][t, j], "收盤回補", "13:30"
     if len(q):
         z = i + int(q[0])
