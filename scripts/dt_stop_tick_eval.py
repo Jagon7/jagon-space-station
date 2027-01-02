@@ -1,7 +1,6 @@
 """一次性分析：dt_entry.short_at 的停損價（昨收 +7.5%）沒有往下取到一檔，和推播（取到一檔）差多少。
 只比較、不改規則。weekly-review.yml script=dt_stop_tick_eval.py 跑（要 yahoo_adj 日線和 1 分 K）。
 限制：yahoo_adj 是還原價，早年價格不在實際檔位上，取檔位只是近似；2024 起還原幅度小、比較接近實際。"""
-import math
 import statistics as st
 import sys
 from pathlib import Path
@@ -9,17 +8,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dt_entry as DE  # noqa: E402
 import weekly_review as W  # noqa: E402
-from build_strategy import tick  # noqa: E402
 from bt import validate as V  # noqa: E402
 
 ORIG = DE.short_at
 
 
 def floored(strat, o1, h1, c1, pc, bars=None, stop_pct=DE.STOP_PCT):
-    raw = pc * (1 + stop_pct / 100)
-    t = tick(raw)
-    fl = math.floor(raw / t + 1e-6) * t
-    return ORIG(strat, o1, h1, c1, pc, bars, (fl / pc - 1) * 100)
+    DE.STOP_TICK = True
+    return ORIG(strat, o1, h1, c1, pc, bars, stop_pct)
 
 
 def summ(res, since=None):
@@ -36,6 +32,7 @@ def main():
         spec = L.JOBS[name][0]
         run = W._dt_timed_run(name, [spec.params])
         DE.short_at = ORIG
+        DE.STOP_TICK = False   # 舊口徑
         a = run(spec.params)
         DE.short_at = floored
         b = run(spec.params)
