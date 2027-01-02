@@ -251,7 +251,16 @@ def check_journals():
                     if at[:3] == "09:" and at[3:5].isdigit():
                         DE.ENTRY_M[k] = int(at[3:5])
                     try:
-                        ret = DE.short_at(k, v[2], v[3], v[5], x["ref"], m1.bars(d, x["code"]) if x["basis"] == "1m" else None)["ret"] or 0.0
+                        bars = m1.bars(d, x["code"]) if x["basis"] == "1m" else None
+                        ret = DE.short_at(k, v[2], v[3], v[5], x["ref"], bars)["ret"] or 0.0
+                        if abs(ret - x["ret"]) > 0.011:   # 2027-01-02（#836）前的紀錄：停損價沒取到一檔（舊口徑），對得上也算一致
+                            tick0, DE.STOP_TICK = DE.STOP_TICK, False
+                            try:
+                                raw = DE.short_at(k, v[2], v[3], v[5], x["ref"], bars)["ret"] or 0.0
+                            finally:
+                                DE.STOP_TICK = tick0
+                            if abs(raw - x["ret"]) <= 0.011:
+                                ret = raw
                     finally:
                         if keep is None:
                             DE.ENTRY_M.pop(k, None)
@@ -406,7 +415,9 @@ def check_outputs():
     ym = datetime.now(TPE).strftime("%Y-%m")
     for mk in ("上市", "上櫃"):
         n = sum(1 for r in ev.get("conf", []) if r[0].startswith(ym) and r[3] == mk)
-        res("網站", f"法說會 {ym} {mk}", "ok" if n >= 10 else "error", f"{n} 場（至少要 10）")
+        early = datetime.now(TPE).day <= 10   # 月初觀測站本月月表常常「查無資料」（2027-01-02 探測：上櫃 1 月、2 月都查無資料，上市只有 21 場），不是抓取失敗
+        res("網站", f"法說會 {ym} {mk}", "ok" if n >= 10 or early else "error",
+            f"{n} 場（至少要 10）" + ("；月初觀測站還沒公告本月的，11 日起才檢查" if early and n < 10 else ""))
 
 
 # 錯誤 → 怎麼重跑：(判斷, 說明, 本機指令 or None, workflow or None)
