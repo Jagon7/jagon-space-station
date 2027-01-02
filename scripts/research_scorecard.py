@@ -25,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import strat_metrics as M  # noqa: E402
 from build_strategy import DT_STOP, limit_up  # noqa: E402
+import dt_entry as DE  # noqa: E402  （停損價往下取到一檔，和推播一致；2027-01-02 使用者同意，DT_STOP_RAW=1 回舊口徑）
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JSS_DATA_DIR", ROOT / "data"))
@@ -84,7 +85,7 @@ def short(d, i, gap_lo=-99.0, gap_hi=99.0):
     gap = round((o1 / cl - 1) * 100, 2)
     if gap <= -9.5 or gap >= DT_STOP or not (gap_lo <= gap < gap_hi):
         return None
-    stop = cl * (1 + DT_STOP / 100)
+    stop = DE.stop_price(cl, DT_STOP)
     ex = stop if h1 >= stop else c1
     return -(ex / o1 - 1) * 100 - DT_COST, h1 >= stop
 
@@ -330,7 +331,7 @@ def daytrade_report_delay(sigs, name, m, since=None):
             pc, (o1, h1, l1, c1) = d[i][4], d[i + 1][1:5]
             b0 = 1 + bars[0][1] / 10000
             P = lambda x: o1 * (1 + x / 10000) / b0  # noqa: E731
-            stop = pc * (1 + DT_STOP / 100)
+            stop = DE.stop_price(pc, DT_STOP)
             pre = [b for b in bars if b[0] < m]
             nb = [b for b in bars if b[0] >= m]
             if nb and nb[0][0] <= m + 2:
