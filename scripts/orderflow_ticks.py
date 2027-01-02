@@ -129,6 +129,8 @@ def main():
     a = ap.parse_args()
     if a.reserve is None:
         a.reserve = night_reserve()
+        if a.reserve >= 400:   # 明天有盤：盤中一天就要 545～745 MB（上限約 524），歷史回補不急 → 全留給盤中，等收盤重置後再補（2027-01-02）
+            a.reserve = 520.0
         log(f"留給下一個盤中：{a.reserve:.0f} MB（流量每天下午約 14 點重置，重置後用掉的會算到隔天盤中）")
     deadline = time.time() + a.minutes * 60
     cache = Path(a.cache)
