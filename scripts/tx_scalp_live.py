@@ -268,6 +268,47 @@ def rebound_push(e, atr, dry):
         notify.send_telegram(m)
 
 
+class TickBars:
+    """永豐流量用完時 kbars 會回空值、逐筆訂閱照收（2026-12-29～31 三天都因此沒推出場）：
+    訂閱台指期近月逐筆，自己組 1 分 K 當備援；分鐘編號和 bars_today(shift=1) 一致（08:45 那根＝0）"""
+
+    def __init__(self):
+        import threading
+        self.bars: dict[int, list] = {}
+        self.n = 0
+        self.lock = threading.Lock()
+
+    def on_tick(self, _exchange, t):
+        try:
+            tm, px, v = t.datetime, float(t.close), int(t.volume)
+        except Exception:  # noqa: BLE001
+            return
+        m = tm.hour * 60 + tm.minute - (8 * 60 + 45)
+        if not 0 <= m <= 300 or px <= 0:
+            return
+        with self.lock:
+            b = self.bars.get(m)
+            if b is None:
+                self.bars[m] = [px, px, px, px, v]
+            else:
+                b[1], b[2], b[3], b[4] = max(b[1], px), min(b[2], px), px, b[4] + v
+            self.n += 1
+
+    def snap(self) -> dict:
+        with self.lock:
+            return {k: list(v) for k, v in self.bars.items()}
+
+
+def merge_bars(kb: dict, good: dict, tb: dict, upto: int) -> tuple[dict, dict, bool]:
+    """kb＝這次 kbars、good＝之前最完整的一份、tb＝逐筆自組。回 (用來判斷的 K 棒, 新的 good, 這次 kbars 是不是缺)。
+    kbars 有的分鐘用 kbars（和回測同一份資料）；kbars 變少或沒跟上時，用之前那份＋逐筆補後面的分鐘"""
+    short = len(kb) < len(good) or (upto >= 0 and max(kb, default=-1) < min(upto, 300) - 2)
+    if len(kb) >= len(good):
+        good = kb
+    out = {**{k: v for k, v in tb.items() if k <= upto}, **good}
+    return out, good, short
+
+
 def run_live(dry: bool):
     import shioaji as sj
     from tx_regime_live import bars_today, is_holiday
@@ -321,6 +362,17 @@ def run_live(dry: bool):
             pass
         time.sleep(1)
     c = api.Contracts.Futures.TXF.TXFR1
+    tb = TickBars()
+    try:   # 逐筆備援（流量用完時 kbars 回空值，逐筆照收）
+        near = getattr(c, "target_code", None)
+        cc = api.Contracts.Futures.TXF[near] if near else c
+        api.set_on_tick_fop_v1_callback(tb.on_tick)
+        api.subscribe(cc, quote_type=sj.QuoteType.Tick, version=sj.QuoteVersion.v1)
+        log(f"訂閱台指期逐筆當備援：{getattr(cc, 'code', near)}")
+    except Exception as e:  # noqa: BLE001
+        log(f"台指期逐筆訂閱失敗（只靠 kbars）：{e}")
+    good: dict = {}
+    gap_warned = False
     tse = None
     try:   # 加權指數（開盤下殺量縮反彈要用現貨分鐘量）
         from fetch_index_vol_sj import pick
@@ -342,11 +394,24 @@ def run_live(dry: bool):
             time.sleep(4 - now.second)
             continue
         try:
-            bars = bars_today(api, c, 1, today)
+            kb = bars_today(api, c, 1, today)
         except Exception as e:  # noqa: BLE001
             log(f"抓 K 棒失敗：{e}")
+            kb = {}
+        bars, good, short = merge_bars(kb, good, tb.snap(), upto)
+        if not bars:
             time.sleep(10)
             continue
+        if short and upto >= 15 and not gap_warned:
+            gap_warned = True
+            msg = (f"⚠️ 台指期 1 分 K 抓不到了（{now:%H:%M}，永豐行情流量可能用完）：改用逐筆自組 K 棒判斷停損／停利／13:30 平倉"
+                   f"（目前逐筆 {tb.n} 筆）。出場推播以實際報價為準，請自己看一下部位")
+            log(msg)
+            if not dry:
+                try:
+                    notify.send_telegram(msg)
+                except Exception as e:  # noqa: BLE001
+                    log(f"警告推播失敗：{e}")
         n_done = len(done)
         if reg is None:
             load_reg()
@@ -406,7 +471,15 @@ def run_live(dry: bool):
             j = json.loads(JOURNAL.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             j = {}
+        entries = [e for e in ev if e["kind"] == "entry"]
+        last = max(bars, default=-1)
+        gap = last < EXIT - 2     # 最後一根沒到 13:28：資料不完整
         j[today] = {"plan": plan, "sl": sl, "events": ev, "pts": round(sum(e["pts"] for e in trades), 1)}
+        if gap_warned or gap:
+            j[today]["dataGap"] = {"kbarsShort": gap_warned, "lastBar": last, "ticks": tb.n}
+        if len(entries) > len(trades) or (gap and entries):   # 有進場沒出場：缺資料，不要記 0
+            j[today]["pts"] = None
+            j[today]["missing"] = "有進場但沒有出場（K 棒資料不完整），損益不知道"
         mev = mo.sim(bars, atr, mo.LIVE, EXIT)
         j[today]["momo"] = {"events": mev, "pts": round(sum(e["pts"] for e in mev if e["kind"] == "exit"), 1)}
         m30 = mo.sim(bars, atr, {**mo.LIVE, "start": TRIAL_START}, EXIT)
