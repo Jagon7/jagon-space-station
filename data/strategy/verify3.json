@@ -1,13 +1,13 @@
 {
  "start": "2026-12-28",
- "updatedAt": "2026-12-30T21:12+08:00",
- "dataTo": "2026-12-30",
+ "updatedAt": "2027-01-01T21:13+08:00",
+ "dataTo": "2026-12-31",
  "note": "只記錄、比較；規格與門檻 docs/research/verify3.md",
  "summary": {
   "momo": {
-   "days": 3,
+   "days": 4,
    "heldDays": 0,
-   "days1320": 1,
+   "days1320": 2,
    "t": null,
    "diffPctPerDay": 0.0,
    "now": {
@@ -30,15 +30,15 @@
    }
   },
   "fade": {
-   "days": 2,
-   "skipDays": 0,
+   "days": 3,
+   "skipDays": 1,
    "keep": {
     "n": 11,
     "avg": -5.14
    },
    "skip": {
-    "n": 0,
-    "avg": null
+    "n": 10,
+    "avg": -0.24
    },
    "diff": null,
    "t": null
@@ -86,6 +86,12 @@
     "newClose": 0.0,
     "new": 0.0,
     "rank": "close"
+   },
+   "2026-12-31": {
+    "now": 0.0,
+    "newClose": 0.0,
+    "new": 0.0,
+    "rank": "13:20"
    }
   },
   "trades": {
@@ -182,6 +188,86 @@
    "why": "停損",
    "peerPct": -1.77,
    "skip": false
+  },
+  {
+   "date": "2026-12-30",
+   "code": "3189",
+   "retPct": -0.866,
+   "why": "收盤",
+   "peerPct": 4.79,
+   "skip": true
+  },
+  {
+   "date": "2026-12-30",
+   "code": "2059",
+   "retPct": 3.096,
+   "why": "收盤",
+   "peerPct": 4.95,
+   "skip": true
+  },
+  {
+   "date": "2026-12-30",
+   "code": "3443",
+   "retPct": -2.467,
+   "why": "收盤",
+   "peerPct": 4.79,
+   "skip": true
+  },
+  {
+   "date": "2026-12-30",
+   "code": "8046",
+   "retPct": 1.57,
+   "why": "收盤",
+   "peerPct": 4.95,
+   "skip": true
+  },
+  {
+   "date": "2026-12-30",
+   "code": "3374",
+   "retPct": -2.642,
+   "why": "收盤",
+   "peerPct": 4.79,
+   "skip": true
+  },
+  {
+   "date": "2026-12-30",
+   "code": "6805",
+   "retPct": 0.519,
+   "why": "收盤",
+   "peerPct": 4.95,
+   "skip": true
+  },
+  {
+   "date": "2026-12-30",
+   "code": "8996",
+   "retPct": -1.027,
+   "why": "收盤",
+   "peerPct": 3.4,
+   "skip": true
+  },
+  {
+   "date": "2026-12-30",
+   "code": "8299",
+   "retPct": -1.35,
+   "why": "收盤",
+   "peerPct": 4.81,
+   "skip": true
+  },
+  {
+   "date": "2026-12-30",
+   "code": "3653",
+   "retPct": -1.227,
+   "why": "收盤",
+   "peerPct": 4.98,
+   "skip": true
+  },
+  {
+   "date": "2026-12-30",
+   "code": "6223",
+   "retPct": 2.007,
+   "why": "收盤",
+   "peerPct": 4.83,
+   "skip": true
   }
  ],
  "open": []

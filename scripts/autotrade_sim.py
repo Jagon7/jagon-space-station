@@ -898,6 +898,22 @@ def watch(today):
         telegram(f"⚠️ 今天的模擬下單{why}，六個策略可能都不會送單")
 
 
+def limits(extra=None):
+    """三條檢討線 → Telegram（autotrade_limits.py）；log 是公開的，只印有沒有碰到"""
+    import autotrade_limits as L
+    try:
+        pnl = {x["date"]: x.get("pnl") for x in autotrade_feed.day_list(os.environ["SITE_URL"], os.environ["AUTOTRADE_PAGE_KEY"])} | (extra or {})
+        rule = json.loads((DATA / "strategy" / "dt_review.json").read_text(encoding="utf-8"))["days"]
+        res = L.check(pnl, json.loads(OUT.read_text(encoding="utf-8"))["days"], rule, caps()[1])
+    except Exception as e:  # noqa: BLE001
+        log(f"檢討線檢查失敗 {type(e).__name__}")
+        telegram(f"⚠️ 今天的檢討線沒檢查成（{type(e).__name__}），有沒有碰到不知道")
+        return False
+    log("檢討線：", "、".join(f"{i} {'碰到' if h else '沒碰到' if h is False else '還不能判斷'}" for i, (h, _) in enumerate(res, 1)))
+    telegram(L.text(res))
+    return True
+
+
 def daily(today):
     """收盤後：當天明細＋進出場圖 → 網頁（要密碼）和 Telegram"""
     import autotrade_daily as Y
@@ -963,6 +979,8 @@ def daily(today):
         pics = [(f"{c}.png", next(r["name"] for r in d["rows"] if r["code"] == c) + c, Y.draw(d, c)) for c, x in d["charts"].items() if x["bars"]]
         if not Y.album(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"], pics, log):
             bad.append("Telegram 圖")
+    if not limits({today: d["sum"]["pnl"]}):
+        bad.append("檢討線")
     if bad:
         raise SystemExit("沒送出去：" + "、".join(bad))
 
@@ -997,8 +1015,12 @@ def tell(feed, now, eng):
 
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd not in ("run", "guard", "check", "watch", "daily", "quota"):
-        raise SystemExit("用法：autotrade_sim.py run｜guard｜check｜watch｜daily")
+    if cmd not in ("run", "guard", "check", "watch", "daily", "quota", "limits"):
+        raise SystemExit("用法：autotrade_sim.py run｜guard｜check｜watch｜daily｜quota｜limits")
+    if cmd == "limits":
+        if not limits():
+            raise SystemExit(1)
+        return
     now = datetime.now(TPE)
     today = now.strftime("%Y-%m-%d")
     hol = json.loads((DATA / "calendar.json").read_text(encoding="utf-8")).get("holidays", [])

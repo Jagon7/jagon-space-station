@@ -30,6 +30,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_dt50_live as R  # noqa: E402
+from build_strategy import tick  # noqa: E402
 
 ST = R.DATA / "strategy"
 OUT = ST / "dt_review.json"
@@ -159,9 +160,10 @@ def replay(M: dict, t: int, j: int, v, entry: int, pre_skip: bool = True, stop: 
     if i >= len(a) or a[i, 0] > entry + 2:
         return {"skip": f"{_hm(entry)}～{_hm(entry + 2)} 沒有成交"}
     e = a[i, 1]
-    if e >= sp or (pre_skip and i and a[:i, 2].max() >= sp):
+    hit = sp - tick(sp - 1e-6) / 2   # 1 分 K 從萬分比還原有小數誤差：最高價剛好等於停損價會算成差一點點（2027-01-02：12/31 冠西電 483.5）
+    if e >= hit or (pre_skip and i and a[:i, 2].max() >= hit):
         return {"skip": f"{_hm(entry)} 前已碰停損價，不做"}
-    q = np.flatnonzero(a[i:, 2] >= sp)
+    q = np.flatnonzero(a[i:, 2] >= hit)
     x, why, tm = M["C"][t, j], "收盤回補", "13:30"
     if len(q):
         z = i + int(q[0])
@@ -173,11 +175,11 @@ def replay(M: dict, t: int, j: int, v, entry: int, pre_skip: bool = True, stop: 
             "stopped": why == "停損", "why": why, "ret": round((g - R.COST - R.SLIP) * 100, 2)}
 
 
-def need(p: Path):
+def need(p: Path, day: str | None = None):
     M = R.load()
     old = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
     have = {(x[0], x[1]) for x in old}
-    d = datetime.now(TPE).date().isoformat()
+    d = day or datetime.now(TPE).date().isoformat()   # day：補抓那天（名單檔還是那天的才準，見 dt-review-backfill.yml）
     if d not in M["days"]:
         print(f"每日復盤：收盤行情沒有 {d}")
         return
@@ -240,9 +242,61 @@ def run(bd: Path, day: str | None = None):
     print(f"每日復盤 {d}：" + "；".join(f"{STRATS[k][0]} 做 {v['n']} 檔 平均 {v['avg']}" for k, v in rec.items()) + (f"｜缺 1 分 K：{'、'.join(miss)}" if miss else ""))
 
 
+def _m(hm: str) -> int:
+    h, m = hm.split(":")
+    return (int(h) - 9) * 60 + int(m)
+
+
+def redo_need(p: Path, d: str):
+    """已記過的那天：只列「進場」的股票（名單檔已被後面的交易日覆寫時用，不重挑名單）"""
+    M = R.load()
+    doc = _j(OUT, {}) or {}
+    rows = [r for x in ((doc.get("days") or {}).get(d) or {}).get("strats", {}).values() for r in x.get("rows", []) if r["status"] == "進場"]
+    t, ci = M["days"].index(d), {c: j for j, c in enumerate(M["codes"])}
+    old = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+    have = {(x[0], x[1]) for x in old}
+    cs = {r["code"] for r in rows if r["code"] in ci and (d, r["code"]) not in have}
+    old += [[d, c, round(float(M["C"][t - 1, ci[c]]), 4)] for c in sorted(cs) if np.isfinite(M["C"][t - 1, ci[c]])]
+    p.write_text(json.dumps(old), encoding="utf-8")
+    print(f"每日復盤重算 {d}：{len(cs)} 個股票日")
+
+
+def redo(bd: Path, d: str):
+    """已記過的那天重算「進場」列的出場（同一個進場時間、同一個停損價），名單和沒做的不動"""
+    doc = _j(OUT, {}) or {}
+    day = (doc.get("days") or {}).get(d)
+    if not day:
+        print(f"每日復盤沒有 {d}")
+        return
+    M, B = R.load(), R.V.bars_dir(bd) if bd.exists() else {}
+    t, ci = M["days"].index(d), {c: j for j, c in enumerate(M["codes"])}
+    n = 0
+    for k, x in day["strats"].items():
+        for r in x["rows"]:
+            if r["status"] != "進場" or r["code"] not in ci:
+                continue
+            y = replay(M, t, ci[r["code"]], B.get(f"{d}|{r['code']}"), _m(r["in"]), pre_skip=k != "exhaust", stop=r.get("stop"))
+            if "ret" not in y:
+                print(f"  {k} {r['code']} 重算不了：{y}")
+                continue
+            if (y["stopped"], y["ret"]) != (r.get("stopped"), r.get("ret")):
+                print(f"  {k} {r['code']} {r['name']}：{r.get('why')} {r.get('ret')} → {y['why']} {y['ret']}")
+                n += 1
+            r.update(y)
+        x.update(stat([r["ret"] for r in x["rows"] if r["status"] == "進場"]))
+    day["redoAt"] = datetime.now(TPE).isoformat(timespec="minutes")
+    doc["summary"] = {k: stat([r["ret"] for x in doc["days"].values() for r in (x["strats"].get(k) or {}).get("rows", []) if r["status"] == "進場"]) for k in STRATS}
+    OUT.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"每日復盤重算 {d}：改了 {n} 筆")
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "need":
-        need(Path(a[1]))
+        need(Path(a[1]), a[a.index("--day") + 1] if "--day" in a else None)
+    elif a[0] == "redo-need":
+        redo_need(Path(a[1]), a[2])
+    elif a[0] == "redo":
+        redo(Path(a[1]), a[2])
     else:
         run(Path(a[1]), a[a.index("--day") + 1] if "--day" in a else None)

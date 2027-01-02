@@ -1,0 +1,22 @@
+{
+ "guid": "3aed1fb0-41c1-4ef9-97c3-36bf501f3259",
+ "ep": "EP728",
+ "title": "EP728 | 🎆",
+ "date": "2027-01-02",
+ "time": "15:59",
+ "minutes": 50,
+ "link": "https://player.soundon.fm/p/954689a5-3096-43a4-a80b-7810b219cef3/episodes/3aed1fb0-41c1-4ef9-97c3-36bf501f3259",
+ "summary": {
+  "headline": "AI 整理沒有可用的額度，先列出本集提到的個股與原話片段",
+  "stocks": [
+   {
+    "name": "Google",
+    "code": "GOOGL",
+    "market": "美股",
+    "stance": "提到 2 次",
+    "why": "「…東西不然其實你說我懂很多東西其實在以前就是你懂很多Google之後我也大概懂現在更變態是你讓Agentic AI去幫你跑一跑之後你是整個架構…」"
+   }
+  ],
+  "by": "關鍵字比對"
+ }
+}
