@@ -41,16 +41,16 @@
       "underwriter": "台新綜合證券股份有限公司"
     },
     {
-      "code": "7738",
-      "name": "東聯互動",
+      "code": "1710",
+      "name": "東聯",
       "cbSeries": "第65次",
       "filingDate": "2026-10-02",
       "bookBuildDate": "2026-10-02",
       "listingDate": "2026-10-16",
       "amount": 5.0,
       "conversionPrice": null,
-      "closePrice": 149.0,
-      "market": "上櫃",
+      "closePrice": 14.8,
+      "market": "上市",
       "underwriter": "永豐金證券股份有限公司"
     },
     {
@@ -67,16 +67,16 @@
       "underwriter": "國泰綜合證券股份有限公司"
     },
     {
-      "code": "6274",
-      "name": "台燿",
+      "code": "",
+      "name": "台燿科技",
       "cbSeries": "第67次",
       "filingDate": "2026-10-14",
       "bookBuildDate": "2026-10-14",
       "listingDate": "2026-10-30",
       "amount": 100.0,
       "conversionPrice": null,
-      "closePrice": 552.0,
-      "market": "上櫃",
+      "closePrice": null,
+      "market": "",
       "underwriter": "統一綜合證券股份有限公司"
     },
     {
@@ -106,16 +106,16 @@
       "underwriter": "凱基證券股份有限公司"
     },
     {
-      "code": "6597",
-      "name": "立誠",
+      "code": "",
+      "name": "立誠光電",
       "cbSeries": "第70次",
       "filingDate": "2026-10-27",
       "bookBuildDate": "2026-10-27",
       "listingDate": "2026-11-06",
       "amount": 4.5,
       "conversionPrice": null,
-      "closePrice": 61.0,
-      "market": "上櫃",
+      "closePrice": null,
+      "market": "",
       "underwriter": "福邦證券股份有限公司"
     },
     {
@@ -171,16 +171,16 @@
       "underwriter": "中國信託綜合證券股份有限公司"
     },
     {
-      "code": "3597",
-      "name": "映興",
+      "code": "",
+      "name": "映興電子",
       "cbSeries": "第75次",
       "filingDate": "2026-11-03",
       "bookBuildDate": "2026-11-03",
       "listingDate": "2026-11-13",
       "amount": 2.0,
       "conversionPrice": null,
-      "closePrice": 27.85,
-      "market": "上櫃",
+      "closePrice": null,
+      "market": "",
       "underwriter": "德信綜合證券股份有限公司"
     },
     {
@@ -197,16 +197,16 @@
       "underwriter": "凱基證券股份有限公司"
     },
     {
-      "code": "3289",
-      "name": "宜特",
+      "code": "",
+      "name": "宜特科技",
       "cbSeries": "第77次",
       "filingDate": "2026-11-03",
       "bookBuildDate": "2026-11-03",
       "listingDate": "2026-11-13",
       "amount": 12.0,
       "conversionPrice": null,
-      "closePrice": 107.5,
-      "market": "上櫃",
+      "closePrice": null,
+      "market": "",
       "underwriter": "台新綜合證券股份有限公司"
     },
     {
@@ -249,16 +249,16 @@
       "underwriter": "凱基證券股份有限公司"
     },
     {
-      "code": "3147",
-      "name": "大綜",
+      "code": "",
+      "name": "大綜電腦系統",
       "cbSeries": "第81次",
       "filingDate": "2026-11-16",
       "bookBuildDate": "2026-11-16",
       "listingDate": "2026-11-27",
       "amount": 12.0,
       "conversionPrice": null,
-      "closePrice": 395.0,
-      "market": "上櫃",
+      "closePrice": null,
+      "market": "",
       "underwriter": "富邦綜合證券股份有限公司"
     },
     {
@@ -288,29 +288,29 @@
       "underwriter": "臺銀綜合證券股份有限公司"
     },
     {
-      "code": "3147",
-      "name": "大綜",
+      "code": "",
+      "name": "大綜電腦系統",
       "cbSeries": "第84次",
       "filingDate": "2026-12-07",
       "bookBuildDate": "2026-12-07",
       "listingDate": "2026-12-18",
       "amount": 12.0,
       "conversionPrice": null,
-      "closePrice": 395.0,
-      "market": "上櫃",
+      "closePrice": null,
+      "market": "",
       "underwriter": "富邦綜合證券股份有限公司"
     },
     {
-      "code": "6725",
-      "name": "矽科宏晟",
+      "code": "",
+      "name": "矽科宏晟科技",
       "cbSeries": "第85次",
       "filingDate": "2026-12-28",
       "bookBuildDate": "2026-12-28",
       "listingDate": "2027-01-08",
       "amount": 6.0,
       "conversionPrice": null,
-      "closePrice": 173.5,
-      "market": "上櫃",
+      "closePrice": null,
+      "market": "",
       "underwriter": "台新綜合證券股份有限公司"
     }
   ]
